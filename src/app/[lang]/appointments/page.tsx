@@ -36,7 +36,7 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { CalendarIcon, Loader2, Lock } from "lucide-react";
-import { format, getDay, parseISO } from "date-fns";
+import { format, getDay, isValid, parseISO } from "date-fns";
 import { useContent } from "@/hooks/use-content";
 import { useToast } from "@/hooks/use-toast";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -247,10 +247,13 @@ function AppointmentsPageContent() {
 
     if (queryDate) {
         try {
-            defaultValues.date = parseISO(queryDate);
+            const parsed = parseISO(queryDate);
+            if (isValid(parsed)) {
+                defaultValues.date = parsed;
+            }
         } catch (e) { console.error("Invalid date from query param", e); }
     }
-    if (queryTimeSlot) {
+    if (queryTimeSlot && (queryTimeSlot === 'morning' || queryTimeSlot === 'midday' || queryTimeSlot === 'afternoon')) {
         defaultValues.time = queryTimeSlot;
     }
     if (queryMessage) {

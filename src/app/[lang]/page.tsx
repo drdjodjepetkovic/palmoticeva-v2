@@ -36,6 +36,8 @@ import {
   addCalendarDays,
   diffCalendarDays,
   getTodayBelgrade,
+  parseCyclesSafe,
+  safeToDate,
   toCalendarDate,
 } from "@/lib/cycle-utils";
 import type { Cycle } from "@/types/user";
@@ -86,6 +88,12 @@ type HomeCopy = {
   calNextIn: (days: number) => string;
   calOverduePrompt: string;
   calOverdueDesc: string;
+  calPregnancyTitle: (weeks: number, days: number) => string;
+  calPregnancyDefaultTitle: string;
+  calPregnancyDesc: string;
+  calMenopauseTitle: string;
+  calMenopauseDesc: string;
+  calOpenBtn: string;
   verifyTag: string;
   verifyTitle: string;
   verifyDesc: string;
@@ -147,6 +155,12 @@ const COPY: Record<LanguageCode, HomeCopy> = {
     calNextIn: (d) => (d > 0 ? `Sledeća menstruacija za ${d} dana` : "Očekivani početak ciklusa"),
     calOverduePrompt: "Ažurirajte svoj ciklus",
     calOverdueDesc: "Prošlo je više vremena od poslednjeg unosa — dodirnite da unesete novi datum.",
+    calPregnancyTitle: (w, d) => `${w}. nedelja trudnoće (+${d} d)`,
+    calPregnancyDefaultTitle: "Praćenje trudnoće",
+    calPregnancyDesc: "Otvorite kalendar za pregled trimestra i termina porođaja.",
+    calMenopauseTitle: "Režim menopauze",
+    calMenopauseDesc: "Pratite simptome, tegobe i beleške za kontrolni pregled.",
+    calOpenBtn: "Otvori",
     verifyTag: "Već ste naša pacijentkinja?",
     verifyTitle: "Otključajte Moje nalaze",
     verifyDesc: "Pošaljite zahtev za verifikaciju kako bismo povezali Vaš profil sa kartotekom ordinacije.",
@@ -206,6 +220,12 @@ const COPY: Record<LanguageCode, HomeCopy> = {
     calNextIn: (d) => (d > 0 ? `Следећа менструација за ${d} дана` : "Очекивани почетак циклуса"),
     calOverduePrompt: "Ажурирајте свој циклус",
     calOverdueDesc: "Прошло је више времена од последњег уноса — додирните да унесете нови датум.",
+    calPregnancyTitle: (w, d) => `${w}. недеља трудноће (+${d} д)`,
+    calPregnancyDefaultTitle: "Праћење трудноће",
+    calPregnancyDesc: "Отворите календар за преглед триместра и термина порођаја.",
+    calMenopauseTitle: "Режим менопаузе",
+    calMenopauseDesc: "Пратите симптоме, тегобе и белешке за контролни преглед.",
+    calOpenBtn: "Отвори",
     verifyTag: "Већ сте наша пацијенткиња?",
     verifyTitle: "Откључајте Моје налазе",
     verifyDesc: "Пошаљите захтев за верификацију како бисмо повезали Ваш профил са картотеком ординације.",
@@ -265,6 +285,12 @@ const COPY: Record<LanguageCode, HomeCopy> = {
     calNextIn: (d) => (d > 0 ? `Next period expected in ${d} days` : "Period expected around now"),
     calOverduePrompt: "Update your cycle",
     calOverdueDesc: "It has been a while since your last log — tap to enter your latest date.",
+    calPregnancyTitle: (w, d) => `Week ${w} (+${d}d) of pregnancy`,
+    calPregnancyDefaultTitle: "Pregnancy tracking",
+    calPregnancyDesc: "Open your calendar for trimester progress and due date.",
+    calMenopauseTitle: "Menopause mode",
+    calMenopauseDesc: "Track symptoms and notes for your gynecology checkup.",
+    calOpenBtn: "Open",
     verifyTag: "Already our patient?",
     verifyTitle: "Unlock My Results",
     verifyDesc: "Request profile verification so our clinic can connect your PDF findings.",
@@ -324,6 +350,12 @@ const COPY: Record<LanguageCode, HomeCopy> = {
     calNextIn: (d) => (d > 0 ? `Следующая менструация через ${d} дн.` : "Ожидается начало цикла"),
     calOverduePrompt: "Обновите данные цикла",
     calOverdueDesc: "Прошло много времени с последней записи — нажмите, чтобы обновить дату.",
+    calPregnancyTitle: (w, d) => `${w}-я неделя беременности (+${d} дн.)`,
+    calPregnancyDefaultTitle: "Ведение беременности",
+    calPregnancyDesc: "Откройте календарь для обзора триместра и срока родов.",
+    calMenopauseTitle: "Режим менопаузы",
+    calMenopauseDesc: "Отмечайте симптомы и заметки для визита к врачу.",
+    calOpenBtn: "Открыть",
     verifyTag: "Уже были в нашей клинике?",
     verifyTitle: "Откройте «Мои анализы»",
     verifyDesc: "Отправьте запрос на верификацию, чтобы видеть ваши PDF-результаты.",
@@ -446,20 +478,16 @@ function HomePageInternal() {
         const snap = await getDoc(doc(db, "users", user.uid, "cycleData", "main"));
         if (!snap.exists() || cancelled) return;
         const data = snap.data();
-        const cycles: Cycle[] =
-          data.cycles?.map((c: any) => ({
-            id: c.id,
-            startDate: toCalendarDate(c.startDate.toDate()),
-            endDate: c.endDate ? toCalendarDate(c.endDate.toDate()) : null,
-            type: c.type || "regular",
-          })) || [];
-        if (cycles.length === 0) {
+        const regularCycles: Cycle[] = parseCyclesSafe(data.cycles).filter(
+          (c) => c.type === "regular"
+        );
+        if (regularCycles.length === 0) {
           setCycleSummary({ hasCycles: false, currentDay: null, daysUntilNext: null, isLongPause: false });
           return;
         }
-        const avgCycleLength = data.avgCycleLength || 28;
+        const avgCycleLength = Math.max(15, Math.min(60, data.avgCycleLength || 28));
         const today = getTodayBelgrade();
-        const latestCycle = cycles
+        const latestCycle = regularCycles
           .slice()
           .sort((a, b) => diffCalendarDays(b.startDate, a.startDate))[0];
         const currentCycleDay = diffCalendarDays(today, latestCycle.startDate) + 1;
@@ -509,16 +537,26 @@ function HomePageInternal() {
   const handleRequestVerification = async () => {
     if (!user || verificationPending) return;
     setIsVerifying(true);
-    const res = await requestVerification(user.uid);
-    setIsVerifying(false);
-    if (res.success) {
-      setLocalVerifyRequested(true);
-      logAnalyticsEvent("verification_requested", { source: "homepage" });
-      emit(UserEventType.ToastShow, { title: copy.verifySentToast });
-    } else {
+    try {
+      const idToken = await user.getIdToken();
+      const res = await requestVerification(idToken);
+      setIsVerifying(false);
+      if (res.success) {
+        setLocalVerifyRequested(true);
+        logAnalyticsEvent("verification_requested", { source: "homepage" });
+        emit(UserEventType.ToastShow, { title: copy.verifySentToast });
+      } else {
+        emit(UserEventType.ToastShow, {
+          title: "Greška",
+          description: res.error || "Pokušajte ponovo.",
+          variant: "destructive",
+        });
+      }
+    } catch (err: any) {
+      setIsVerifying(false);
       emit(UserEventType.ToastShow, {
         title: "Greška",
-        description: res.error || "Pokušajte ponovo.",
+        description: err?.message || "Pokušajte ponovo.",
         variant: "destructive",
       });
     }
@@ -545,6 +583,16 @@ function HomePageInternal() {
     }
     emit(UserEventType.ToastShow, { title: copy.shareCopied });
   };
+
+  const trackingMode = userProfile?.trackingMode || "cycling";
+  const pregnancyStats = (() => {
+    if (trackingMode !== "pregnancy") return null;
+    const lmp = safeToDate(userProfile?.lastPeriodDate);
+    if (!lmp) return null;
+    const days = diffCalendarDays(getTodayBelgrade(), toCalendarDate(lmp));
+    if (days < 0) return null;
+    return { weeks: Math.floor(days / 7), remDays: days % 7 };
+  })();
 
   const unreadCount = userProfile?.unreadNotifications || 0;
 
@@ -697,7 +745,27 @@ function HomePageInternal() {
                   <span className="text-[11px] font-bold uppercase tracking-wider text-[#007A82]">
                     {copy.calTag}
                   </span>
-                  {!cycleSummary.hasCycles ? (
+                  {trackingMode === "pregnancy" ? (
+                    <>
+                      <h2 className="font-headline text-xl font-bold text-[#003561] mt-0.5">
+                        {pregnancyStats
+                          ? copy.calPregnancyTitle(pregnancyStats.weeks, pregnancyStats.remDays)
+                          : copy.calPregnancyDefaultTitle}
+                      </h2>
+                      <p className="text-xs text-[#4a5b6d] mt-0.5 leading-relaxed">
+                        {copy.calPregnancyDesc}
+                      </p>
+                    </>
+                  ) : trackingMode === "menopause" ? (
+                    <>
+                      <h2 className="font-headline text-xl font-bold text-[#003561] mt-0.5">
+                        {copy.calMenopauseTitle}
+                      </h2>
+                      <p className="text-xs text-[#4a5b6d] mt-0.5 leading-relaxed">
+                        {copy.calMenopauseDesc}
+                      </p>
+                    </>
+                  ) : !cycleSummary.hasCycles ? (
                     <>
                       <h2 className="font-headline text-xl font-bold text-[#003561] mt-0.5">
                         {copy.calEmptyTitle}
@@ -730,7 +798,9 @@ function HomePageInternal() {
                 </div>
                 <Button asChild size="sm" className="shrink-0 h-10 px-4 rounded-xl">
                   <Link href={`/${language}/menstrual-calendar`} className="no-underline">
-                    {copy.calEnterBtn}
+                    {trackingMode === "pregnancy" || trackingMode === "menopause"
+                      ? copy.calOpenBtn
+                      : copy.calEnterBtn}
                   </Link>
                 </Button>
               </CardContent>

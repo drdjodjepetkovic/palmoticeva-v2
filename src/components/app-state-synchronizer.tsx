@@ -6,6 +6,8 @@ import { useLanguage } from '@/context/language-context';
 import { useRouter, usePathname } from 'next/navigation';
 import { cn } from '@/lib/utils';
 
+const SUPPORTED_LANGUAGES = ['en', 'se', 'ru', 'se-lat'];
+
 export function AppStateSynchronizer() {
   const { userProfile, loading } = useAuth();
   const { language } = useLanguage();
@@ -29,11 +31,18 @@ export function AppStateSynchronizer() {
 
     // Redirect user to their preferred language ONCE after login
     const hasRedirected = sessionStorage.getItem('lang_redirected');
+    const preferredLang = userProfile?.preferredLanguage;
+    const isValidPreferred = Boolean(preferredLang && SUPPORTED_LANGUAGES.includes(preferredLang));
 
-    if (userProfile && userProfile.preferredLanguage && userProfile.preferredLanguage !== language && !hasRedirected) {
-      const newPathname = pathname.replace(`/${language}`, `/${userProfile.preferredLanguage}`);
+    if (userProfile && isValidPreferred && preferredLang !== language && !hasRedirected) {
+      const newPathname = pathname.replace(new RegExp(`^/${language}(?=/|$)`), `/${preferredLang}`);
       if (pathname !== newPathname) {
         sessionStorage.setItem('lang_redirected', 'true');
+        try {
+          document.cookie = `palm_lang=${preferredLang}; Path=/; Max-Age=31536000; SameSite=Lax`;
+        } catch {
+          // ignore cookie restrictions
+        }
         router.replace(newPathname);
       }
     }

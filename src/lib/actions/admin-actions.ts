@@ -1,47 +1,104 @@
-
 'use server';
 
-import { collection, getDocs, query, where, Timestamp, doc, getDoc, orderBy, startAt, endAt, writeBatch, updateDoc, arrayUnion, arrayRemove, increment, setDoc } from 'firebase/firestore';
-import { db } from '@/lib/firebase/client';
+import { FieldValue, Timestamp } from 'firebase-admin/firestore';
+import { dbAdmin } from '@/lib/firebase/admin';
+import { requireAdmin, requireAuth } from '@/lib/auth/server-auth';
 import type { UserProfile, Cycle, DailyEvent, Notification } from '@/types/user';
 import type { LanguageCode } from '@/types/content';
 import { type Article, type ArticlesContent } from '@/lib/data/content/articles';
 import { revalidatePath } from 'next/cache';
 import { processArticleContent } from '@/ai/flows/process-article-flow';
 
+function safeToDate(value: unknown): Date | null {
+  if (!value) return null;
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
+  if (typeof value === 'object' && value !== null && 'toDate' in value && typeof (value as { toDate: unknown }).toDate === 'function') {
+    try {
+      const d = (value as { toDate: () => Date }).toDate();
+      return d instanceof Date && !Number.isNaN(d.getTime()) ? d : null;
+    } catch {
+      return null;
+    }
+  }
+  if (typeof value === 'object' && value !== null && '_seconds' in value && typeof (value as { _seconds: unknown })._seconds === 'number') {
+    const d = new Date((value as { _seconds: number })._seconds * 1000);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  if (typeof value === 'string' || typeof value === 'number') {
+    const d = new Date(value);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  return null;
+}
+
+function safeToIso(value: unknown, fallback: string): string;
+function safeToIso(value: unknown, fallback: null): string | null;
+function safeToIso(value: unknown, fallback: string | null): string | null {
+  const d = safeToDate(value);
+  return d ? d.toISOString() : fallback;
+}
+
+/**
+ * Strips any Firestore Timestamp instances from a UserProfile so it can be
+ * cleanly serialized across Next.js Server Action boundaries.
+ */
+function serializeUserProfile(uid: string, rawData: Record<string, unknown>): UserProfile {
+  const sanitized: Record<string, unknown> = {};
+  for (const [key, val] of Object.entries(rawData)) {
+    if (
+      val &&
+      typeof val === 'object' &&
+      'toDate' in val &&
+      typeof (val as { toDate: unknown }).toDate === 'function'
+    ) {
+      sanitized[key] = safeToIso(val, null);
+    } else {
+      sanitized[key] = val;
+    }
+  }
+
+  return {
+    ...(sanitized as unknown as UserProfile),
+    uid,
+    role: (rawData.role as UserProfile['role']) || 'authenticated',
+    createdAt: safeToIso(rawData.createdAt, 'N/A'),
+    lastPeriodDate: safeToIso(rawData.lastPeriodDate, null),
+  };
+}
 
 // +--------------------------------+
 // |   NOTIFICATION SENDER          |
 // +--------------------------------+
 
 export async function sendNotificationToUser(
+  idToken: string,
   userId: string,
   text: string,
   link: string = '/my-profile/notifications'
 ): Promise<{ success: boolean; error?: string }> {
   try {
-    const userDocRef = doc(db, 'users', userId);
-    const notificationsRef = collection(db, 'users', userId, 'notifications');
+    await requireAdmin(idToken);
+    if (!userId || !text?.trim()) {
+      return { success: false, error: 'Nedostaju podaci za notifikaciju.' };
+    }
 
-    // Add the new notification
-    const batch = writeBatch(db);
-    const newNotifRef = doc(notificationsRef);
+    const userDocRef = dbAdmin.collection('users').doc(userId);
+    const newNotifRef = userDocRef.collection('notifications').doc();
+
+    const batch = dbAdmin.batch();
     batch.set(newNotifRef, {
       userId,
-      type: 'welcome', // Using 'welcome' as a generic admin message type
-      text: text,
-      link: link,
+      type: 'welcome',
+      text: text.trim(),
+      link,
       createdAt: new Date().toISOString(),
       read: false,
     });
-    
-    // Increment unread notifications count
     batch.update(userDocRef, {
-      unreadNotifications: increment(1),
+      unreadNotifications: FieldValue.increment(1),
     });
-    
-    await batch.commit();
 
+    await batch.commit();
     return { success: true };
   } catch (error: any) {
     console.error('Error sending notification:', error);
@@ -49,25 +106,27 @@ export async function sendNotificationToUser(
   }
 }
 
-
 // +--------------------------------+
 // |   ARTICLE MANAGEMENT           |
 // +--------------------------------+
+
 export async function addArticle(
-    articleContent: { title: string; summary: string; content: string },
-    slug: string,
-    image: string,
-    date: string
+  idToken: string,
+  articleContent: { title: string; summary: string; content: string },
+  slug: string,
+  image: string,
+  date: string
 ): Promise<{ success: boolean; error?: string }> {
   try {
-    const docRef = doc(db, 'page_content', 'articles');
-    const docSnap = await getDoc(docRef);
+    await requireAdmin(idToken);
+    const docRef = dbAdmin.collection('page_content').doc('articles');
+    const docSnap = await docRef.get();
 
-    if (docSnap.exists()) {
-        const existingData = docSnap.data() as ArticlesContent;
-        if (existingData.articles.some(a => a.slug === slug)) {
-            return { success: false, error: 'Članak sa ovim slug-om već postoji.' };
-        }
+    if (docSnap.exists) {
+      const existingData = docSnap.data() as ArticlesContent | undefined;
+      if (existingData?.articles?.some((a) => a.slug === slug)) {
+        return { success: false, error: 'Članak sa ovim slug-om već postoji.' };
+      }
     }
 
     const processedData = await processArticleContent(articleContent);
@@ -80,21 +139,21 @@ export async function addArticle(
       summary: processedData.summary,
       content: processedData.content,
       author: {
-        "se-lat": "Ginekološka ordinacija Palmotićeva",
-        en: "Palmotićeva Gynecology Clinic",
-        se: "Гинеколошка ординација Палмотићева",
-        ru: "Гинекологическая клиника «Палмотичева»"
-      }
+        'se-lat': 'Ginekološka ordinacija Palmotićeva',
+        en: 'Palmotićeva Gynecology Clinic',
+        se: 'Гинеколошка ординација Палмотићева',
+        ru: 'Гинекологическая клиника «Палмотичева»',
+      },
     };
 
-    if (docSnap.exists()) {
-        await updateDoc(docRef, {
-            articles: arrayUnion(newArticle)
-        });
+    if (docSnap.exists) {
+      await docRef.update({
+        articles: FieldValue.arrayUnion(newArticle),
+      });
     } else {
-        await setDoc(docRef, { articles: [newArticle], version: 1 });
+      await docRef.set({ articles: [newArticle], version: 1 });
     }
-    
+
     revalidatePath('/[lang]/articles', 'page');
     revalidatePath(`/[lang]/articles/${slug}`, 'page');
 
@@ -106,153 +165,166 @@ export async function addArticle(
 }
 
 export async function updateArticle(
-    originalSlug: string,
-    articleContent: { title: string; summary: string; content: string },
-    newSlug: string,
-    image: string,
-    date: string
+  idToken: string,
+  originalSlug: string,
+  articleContent: { title: string; summary: string; content: string },
+  newSlug: string,
+  image: string,
+  date: string
 ): Promise<{ success: boolean; error?: string }> {
-    try {
-        const docRef = doc(db, 'page_content', 'articles');
-        const docSnap = await getDoc(docRef);
+  try {
+    await requireAdmin(idToken);
+    const docRef = dbAdmin.collection('page_content').doc('articles');
+    const docSnap = await docRef.get();
 
-        if (!docSnap.exists()) {
-            return { success: false, error: "Dokument sa člancima nije pronađen." };
-        }
-
-        const data = docSnap.data() as ArticlesContent;
-        const articles = data.articles || [];
-        
-        const articleIndex = articles.findIndex(a => a.slug === originalSlug);
-        if (articleIndex === -1) {
-            return { success: false, error: "Članak za izmenu nije pronađen." };
-        }
-
-        if (originalSlug !== newSlug && articles.some((a, i) => i !== articleIndex && a.slug === newSlug)) {
-             return { success: false, error: "Novi slug se već koristi za drugi članak." };
-        }
-
-        const processedData = await processArticleContent(articleContent);
-        
-        const updatedArticle: Article = {
-            ...articles[articleIndex],
-            slug: newSlug,
-            image,
-            date,
-            title: processedData.title,
-            summary: processedData.summary,
-            content: processedData.content,
-        };
-        
-        articles[articleIndex] = updatedArticle;
-
-        await updateDoc(docRef, { articles: articles });
-
-        revalidatePath('/[lang]/articles', 'page');
-        revalidatePath(`/[lang]/articles/${newSlug}`, 'page');
-        if (originalSlug !== newSlug) {
-            revalidatePath(`/[lang]/articles/${originalSlug}`, 'page');
-        }
-
-        return { success: true };
-
-    } catch (error: any) {
-        console.error('Error updating article:', error);
-        return { success: false, error: `Greška na serveru: ${error.message}` };
+    if (!docSnap.exists) {
+      return { success: false, error: 'Dokument sa člancima nije pronađen.' };
     }
+
+    const data = docSnap.data() as ArticlesContent;
+    const articles = [...(data.articles || [])];
+
+    const articleIndex = articles.findIndex((a) => a.slug === originalSlug);
+    if (articleIndex === -1) {
+      return { success: false, error: 'Članak za izmenu nije pronađen.' };
+    }
+
+    if (
+      originalSlug !== newSlug &&
+      articles.some((a, i) => i !== articleIndex && a.slug === newSlug)
+    ) {
+      return { success: false, error: 'Novi slug se već koristi za drugi članak.' };
+    }
+
+    const processedData = await processArticleContent(articleContent);
+
+    const updatedArticle: Article = {
+      ...articles[articleIndex],
+      slug: newSlug,
+      image,
+      date,
+      title: processedData.title,
+      summary: processedData.summary,
+      content: processedData.content,
+    };
+
+    articles[articleIndex] = updatedArticle;
+
+    await docRef.update({ articles });
+
+    revalidatePath('/[lang]/articles', 'page');
+    revalidatePath(`/[lang]/articles/${newSlug}`, 'page');
+    if (originalSlug !== newSlug) {
+      revalidatePath(`/[lang]/articles/${originalSlug}`, 'page');
+    }
+
+    return { success: true };
+  } catch (error: any) {
+    console.error('Error updating article:', error);
+    return { success: false, error: `Greška na serveru: ${error.message}` };
+  }
 }
 
-
-export async function deleteArticle(slug: string): Promise<{ success: boolean; error?: string }> {
+export async function deleteArticle(
+  idToken: string,
+  slug: string
+): Promise<{ success: boolean; error?: string }> {
   try {
-    const docRef = doc(db, 'page_content', 'articles');
-    const docSnap = await getDoc(docRef);
+    await requireAdmin(idToken);
+    const docRef = dbAdmin.collection('page_content').doc('articles');
+    const docSnap = await docRef.get();
 
-    if (docSnap.exists()) {
+    if (docSnap.exists) {
       const data = docSnap.data() as ArticlesContent;
       const articles = data.articles || [];
       const updatedArticles = articles.filter((a: Article) => a.slug !== slug);
-      
+
       if (articles.length !== updatedArticles.length) {
-        await updateDoc(docRef, {
-          articles: updatedArticles
-        });
+        await docRef.update({ articles: updatedArticles });
         revalidatePath('/[lang]/articles', 'page');
         revalidatePath(`/[lang]/articles/${slug}`, 'page');
         return { success: true };
       }
     }
-    return { success: false, error: "Članak nije pronađen." };
+    return { success: false, error: 'Članak nije pronađen.' };
   } catch (error: any) {
     console.error('Error deleting article:', error);
     return { success: false, error: `Greška na serveru: ${error.message}` };
   }
 }
 
-
 // +--------------------------------+
 // |   USER MANAGEMENT              |
 // +--------------------------------+
-export async function searchUsers(searchTerm: string): Promise<{ users?: UserProfile[], error?: string }> {
-    if (!searchTerm) {
-        return { users: [] };
+
+export async function searchUsers(
+  idToken: string,
+  searchTerm: string
+): Promise<{ users?: UserProfile[]; error?: string }> {
+  try {
+    await requireAdmin(idToken);
+    const trimmed = searchTerm.trim();
+    if (!trimmed) {
+      return { users: [] };
     }
-    try {
-        const usersRef = collection(db, 'users');
-        
-        const nameQuery = query(usersRef, 
-            orderBy('displayName'), 
-            startAt(searchTerm), 
-            endAt(searchTerm + '\uf8ff')
-        );
-        const emailQuery = query(usersRef, 
-            orderBy('email'), 
-            startAt(searchTerm), 
-            endAt(searchTerm + '\uf8ff')
-        );
 
-        const [nameSnapshot, emailSnapshot] = await Promise.all([getDocs(nameQuery), getDocs(emailQuery)]);
-        
-        const usersMap = new Map<string, UserProfile>();
+    const usersRef = dbAdmin.collection('users');
+    const [nameSnapshot, emailSnapshot] = await Promise.all([
+      usersRef
+        .orderBy('displayName')
+        .startAt(trimmed)
+        .endAt(trimmed + '\uf8ff')
+        .limit(30)
+        .get(),
+      usersRef
+        .orderBy('email')
+        .startAt(trimmed)
+        .endAt(trimmed + '\uf8ff')
+        .limit(30)
+        .get(),
+    ]);
 
-        const processDoc = (doc: any) => {
-            const data = doc.data() as UserProfile;
-            const profile: UserProfile = {
-                ...data,
-                createdAt: (data.createdAt as Timestamp)?.toDate ? (data.createdAt as Timestamp).toDate().toISOString() : 'N/A',
-                lastPeriodDate: (data.lastPeriodDate as Timestamp)?.toDate ? (data.lastPeriodDate as Timestamp).toDate().toISOString() : null,
-            };
-            usersMap.set(doc.id, profile);
-        };
-        
-        nameSnapshot.forEach(processDoc);
-        emailSnapshot.forEach(processDoc);
+    const usersMap = new Map<string, UserProfile>();
+    const processDoc = (docSnap: FirebaseFirestore.QueryDocumentSnapshot) => {
+      usersMap.set(
+        docSnap.id,
+        serializeUserProfile(docSnap.id, docSnap.data() as Record<string, unknown>)
+      );
+    };
 
-        return { users: Array.from(usersMap.values()) };
+    nameSnapshot.forEach(processDoc);
+    emailSnapshot.forEach(processDoc);
 
-    } catch (error: any) {
-        console.error('Error searching users:', error);
-        return { error: `Greška na serveru: ${error.message}` };
-    }
+    return { users: Array.from(usersMap.values()) };
+  } catch (error: any) {
+    console.error('Error searching users:', error);
+    return { error: `Greška na serveru: ${error.message}` };
+  }
 }
 
-export async function verifyUser(userId: string): Promise<{ success: boolean; error?: string }> {
+export async function verifyUser(
+  idToken: string,
+  userId: string
+): Promise<{ success: boolean; error?: string }> {
   try {
-    const userDocRef = doc(db, 'users', userId);
-    
-    const batch = writeBatch(db);
-    
+    await requireAdmin(idToken);
+    const userDocRef = dbAdmin.collection('users').doc(userId);
+    const userSnap = await userDocRef.get();
+    if (!userSnap.exists) {
+      return { success: false, error: 'Korisnik nije pronađen.' };
+    }
+
+    const batch = dbAdmin.batch();
     batch.update(userDocRef, {
       role: 'verified',
-      verificationRequested: false, // Reset this flag
-      unreadNotifications: increment(1),
+      verificationRequested: false,
+      unreadNotifications: FieldValue.increment(1),
     });
 
-    const userNotificationsRef = collection(userDocRef, 'notifications');
-    const newNotifRef = doc(userNotificationsRef);
+    const newNotifRef = userDocRef.collection('notifications').doc();
     const notification: Omit<Notification, 'id'> = {
-      userId: userId,
-      type: 'welcome', // Consider a 'verified' type
+      userId,
+      type: 'welcome',
       text: 'Vaš nalog je uspešno verifikovan! Otključali ste sve funkcije portala.',
       link: '/my-profile',
       createdAt: new Date().toISOString(),
@@ -261,7 +333,6 @@ export async function verifyUser(userId: string): Promise<{ success: boolean; er
     batch.set(newNotifRef, notification);
 
     await batch.commit();
-
     return { success: true };
   } catch (error: any) {
     console.error('Error verifying user:', error);
@@ -269,48 +340,55 @@ export async function verifyUser(userId: string): Promise<{ success: boolean; er
   }
 }
 
-
-export async function requestVerification(userId: string): Promise<{ success: boolean; error?: string }> {
+export async function requestVerification(
+  idToken: string
+): Promise<{ success: boolean; error?: string }> {
   try {
-    const userDocRef = doc(db, 'users', userId);
-    const userDocSnap = await getDoc(userDocRef);
+    const { uid } = await requireAuth(idToken);
+    const userDocRef = dbAdmin.collection('users').doc(uid);
+    const userDocSnap = await userDocRef.get();
 
-    if (!userDocSnap.exists()) {
+    if (!userDocSnap.exists) {
       return { success: false, error: 'Korisnik nije pronađen.' };
     }
-    const userProfile = userDocSnap.data() as UserProfile;
 
-    const adminUsersRef = collection(db, 'users');
-    const adminQuery = query(adminUsersRef, where('role', '==', 'admin'), where('email', '==', 'ginekologijapalmoticeva@gmail.com'));
-    const adminSnapshot = await getDocs(adminQuery);
+    const userProfile = userDocSnap.data() as UserProfile;
+    if (userProfile.role === 'verified' || userProfile.role === 'admin') {
+      return { success: true };
+    }
+    if (userProfile.verificationRequested) {
+      return { success: true };
+    }
+
+    const adminSnapshot = await dbAdmin
+      .collection('users')
+      .where('role', '==', 'admin')
+      .get();
+
+    const batch = dbAdmin.batch();
+    const notificationText = `Novi zahtev za verifikaciju od: ${userProfile.displayName || userProfile.email}. Email: ${userProfile.email || 'N/A'}, Telefon: ${userProfile.phone || 'N/A'}`;
 
     if (adminSnapshot.empty) {
-      return { success: false, error: 'Administrator nije pronađen.' };
+      console.warn('[requestVerification] No admin user found to notify for uid:', uid);
+    } else {
+      for (const adminDoc of adminSnapshot.docs) {
+        const adminDocRef = dbAdmin.collection('users').doc(adminDoc.id);
+        const newNotifRef = adminDocRef.collection('notifications').doc();
+        batch.set(newNotifRef, {
+          userId: adminDoc.id,
+          type: 'new_result',
+          text: notificationText,
+          link: `/admin/users/${uid}`,
+          createdAt: new Date().toISOString(),
+          read: false,
+        });
+        batch.update(adminDocRef, {
+          unreadNotifications: FieldValue.increment(1),
+        });
+      }
     }
-    const adminId = adminSnapshot.docs[0].id;
-    const adminDocRef = doc(adminUsersRef, adminId);
-    
-    const batch = writeBatch(db);
-
-    const adminNotificationsRef = collection(adminDocRef, 'notifications');
-    const newNotifRef = doc(adminNotificationsRef);
-    const notificationText = `Novi zahtev za verifikaciju od: ${userProfile.displayName || userProfile.email}. Email: ${userProfile.email}, Telefon: ${userProfile.phone || 'N/A'}`;
-    
-    batch.set(newNotifRef, {
-      userId: adminId,
-      type: 'new_result',
-      text: notificationText,
-      link: `/admin/users/${userId}`,
-      createdAt: new Date().toISOString(),
-      read: false,
-    });
-    
-    batch.update(adminDocRef, {
-      unreadNotifications: increment(1),
-    });
 
     batch.update(userDocRef, { verificationRequested: true });
-
     await batch.commit();
 
     return { success: true };
@@ -320,40 +398,51 @@ export async function requestVerification(userId: string): Promise<{ success: bo
   }
 }
 
-
-export async function deleteUser(userId: string): Promise<{ success: boolean; error?: string }> {
-    try {
-        const batch = writeBatch(db);
-
-        const collectionsToDelete = ['cycleData', 'dailyEvents', 'notifications'];
-        for (const subcollection of collectionsToDelete) {
-            const subcollectionRef = collection(db, 'users', userId, subcollection);
-            const snapshot = await getDocs(subcollectionRef);
-            snapshot.docs.forEach(doc => {
-                batch.delete(doc.ref);
-            });
-        }
-
-        const userDocRef = doc(db, 'users', userId);
-        batch.delete(userDocRef);
-
-        await batch.commit();
-        
-        return { success: true };
-    } catch (error: any) {
-        console.error('Error deleting user and their data:', error);
-        return { success: false, error: `Greška na serveru: ${error.message}` };
+export async function deleteUser(
+  idToken: string,
+  userId: string
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const { uid: adminUid } = await requireAdmin(idToken);
+    if (adminUid === userId) {
+      return { success: false, error: 'Ne možete obrisati sopstveni admin nalog.' };
     }
-}
 
+    const userDocRef = dbAdmin.collection('users').doc(userId);
+    const refsToDelete: FirebaseFirestore.DocumentReference[] = [];
+
+    const collectionsToDelete = ['cycleData', 'dailyEvents', 'notifications'];
+    for (const subcollection of collectionsToDelete) {
+      const snapshot = await userDocRef.collection(subcollection).get();
+      snapshot.docs.forEach((docSnap) => {
+        refsToDelete.push(docSnap.ref);
+      });
+    }
+    refsToDelete.push(userDocRef);
+
+    // Chunk deletes safely below Firestore's 500-op batch limit
+    const CHUNK_SIZE = 400;
+    for (let i = 0; i < refsToDelete.length; i += CHUNK_SIZE) {
+      const chunk = refsToDelete.slice(i, i + CHUNK_SIZE);
+      const batch = dbAdmin.batch();
+      chunk.forEach((ref) => batch.delete(ref));
+      await batch.commit();
+    }
+
+    return { success: true };
+  } catch (error: any) {
+    console.error('Error deleting user and their data:', error);
+    return { success: false, error: `Greška na serveru: ${error.message}` };
+  }
+}
 
 // +--------------------------------+
 // |   CSV REPORT GENERATORS        |
 // +--------------------------------+
 
 interface ReportInput {
-  startDate: Date;
-  endDate: Date;
+  startDate: Date | string;
+  endDate: Date | string;
 }
 
 interface ReportOutput {
@@ -372,293 +461,349 @@ const escapeCsvField = (field: any): string => {
   return stringField;
 };
 
-const getUserDisplayName = async (userId: string): Promise<string> => {
-    if (userId === 'anonymous') {
-        return 'Anonymous';
+const createUserDisplayNameResolver = () => {
+  const cache = new Map<string, string>();
+  return async (userId: string): Promise<string> => {
+    if (!userId || userId === 'anonymous') {
+      return 'Anonymous';
     }
+    const cached = cache.get(userId);
+    if (cached !== undefined) return cached;
     try {
-        const userDocRef = doc(db, 'users', userId);
-        const userDocSnap = await getDoc(userDocRef);
-        if (userDocSnap.exists()) {
-            const profile = userDocSnap.data() as UserProfile;
-            return profile.displayName || userId;
-        }
-        return userId;
+      const userDocSnap = await dbAdmin.collection('users').doc(userId).get();
+      const name = userDocSnap.exists
+        ? ((userDocSnap.data() as UserProfile | undefined)?.displayName || userId)
+        : userId;
+      cache.set(userId, name);
+      return name;
     } catch (error) {
-        console.error(`Error fetching user profile for ${userId}:`, error);
-        return userId;
+      console.error(`Error fetching user profile for ${userId}:`, error);
+      return userId;
     }
-}
+  };
+};
 
-export async function generateAiConversationsReport(input: ReportInput): Promise<ReportOutput> {
+export async function generateAiConversationsReport(
+  idToken: string,
+  input: ReportInput
+): Promise<ReportOutput> {
   try {
+    await requireAdmin(idToken);
     const { startDate, endDate } = input;
     const startTimestamp = Timestamp.fromDate(new Date(startDate));
     const endOfDayEndDate = new Date(endDate);
     endOfDayEndDate.setHours(23, 59, 59, 999);
     const endTimestamp = Timestamp.fromDate(endOfDayEndDate);
 
-    const conversationsRef = collection(db, 'ai_conversations');
-    const q = query(conversationsRef,
-      where('createdAt', '>=', startTimestamp),
-      where('createdAt', '<=', endTimestamp)
-    );
-
-    const querySnapshot = await getDocs(q);
+    const querySnapshot = await dbAdmin
+      .collection('ai_conversations')
+      .where('createdAt', '>=', startTimestamp)
+      .where('createdAt', '<=', endTimestamp)
+      .get();
 
     if (querySnapshot.empty) {
-      return { csvData: "No data for selected period." };
+      return { csvData: 'No data for selected period.' };
     }
 
     const headers = [
-      'Conversation ID', 'User ID', 'User Name', 'Language', 
-      'User Question', 'Model Answer', 'Follow-Up Questions', 'Timestamp',
+      'Conversation ID',
+      'User ID',
+      'User Name',
+      'Language',
+      'User Question',
+      'Model Answer',
+      'Follow-Up Questions',
+      'Timestamp',
     ];
 
-    const dataRows = await Promise.all(querySnapshot.docs.map(async (d) => {
+    const resolveName = createUserDisplayNameResolver();
+    const dataRows = await Promise.all(
+      querySnapshot.docs.map(async (d) => {
         const data = d.data();
-        const userName = await getUserDisplayName(data.userId);
-        const createdAt = (data.createdAt as Timestamp)?.toDate ? (data.createdAt as Timestamp).toDate().toISOString() : 'Invalid Date';
-        const followUp = Array.isArray(data.followUpQuestions) ? data.followUpQuestions.join('; ') : '';
-        
+        const userName = await resolveName(data.userId || 'anonymous');
+        const createdAt = safeToIso(data.createdAt, 'Invalid Date');
+        const followUp = Array.isArray(data.followUpQuestions)
+          ? data.followUpQuestions.join('; ')
+          : '';
+
         return [
-            escapeCsvField(data.conversationId), escapeCsvField(data.userId), escapeCsvField(userName),
-            escapeCsvField(data.language), escapeCsvField(data.userQuestion), escapeCsvField(data.modelAnswer),
-            escapeCsvField(followUp), escapeCsvField(createdAt),
+          escapeCsvField(data.conversationId),
+          escapeCsvField(data.userId),
+          escapeCsvField(userName),
+          escapeCsvField(data.language),
+          escapeCsvField(data.userQuestion),
+          escapeCsvField(data.modelAnswer),
+          escapeCsvField(followUp),
+          escapeCsvField(createdAt),
         ];
-    }));
+      })
+    );
 
-    const csvContent = [headers.join(','), ...dataRows.map(row => row.join(','))].join('\n');
+    const csvContent = [headers.join(','), ...dataRows.map((row) => row.join(','))].join('\n');
     return { csvData: csvContent };
-
   } catch (error: any) {
     console.error('Error generating AI conversations report:', error);
     return { error: `Greška na serveru: ${error.message}` };
   }
 }
 
-
-export async function generateUsersReport(input: ReportInput): Promise<ReportOutput> {
+export async function generateUsersReport(
+  idToken: string,
+  input: ReportInput
+): Promise<ReportOutput> {
   try {
+    await requireAdmin(idToken);
     const { startDate, endDate } = input;
     const startTimestamp = Timestamp.fromDate(new Date(startDate));
     const endOfDayEndDate = new Date(endDate);
     endOfDayEndDate.setHours(23, 59, 59, 999);
     const endTimestamp = Timestamp.fromDate(endOfDayEndDate);
 
-    const usersRef = collection(db, 'users');
-    const q = query(usersRef,
-      where('createdAt', '>=', startTimestamp),
-      where('createdAt', '<=', endTimestamp)
-    );
-
-    const querySnapshot = await getDocs(q);
+    const querySnapshot = await dbAdmin
+      .collection('users')
+      .where('createdAt', '>=', startTimestamp)
+      .where('createdAt', '<=', endTimestamp)
+      .get();
 
     if (querySnapshot.empty) {
-      return { csvData: "No users found for selected period." };
+      return { csvData: 'No users found for selected period.' };
     }
 
     const headers = ['UID', 'Display Name', 'Email', 'Role', 'Created At'];
 
-    const dataRows = querySnapshot.docs.map((doc) => {
-      const data = doc.data() as UserProfile;
-      const createdAt = (data.createdAt as Timestamp)?.toDate ? (data.createdAt as Timestamp).toDate().toISOString() : 'Invalid Date';
-      
+    const dataRows = querySnapshot.docs.map((docSnap) => {
+      const data = docSnap.data() as Record<string, unknown>;
+      const createdAt = safeToIso(data.createdAt, 'Invalid Date');
+
       return [
-        escapeCsvField(data.uid),
+        escapeCsvField(data.uid || docSnap.id),
         escapeCsvField(data.displayName),
         escapeCsvField(data.email),
-        escapeCsvField(data.role),
+        escapeCsvField(data.role || 'authenticated'),
         escapeCsvField(createdAt),
       ];
     });
 
-    const csvContent = [headers.join(','), ...dataRows.map(row => row.join(','))].join('\n');
+    const csvContent = [headers.join(','), ...dataRows.map((row) => row.join(','))].join('\n');
     return { csvData: csvContent };
-
-  } catch (error: any)    {
+  } catch (error: any) {
     console.error('Error generating users report:', error);
     return { error: `Greška na serveru: ${error.message}` };
   }
 }
-
 
 // +--------------------------------+
 // |   UNANSWERED QUESTIONS FETCHER |
 // +--------------------------------+
 
 export type UnansweredQuestion = {
-    id: string;
-    userQuestion: string;
-    modelAnswer: string;
-    userId: string;
-    createdAt: string;
-    language: LanguageCode;
-    userName: string;
+  id: string;
+  userQuestion: string;
+  modelAnswer: string;
+  userId: string;
+  createdAt: string;
+  language: LanguageCode;
+  userName: string;
 };
 
 const UNANSWERED_KEYWORDS = [
-    "nemam tu informaciju", "nisam uspeo", "nisam uspela", "nemam pristup",
-    "nemam informaciju", "do not have that information", "cannot provide medical advice",
-    "ne mogu da pružim medicinski savet", "pozovite kliniku", "call our clinic",
-    "žao mi je, nemam", "i do not have access"
+  'nemam tu informaciju',
+  'nisam uspeo',
+  'nisam uspela',
+  'nemam pristup',
+  'nemam informaciju',
+  'do not have that information',
+  'cannot provide medical advice',
+  'ne mogu da pružim medicinski savet',
+  'pozovite kliniku',
+  'call our clinic',
+  'žao mi je, nemam',
+  'i do not have access',
 ];
 
-export async function getUnansweredQuestions(): Promise<{ questions: UnansweredQuestion[], error?: string }> {
-    try {
-        const thirtyDaysAgo = new Date();
-        thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
-        const thirtyDaysAgoTimestamp = Timestamp.fromDate(thirtyDaysAgo);
+export async function getUnansweredQuestions(
+  idToken: string
+): Promise<{ questions: UnansweredQuestion[]; error?: string }> {
+  try {
+    await requireAdmin(idToken);
+    const thirtyDaysAgo = new Date();
+    thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+    const thirtyDaysAgoTimestamp = Timestamp.fromDate(thirtyDaysAgo);
 
-        const conversationsRef = collection(db, 'ai_conversations');
-        const q = query(conversationsRef,
-            where('createdAt', '>=', thirtyDaysAgoTimestamp),
-            orderBy('createdAt', 'desc')
-        );
-        const querySnapshot = await getDocs(q);
+    const querySnapshot = await dbAdmin
+      .collection('ai_conversations')
+      .where('createdAt', '>=', thirtyDaysAgoTimestamp)
+      .orderBy('createdAt', 'desc')
+      .get();
 
-        const allConversations = await Promise.all(
-            querySnapshot.docs.map(async (d) => {
-                const data = d.data();
-                const userName = await getUserDisplayName(data.userId || 'anonymous');
-                return {
-                    id: d.id,
-                    userQuestion: data.userQuestion || '',
-                    modelAnswer: data.modelAnswer || '',
-                    userId: data.userId || 'anonymous',
-                    createdAt: (data.createdAt as Timestamp)?.toDate ? (data.createdAt as Timestamp).toDate().toISOString() : new Date().toISOString(),
-                    language: data.language || 'en',
-                    userName: userName,
-                };
-            })
-        );
-        
-        const filteredQuestions = allConversations.filter(convo => {
-            const answer = convo.modelAnswer.toLowerCase();
-            return UNANSWERED_KEYWORDS.some(keyword => answer.includes(keyword));
-        });
-        
-        return { questions: filteredQuestions };
+    const resolveName = createUserDisplayNameResolver();
+    const allConversations = await Promise.all(
+      querySnapshot.docs.map(async (d) => {
+        const data = d.data();
+        const userName = await resolveName(data.userId || 'anonymous');
+        return {
+          id: d.id,
+          userQuestion: data.userQuestion || '',
+          modelAnswer: data.modelAnswer || '',
+          userId: data.userId || 'anonymous',
+          createdAt: safeToIso(data.createdAt, new Date().toISOString()),
+          language: (data.language || 'en') as LanguageCode,
+          userName,
+        };
+      })
+    );
 
-    } catch (error: any) {
-        console.error('Error fetching unanswered questions:', error);
-        return { questions: [], error: `Server Error: ${error.message}` };
-    }
+    const filteredQuestions = allConversations.filter((convo) => {
+      const answer = convo.modelAnswer.toLowerCase();
+      return UNANSWERED_KEYWORDS.some((keyword) => answer.includes(keyword));
+    });
+
+    return { questions: filteredQuestions };
+  } catch (error: any) {
+    console.error('Error fetching unanswered questions:', error);
+    return { questions: [], error: `Server Error: ${error.message}` };
+  }
 }
-
 
 // +--------------------------------+
 // |   ANALYTICS DASHBOARD FETCHER  |
 // +--------------------------------+
 
 export type AnalyticsData = {
-    totalUsers: number;
-    newUsers: number;
-    activeUsers: number;
-    totalAiConversations: number;
-    totalCycles: number;
-    totalEvents: number;
+  totalUsers: number;
+  newUsers: number;
+  activeUsers: number;
+  totalAiConversations: number;
+  totalCycles: number;
+  totalEvents: number;
 };
 
 export type AnalyticsResult =
   | { data: AnalyticsData; error?: undefined }
   | { data?: undefined; error: string };
 
-export async function getAnalyticsDashboardData(): Promise<AnalyticsResult> {
-    try {
-        const thirtyDaysAgo = new Date();
-        thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
-        const thirtyDaysAgoTimestamp = Timestamp.fromDate(thirtyDaysAgo);
+export async function getAnalyticsDashboardData(
+  idToken: string
+): Promise<AnalyticsResult> {
+  try {
+    await requireAdmin(idToken);
+    const thirtyDaysAgo = new Date();
+    thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+    const thirtyDaysAgoTimestamp = Timestamp.fromDate(thirtyDaysAgo);
 
-        const usersSnapshot = await getDocs(collection(db, 'users'));
-        const totalUsers = usersSnapshot.size;
+    const [usersSnapshot, newUsersSnapshot, activeUsersSnapshot] = await Promise.all([
+      dbAdmin.collection('users').get(),
+      dbAdmin.collection('users').where('createdAt', '>=', thirtyDaysAgoTimestamp).get(),
+      dbAdmin.collection('ai_conversations').where('createdAt', '>=', thirtyDaysAgoTimestamp).get(),
+    ]);
 
-        const newUsersQuery = query(collection(db, 'users'), where('createdAt', '>=', thirtyDaysAgoTimestamp));
-        const newUsersSnapshot = await getDocs(newUsersQuery);
-        const newUsers = newUsersSnapshot.size;
+    const totalUsers = usersSnapshot.size;
+    const newUsers = newUsersSnapshot.size;
+    const activeUserIds = new Set(activeUsersSnapshot.docs.map((d) => d.data().userId));
+    const activeUsers = activeUserIds.size;
+    const totalAiConversations = activeUsersSnapshot.size;
 
-        const aiConversationsRef = collection(db, 'ai_conversations');
-        const activeUsersQuery = query(aiConversationsRef, where('createdAt', '>=', thirtyDaysAgoTimestamp));
-        const activeUsersSnapshot = await getDocs(activeUsersQuery);
-        const activeUserIds = new Set(activeUsersSnapshot.docs.map(d => d.data().userId));
-        const activeUsers = activeUserIds.size;
-        
-        const totalAiConversations = activeUsersSnapshot.size;
+    let totalCycles = 0;
+    let totalEvents = 0;
 
-        let totalCycles = 0;
-        let totalEvents = 0;
-
-        for (const userDoc of usersSnapshot.docs) {
-            const cycleDataRef = doc(db, 'users', userDoc.id, 'cycleData', 'main');
-            const cycleDataSnap = await getDoc(cycleDataRef);
-            if (cycleDataSnap.exists()) {
-                totalCycles += cycleDataSnap.data()?.cycles?.length || 0;
-            }
-
-            const eventsSnapshot = await getDocs(collection(db, 'users', userDoc.id, 'dailyEvents'));
-            totalEvents += eventsSnapshot.size;
-        }
-
-        const data: AnalyticsData = {
-            totalUsers,
-            newUsers,
-            activeUsers,
-            totalAiConversations,
-            totalCycles,
-            totalEvents,
-        };
-        
-        return { data };
-
-    } catch (error: any) {
-        console.error('Error fetching analytics dashboard data:', error);
-        return { error: `Greška na serveru: ${error.message}` };
+    // Fetch per-user cycle & event counts in safe parallel batches of 25
+    const BATCH_SIZE = 25;
+    for (let i = 0; i < usersSnapshot.docs.length; i += BATCH_SIZE) {
+      const slice = usersSnapshot.docs.slice(i, i + BATCH_SIZE);
+      const counts = await Promise.all(
+        slice.map(async (userDoc) => {
+          const [cycleSnap, eventsCountSnap] = await Promise.all([
+            userDoc.ref.collection('cycleData').doc('main').get(),
+            userDoc.ref.collection('dailyEvents').count().get(),
+          ]);
+          const cyclesCount = cycleSnap.exists
+            ? Array.isArray(cycleSnap.data()?.cycles)
+              ? cycleSnap.data()!.cycles.length
+              : 0
+            : 0;
+          return {
+            cycles: cyclesCount,
+            events: eventsCountSnap.data().count,
+          };
+        })
+      );
+      for (const c of counts) {
+        totalCycles += c.cycles;
+        totalEvents += c.events;
+      }
     }
+
+    const data: AnalyticsData = {
+      totalUsers,
+      newUsers,
+      activeUsers,
+      totalAiConversations,
+      totalCycles,
+      totalEvents,
+    };
+
+    return { data };
+  } catch (error: any) {
+    console.error('Error fetching analytics dashboard data:', error);
+    return { error: `Greška na serveru: ${error.message}` };
+  }
 }
 
 // +--------------------------------+
 // |   USER DETAILS FETCHER         |
 // +--------------------------------+
+
 export type UserDetails = {
-    profile: UserProfile;
-    cycles: Cycle[];
-    events: DailyEvent[];
-}
+  profile: UserProfile;
+  cycles: Cycle[];
+  events: DailyEvent[];
+};
 
-export async function getUserDetails(uid: string): Promise<{ data?: UserDetails, error?: string }> {
+export async function getUserDetails(
+  idToken: string,
+  uid: string
+): Promise<{ data?: UserDetails; error?: string }> {
   try {
-    const userDocRef = doc(db, 'users', uid);
-    const userDocSnap = await getDoc(userDocRef);
+    await requireAdmin(idToken);
+    const userDocRef = dbAdmin.collection('users').doc(uid);
+    const userDocSnap = await userDocRef.get();
 
-    if (!userDocSnap.exists()) {
+    if (!userDocSnap.exists) {
       return { error: 'Korisnik nije pronađen.' };
     }
 
-    const profileData = userDocSnap.data();
-    const profile: UserProfile = {
-      ...profileData,
-      uid: userDocSnap.id,
-      createdAt: (profileData.createdAt as Timestamp)?.toDate ? (profileData.createdAt as Timestamp).toDate().toISOString() : 'N/A',
-      lastPeriodDate: (profileData.lastPeriodDate as Timestamp)?.toDate ? (profileData.lastPeriodDate as Timestamp).toDate().toISOString() : null,
-    } as UserProfile;
+    const profile = serializeUserProfile(
+      userDocSnap.id,
+      (userDocSnap.data() || {}) as Record<string, unknown>
+    );
 
-    const cycleDataRef = doc(db, 'users', uid, 'cycleData', 'main');
-    const cycleDataSnap = await getDoc(cycleDataRef);
+    const [cycleDataSnap, eventsSnapshot] = await Promise.all([
+      userDocRef.collection('cycleData').doc('main').get(),
+      userDocRef.collection('dailyEvents').orderBy('date', 'desc').get(),
+    ]);
+
     let cycles: Cycle[] = [];
-    if (cycleDataSnap.exists()) {
+    if (cycleDataSnap.exists) {
       const cycleData = cycleDataSnap.data();
-      cycles = cycleData?.cycles?.map((c: any) => ({
-        id: c.id,
-        startDate: (c.startDate as Timestamp).toDate(),
-        endDate: c.endDate ? (c.endDate as Timestamp).toDate() : null,
-        type: c.type || 'regular'
-      })) || [];
+      const rawCycles = Array.isArray(cycleData?.cycles) ? cycleData.cycles : [];
+      cycles = rawCycles
+        .map((c: any) => {
+          const startDate = safeToDate(c?.startDate);
+          if (!startDate) return null;
+          return {
+            id: c.id || String(startDate.getTime()),
+            startDate,
+            endDate: safeToDate(c?.endDate),
+            type: c.type || 'regular',
+          } as Cycle;
+        })
+        .filter((c): c is Cycle => c !== null);
     }
 
-    const eventsRef = collection(db, 'users', uid, 'dailyEvents');
-    const eventsQuery = query(eventsRef, orderBy('date', 'desc'));
-    const eventsSnapshot = await getDocs(eventsQuery);
-    const events = eventsSnapshot.docs.map(doc => doc.data() as DailyEvent);
+    const events = eventsSnapshot.docs.map((docSnap) => ({
+      ...(docSnap.data() as DailyEvent),
+      id: docSnap.id,
+    }));
 
     return { data: { profile, cycles, events } };
   } catch (error: any) {
@@ -666,5 +811,3 @@ export async function getUserDetails(uid: string): Promise<{ data?: UserDetails,
     return { error: `Greška na serveru: ${error.message}` };
   }
 }
-
-    

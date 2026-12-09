@@ -135,9 +135,8 @@ export function CycleWheel({
   };
 
   const segments = useMemo(() => {
-    if (avgCycleLength <= 0) return [];
     const segs = [];
-    const safeLength = Math.max(2, avgCycleLength);
+    const safeLength = Math.max(15, Math.min(60, Math.round(avgCycleLength || 28)));
     const dayAngle = 360 / safeLength;
 
     for (let i = 1; i <= safeLength; i++) {

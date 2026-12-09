@@ -31,6 +31,7 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import { getAllBadges } from '@/lib/data/content';
 import { useContent } from '@/hooks/use-content';
+import { useLanguage } from '@/context/language-context';
 import { cn } from '@/lib/utils';
 
 const badgeContentIds = [
@@ -44,14 +45,16 @@ const badgeContentIds = [
 ];
 
 function SendNotificationCard({ userId }: { userId: string }) {
+    const { user } = useAuth();
     const [message, setMessage] = useState('');
     const [isSending, startSendingTransition] = useTransition();
     const { toast } = useToast();
 
     const handleSend = () => {
-        if (!message.trim()) return;
+        if (!message.trim() || !user) return;
         startSendingTransition(async () => {
-            const result = await sendNotificationToUser(userId, message);
+            const idToken = await user.getIdToken();
+            const result = await sendNotificationToUser(idToken, userId, message);
             if (result.success) {
                 toast({ title: "Poslato!", description: "Notifikacija je uspešno poslata korisniku." });
                 setMessage('');
@@ -116,7 +119,8 @@ const eventIcons: { [key in keyof Omit<DailyEvent, 'id' | 'date'>]: React.Elemen
 };
 
 export default function UserDetailsPage() {
-    const { role, loading: authLoading } = useAuth();
+    const { user, role, loading: authLoading } = useAuth();
+    const { language } = useLanguage();
     const router = useRouter();
     const params = useParams();
     const { toast } = useToast();
@@ -131,31 +135,38 @@ export default function UserDetailsPage() {
 
     useEffect(() => {
         if (authLoading) return;
-        if (role !== 'admin') {
-            router.push('/');
+        if (!user || role !== 'admin') {
+            router.push(`/${language}`);
             return;
         }
 
         const fetchDetails = async () => {
             setIsLoading(true);
-            const result = await getUserDetails(uid);
-            if (result.error) {
-                setError(result.error);
-            } else if (result.data) {
-                setUserDetails(result.data);
+            try {
+                const idToken = await user.getIdToken();
+                const result = await getUserDetails(idToken, uid);
+                if (result.error) {
+                    setError(result.error);
+                } else if (result.data) {
+                    setUserDetails(result.data);
+                }
+            } catch (err: any) {
+                setError(err?.message || 'Greška prilikom učitavanja korisnika.');
             }
             setIsLoading(false);
         };
         fetchDetails();
-    }, [uid, role, authLoading, router]);
+    }, [uid, user, role, authLoading, router, language]);
     
     const handleVerify = async () => {
+        if (!user) return;
         setIsVerifying(true);
-        const result = await verifyUser(uid);
+        const idToken = await user.getIdToken();
+        const result = await verifyUser(idToken, uid);
         if (result.success) {
             toast({ title: 'Uspeh!', description: 'Korisnik je uspešno verifikovan.' });
             // Optimistically update the UI
-            setUserDetails(prev => prev ? ({ ...prev, profile: { ...prev.profile, role: 'verified' } }) : null);
+            setUserDetails(prev => prev ? ({ ...prev, profile: { ...prev.profile, role: 'verified', verificationRequested: false } }) : null);
         } else {
             toast({ variant: 'destructive', title: 'Greška', description: result.error || 'Verifikacija nije uspela.' });
         }
@@ -163,11 +174,13 @@ export default function UserDetailsPage() {
     };
 
     const handleDelete = async () => {
+        if (!user) return;
         setIsDeleting(true);
-        const result = await deleteUser(uid);
+        const idToken = await user.getIdToken();
+        const result = await deleteUser(idToken, uid);
         if (result.success) {
             toast({ title: 'Uspeh!', description: 'Korisnik je obrisan.' });
-            router.push('/admin');
+            router.push(`/${language}/admin`);
         } else {
             toast({ variant: 'destructive', title: 'Greška', description: result.error || 'Brisanje nije uspelo.' });
             setIsDeleting(false);
@@ -262,13 +275,13 @@ export default function UserDetailsPage() {
                                 <CardHeader><CardTitle className="flex items-center gap-2"><Info className="h-5 w-5 text-primary"/> Info</CardTitle></CardHeader>
                                 <CardContent>
                                     <ul className="text-sm text-muted-foreground space-y-2">
-                                        <li className="flex items-center gap-2"><Calendar className="h-4 w-4" /> <strong>Registrovan:</strong> {format(new Date(userDetails.profile.createdAt), 'dd.MM.yyyy HH:mm')}</li>
+                                        <li className="flex items-center gap-2"><Calendar className="h-4 w-4" /> <strong>Registrovan:</strong> {userDetails.profile.createdAt && !Number.isNaN(new Date(userDetails.profile.createdAt).getTime()) ? format(new Date(userDetails.profile.createdAt), 'dd.MM.yyyy HH:mm') : 'N/A'}</li>
                                         <li className="flex items-center gap-2"><Languages className="h-4 w-4" /> <strong>Jezik:</strong> {userDetails.profile.preferredLanguage || 'N/A'}</li>
                                         <li className="flex items-center gap-2"><Palette className="h-4 w-4" /> <strong>Tema:</strong> {userDetails.profile.preferredTheme || 'theme-default'}</li>
                                         <li className="flex items-center gap-2"><Bell className="h-4 w-4" /> <strong>Nepročitanih notifikacija:</strong> {userDetails.profile.unreadNotifications || 0}</li>
                                         <li className="flex items-center gap-2"><UserCheck className="h-4 w-4" /> <strong>Zatražena verifikacija:</strong> {userDetails.profile.verificationRequested ? 'Da' : 'Ne'}</li>
                                         <li className="flex items-center gap-2"><Calendar className="h-4 w-4" /> <strong>Mod praćenja:</strong> {userDetails.profile.trackingMode || 'cycling'}</li>
-                                        {userDetails.profile.lastPeriodDate && <li className="flex items-center gap-2"><Calendar className="h-4 w-4" /> <strong>Poslednja menstruacija:</strong> {format(new Date(userDetails.profile.lastPeriodDate), 'dd.MM.yyyy')}</li>}
+                                        {userDetails.profile.lastPeriodDate && !Number.isNaN(new Date(userDetails.profile.lastPeriodDate).getTime()) && <li className="flex items-center gap-2"><Calendar className="h-4 w-4" /> <strong>Poslednja menstruacija:</strong> {format(new Date(userDetails.profile.lastPeriodDate), 'dd.MM.yyyy')}</li>}
                                     </ul>
                                 </CardContent>
                             </Card>

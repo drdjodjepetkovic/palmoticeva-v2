@@ -64,7 +64,7 @@ function AiFeedbackPageSkeleton() {
 }
 
 export default function AiFeedbackPage() {
-  const { role, loading } = useAuth();
+  const { user, role, loading } = useAuth();
   const { language } = useLanguage();
   const { content, loading: contentLoading } = useContent(contentIds);
   const [questions, setQuestions] = useState<UnansweredQuestion[]>([]);
@@ -74,20 +74,25 @@ export default function AiFeedbackPage() {
   const T = (id: string, fallback?: string) => content[id] || fallback || id;
 
   useEffect(() => {
-    if (role === 'admin') {
+    if (role === 'admin' && user) {
       const fetchQuestions = async () => {
         setIsLoading(true);
-        const result = await getUnansweredQuestions();
-        if (result.error) {
-          setError(result.error);
-        } else {
-          setQuestions(result.questions);
+        try {
+          const idToken = await user.getIdToken();
+          const result = await getUnansweredQuestions(idToken);
+          if (result.error) {
+            setError(result.error);
+          } else {
+            setQuestions(result.questions);
+          }
+        } catch (err: any) {
+          setError(err?.message || 'Greška prilikom učitavanja pitanja.');
         }
         setIsLoading(false);
       };
       fetchQuestions();
     }
-  }, [role]);
+  }, [role, user]);
 
   if (loading || contentLoading) {
     return (

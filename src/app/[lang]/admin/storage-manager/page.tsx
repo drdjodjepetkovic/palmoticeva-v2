@@ -44,8 +44,17 @@ export default function StorageManagerPage() {
   const [currentPath, setCurrentPath] = useState('files');
   const [isLoading, setIsLoading] = useState(true);
   const [isUploading, setIsUploading] = useState(false);
-  const [uploadCategory, setUploadCategory] = useState<'papa' | 'ultrazvuk' | 'brisevi' | 'hp' | 'ostalo'>('papa');
+  const [uploadCategory, setUploadCategory] = useState<'auto' | 'papa' | 'ultrazvuk' | 'brisevi' | 'hp' | 'ostalo'>('auto');
   const [error, setError] = useState<string | null>(null);
+
+  const detectUploadCategory = (fileName: string): 'papa' | 'ultrazvuk' | 'brisevi' | 'hp' | 'ostalo' => {
+    const lower = fileName.toLowerCase();
+    if (/papa|pap[\s_-]|cervik|citolog/.test(lower)) return 'papa';
+    if (/ultrazvuk|uz[\s_.-]|4d|3d|folikul|sonograf/.test(lower)) return 'ultrazvuk';
+    if (/bris|pcr|mikro|hlamid|chlam|mikoplaz|myco|ureaplaz|hpv|bakter|kandid|sekret/.test(lower)) return 'brisevi';
+    if (/\bhp\b|hp[\s_.-]|patohis|biops|histolog/.test(lower)) return 'hp';
+    return 'ostalo';
+  };
 
   // Detect if currentPath points to a specific patient folder: files/{uid}
   const pathSegments = currentPath.split('/').filter(Boolean);
@@ -118,17 +127,19 @@ export default function StorageManagerPage() {
 
     setIsUploading(true);
     try {
+      const resolvedCategory =
+        uploadCategory === 'auto' ? detectUploadCategory(file.name) : uploadCategory;
       const filePath = `${currentPath}/${file.name}`;
       const storageRef = ref(storage, filePath);
       await uploadBytes(storageRef, file, {
         customMetadata: {
-          category: uploadCategory,
+          category: resolvedCategory,
         },
       });
 
       let extraNote = filePath;
 
-      // Auto-verify patient (Option 3), update lastPapaDate if PAPA, and create new_result notification
+      // Auto-verify patient (Option 3), update lastPapaDate ONLY when category is PAPA, and create new_result notification
       if (targetPatientUid) {
         try {
           const userDocRef = doc(db, 'users', targetPatientUid);
@@ -143,7 +154,7 @@ export default function StorageManagerPage() {
               updates.role = 'verified';
               updates.verificationRequested = false;
             }
-            const isPapaFile = uploadCategory === 'papa' || /papa/i.test(file.name);
+            const isPapaFile = resolvedCategory === 'papa';
             if (isPapaFile) {
               updates.lastPapaDate = Timestamp.now();
             }
@@ -238,10 +249,11 @@ export default function StorageManagerPage() {
                     value={uploadCategory}
                     onValueChange={(v) => setUploadCategory(v as any)}
                   >
-                    <SelectTrigger className="w-[155px] h-10">
+                    <SelectTrigger className="w-[185px] h-10">
                       <SelectValue placeholder="Tip nalaza" />
                     </SelectTrigger>
                     <SelectContent>
+                      <SelectItem value="auto">Automatski (po nazivu)</SelectItem>
                       <SelectItem value="papa">PAPA test</SelectItem>
                       <SelectItem value="ultrazvuk">Ultrazvuk</SelectItem>
                       <SelectItem value="brisevi">Brisevi / PCR</SelectItem>

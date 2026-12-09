@@ -262,7 +262,13 @@ export function CycleHistory({
       </CardHeader>
       <CardContent className="space-y-4">
         {reversedCycles.map((cycle, index) => {
-          const nextCycle = reversedCycles[index - 1];
+          let nextCycle: Cycle | undefined;
+          for (let k = index - 1; k >= 0; k--) {
+            if (reversedCycles[k].type === 'regular') {
+              nextCycle = reversedCycles[k];
+              break;
+            }
+          }
           return (
             <CycleHistoryItem
               key={cycle.id}

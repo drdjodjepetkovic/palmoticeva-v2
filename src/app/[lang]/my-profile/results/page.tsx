@@ -296,14 +296,20 @@ export default function MyResultsPage() {
   const handleRequestVerification = async () => {
     if (!user) return;
     setIsRequestingVerify(true);
-    const res = await requestVerification(user.uid);
-    setIsRequestingVerify(false);
-    if (res.success) {
-      setLocalVerifySent(true);
-      logAnalyticsEvent('verification_requested', { source: 'results_page' });
-      toast({ title: lockCopy.pendingTitle });
-    } else {
-      toast({ variant: 'destructive', title: 'Greška', description: res.error });
+    try {
+      const idToken = await user.getIdToken();
+      const res = await requestVerification(idToken);
+      setIsRequestingVerify(false);
+      if (res.success) {
+        setLocalVerifySent(true);
+        logAnalyticsEvent('verification_requested', { source: 'results_page' });
+        toast({ title: lockCopy.pendingTitle });
+      } else {
+        toast({ variant: 'destructive', title: 'Greška', description: res.error });
+      }
+    } catch (err: any) {
+      setIsRequestingVerify(false);
+      toast({ variant: 'destructive', title: 'Greška', description: err?.message || 'Greška prilikom slanja zahteva.' });
     }
   };
 

@@ -37,7 +37,6 @@ export function middleware(request: NextRequest) {
     '/favicon.png',
     '/images/',
     '/pwa/',
-    '/pricelist/',
     '/page-headers/',
     '/mascot/',
   ];
@@ -61,7 +60,11 @@ export function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
-  const detectedLang = detectPreferredLang(request.headers.get('accept-language'));
+  const cookieLang = request.cookies.get('palm_lang')?.value;
+  const detectedLang =
+    cookieLang && supportedLangs.includes(cookieLang)
+      ? cookieLang
+      : detectPreferredLang(request.headers.get('accept-language'));
   request.nextUrl.pathname = `/${detectedLang}${pathname}`;
   return NextResponse.redirect(request.nextUrl);
 }

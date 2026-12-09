@@ -3,7 +3,7 @@ import { defaultArticlesData } from '@/lib/data/content/articles';
 
 const URL = 'https://ginekologija.palmoticeva.com';
 const languages = ['en', 'se', 'ru', 'se-lat'];
-const pages = ['', '/about', '/pricelist', '/faq', '/promotions', '/appointments', '/articles'];
+const pages = ['', '/about', '/pricelist', '/faq', '/promotions', '/appointments', '/articles', '/priprema'];
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const sitemapEntries: MetadataRoute.Sitemap = [];

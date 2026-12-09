@@ -53,10 +53,17 @@ export const LanguageProvider = ({ children }: { children: ReactNode }) => {
 
       setLanguageState(newLang);
 
+      // Persist explicit user language choice for SSR middleware (guest & signed-in)
+      try {
+        document.cookie = `palm_lang=${newLang}; Path=/; Max-Age=31536000; SameSite=Lax`;
+      } catch {
+        // ignore cookie restrictions
+      }
+
       if (user) {
         try {
           const userDocRef = doc(db, 'users', user.uid);
-          updateDoc(userDocRef, { preferredLanguage: newLang });
+          await updateDoc(userDocRef, { preferredLanguage: newLang });
         } catch (error) {
           console.error('Failed to save language preference:', error);
         }
@@ -68,7 +75,7 @@ export const LanguageProvider = ({ children }: { children: ReactNode }) => {
         }
       }
 
-      const newPathname = pathname.replace(`/${language}`, `/${newLang}`);
+      const newPathname = pathname.replace(new RegExp(`^/${language}(?=/|$)`), `/${newLang}`);
       router.push(newPathname);
     },
     [language, pathname, router, user]

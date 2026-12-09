@@ -32,7 +32,7 @@ const contentIds = [
 ];
 
 export default function AdminPage() {
-  const { role, loading } = useAuth();
+  const { user, role, loading } = useAuth();
   const router = useRouter();
   const { toast } = useToast();
   const { language } = useLanguage();
@@ -43,10 +43,13 @@ export default function AdminPage() {
 
   const handleSearch = (term: string) => {
     startSearchTransition(async () => {
-      if (term.length > 2) {
-        const result = await searchUsers(term);
+      if (term.length > 2 && user) {
+        const idToken = await user.getIdToken();
+        const result = await searchUsers(idToken, term);
         if (result.users) {
           setSearchResults(result.users);
+        } else if (result.error) {
+          toast({ variant: 'destructive', title: 'Greška', description: result.error });
         }
       } else {
         setSearchResults([]);
@@ -56,9 +59,9 @@ export default function AdminPage() {
 
   useEffect(() => {
     if (!loading && role !== 'admin') {
-      router.push('/');
+      router.push(`/${language}`);
     }
-  }, [role, loading, router]);
+  }, [role, loading, router, language]);
 
   if (loading || role !== 'admin') {
     return (

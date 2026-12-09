@@ -5,6 +5,61 @@ export const BELGRADE_TIMEZONE = 'Europe/Belgrade';
 
 const MS_PER_DAY = 86_400_000;
 
+/**
+ * Safely converts a Firestore Client/Admin Timestamp, serialized timestamp object,
+ * Date, ISO string, or epoch ms into a valid Date (or null if invalid/missing).
+ */
+export function safeToDate(raw: unknown): Date | null {
+  if (!raw) return null;
+  if (raw instanceof Date) {
+    return Number.isNaN(raw.getTime()) ? null : raw;
+  }
+  if (typeof raw === 'object' && raw !== null) {
+    const obj = raw as { toDate?: unknown; seconds?: unknown; _seconds?: unknown };
+    if (typeof obj.toDate === 'function') {
+      try {
+        const d = (obj.toDate as () => Date)();
+        return d instanceof Date && !Number.isNaN(d.getTime()) ? d : null;
+      } catch {
+        return null;
+      }
+    }
+    const secs = typeof obj.seconds === 'number' ? obj.seconds : typeof obj._seconds === 'number' ? obj._seconds : null;
+    if (secs !== null) {
+      const d = new Date(secs * 1000);
+      return Number.isNaN(d.getTime()) ? null : d;
+    }
+  }
+  if (typeof raw === 'string' || typeof raw === 'number') {
+    const d = new Date(raw);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  return null;
+}
+
+/**
+ * Parses raw Firestore cycle entries into Belgrade-normalized Cycle objects,
+ * silently skipping any malformed record with a missing/invalid startDate.
+ */
+export function parseCyclesSafe(rawCycles: unknown): Cycle[] {
+  if (!Array.isArray(rawCycles)) return [];
+  const result: Cycle[] = [];
+  for (const raw of rawCycles) {
+    if (!raw || typeof raw !== 'object') continue;
+    const entry = raw as { id?: unknown; startDate?: unknown; endDate?: unknown; type?: unknown };
+    const start = safeToDate(entry.startDate);
+    if (!start) continue;
+    const end = safeToDate(entry.endDate);
+    result.push({
+      id: typeof entry.id === 'string' && entry.id ? entry.id : String(start.getTime()),
+      startDate: toCalendarDate(start),
+      endDate: end ? toCalendarDate(end) : null,
+      type: entry.type === 'irregular' ? 'irregular' : 'regular',
+    });
+  }
+  return result;
+}
+
 const belgradeKeyFormatter = new Intl.DateTimeFormat('en-CA', {
   timeZone: BELGRADE_TIMEZONE,
   year: 'numeric',

@@ -18,7 +18,7 @@ import { format } from 'date-fns';
 import type { Cycle, TrackingMode } from '@/types/user';
 import type { LanguageCode } from '@/types/content';
 import { enUS, sr, srLatn, ru, type Locale } from 'date-fns/locale';
-import { diffCalendarDays, fromPickerDate, getTodayBelgrade } from '@/lib/cycle-utils';
+import { diffCalendarDays, fromPickerDate, getTodayBelgrade, safeToDate } from '@/lib/cycle-utils';
 
 import { ReminderSettings } from './reminder-settings';
 import { CalendarExport } from './calendar-export';
@@ -37,7 +37,7 @@ export function TrackingModeDialog({ t, language, onUpdate }: { t: (key: string)
     const today = getTodayBelgrade();
     
     const [mode, setMode] = useState<TrackingMode>(userProfile?.trackingMode || 'cycling');
-    const [lastPeriod, setLastPeriod] = useState<Date | undefined>(userProfile?.lastPeriodDate?.toDate());
+    const [lastPeriod, setLastPeriod] = useState<Date | undefined>(() => safeToDate(userProfile?.lastPeriodDate) ?? undefined);
     const [isCalendarOpen, setIsCalendarOpen] = useState(false);
 
     const handleSaveChanges = async () => {

@@ -27,8 +27,8 @@ import {
   diffCalendarDays,
   getTodayBelgrade,
   isSameCalendarDay,
+  parseCyclesSafe,
   toBelgradeDateKey,
-  toCalendarDate,
 } from '@/lib/cycle-utils';
 
 
@@ -70,12 +70,7 @@ const getMenstrualDataForAgent = async (userId: string): Promise<MenstrualData> 
     }
 
     const cycleData = cycleDocSnap.data();
-    const cycles: Cycle[] = cycleData.cycles?.map((c: any) => ({
-      id: c.id,
-      startDate: toCalendarDate(c.startDate.toDate()),
-      endDate: c.endDate ? toCalendarDate(c.endDate.toDate()) : null,
-      type: c.type || 'regular'
-    })) || [];
+    const cycles: Cycle[] = parseCyclesSafe(cycleData.cycles);
 
     const avgCycleLength = cycleData.avgCycleLength || 28;
     const avgPeriodLength = cycleData.avgPeriodLength || 5;
@@ -409,7 +404,8 @@ export default function AiAssistant({
         return `<a href="${url}" class="text-primary hover:underline" target="_blank" rel="noopener noreferrer">${linkText}</a>`;
       }
       if (url.startsWith('/')) {
-        const fullUrl = `/${language}${url}`;
+        const hasLangPrefix = /^\/(en|se|ru|se-lat)(\/|$)/.test(url);
+        const fullUrl = hasLangPrefix ? url : `/${language}${url}`;
         return `<a href="${fullUrl}" class="text-primary hover:underline">${linkText}</a>`;
       }
       return linkText;

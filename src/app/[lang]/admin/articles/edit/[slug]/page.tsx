@@ -68,7 +68,7 @@ function EditArticlePageSkeleton() {
 
 export default function EditArticlePage() {
   const { language } = useLanguage();
-  const { role, loading: authLoading } = useAuth();
+  const { user, role, loading: authLoading } = useAuth();
   const router = useRouter();
   const params = useParams();
   const { toast } = useToast();
@@ -125,7 +125,10 @@ export default function EditArticlePage() {
 
 
   const onSubmit = async (data: ArticleFormData) => {
+    if (!user) return;
+    const idToken = await user.getIdToken();
     const result = await updateArticle(
+      idToken,
       originalSlug,
       { title: data.title, summary: data.summary, content: data.content },
       data.slug,

@@ -358,20 +358,30 @@ export default function MyProfilePage() {
   const handleRequestVerification = async () => {
     if (!user) return;
     setIsVerifying(true);
-    const result = await requestVerification(user.uid);
-    setIsVerifying(false);
+    try {
+      const idToken = await user.getIdToken();
+      const result = await requestVerification(idToken);
+      setIsVerifying(false);
 
-    if (result.success) {
-      toast({
-        title: T('verification_request_sent_title', 'Zahtev poslat'),
-        description: T('verification_request_sent_desc', 'Vaš zahtev za verifikaciju je uspešno poslat. Dobićete obaveštenje kada bude odobren.'),
-      });
-      window.location.reload();
-    } else {
+      if (result.success) {
+        toast({
+          title: T('verification_request_sent_title', 'Zahtev poslat'),
+          description: T('verification_request_sent_desc', 'Vaš zahtev za verifikaciju je uspešno poslat. Dobićete obaveštenje kada bude odobren.'),
+        });
+        window.location.reload();
+      } else {
+        toast({
+          variant: 'destructive',
+          title: T('verification_request_error_title', 'Greška'),
+          description: result.error || 'Došlo je do greške prilikom slanja zahteva.',
+        });
+      }
+    } catch (err: any) {
+      setIsVerifying(false);
       toast({
         variant: 'destructive',
         title: T('verification_request_error_title', 'Greška'),
-        description: result.error || 'Došlo je do greške prilikom slanja zahteva.',
+        description: err?.message || 'Došlo je do greške prilikom slanja zahteva.',
       });
     }
   };

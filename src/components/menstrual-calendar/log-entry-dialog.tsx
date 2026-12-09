@@ -291,7 +291,8 @@ export function LogEntryDialog({
       (c) => diffCalendarDays(dayStart, c.startDate) > 0
     );
 
-    const activeWindow = Math.max(10, (avgPeriodLength || 5) + 4);
+    const safeAvgPeriod = Math.max(1, Math.min(10, avgPeriodLength || 5));
+    const activeWindow = Math.max(10, safeAvgPeriod + 4);
     const cycleContainingDay =
       cycleOnDay ||
       (latestPrecedingCycle &&

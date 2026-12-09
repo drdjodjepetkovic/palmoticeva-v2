@@ -47,7 +47,9 @@ import {
   diffCalendarDays,
   getTodayBelgrade,
   isSameCalendarDay,
+  parseCyclesSafe,
   recalculateAverages,
+  safeToDate,
   toBelgradeDateKey,
   toCalendarDate,
 } from '@/lib/cycle-utils';
@@ -115,38 +117,32 @@ function MenstrualCalendarClient() {
   const fetchData = useCallback(async () => {
     if (!user || !userProfile) return;
 
-    if (!userProfile.hasCompletedOnboarding) {
+    try {
+      const dataRef = doc(db, 'users', user.uid, 'cycleData', 'main');
+      const dataSnap = await getDoc(dataRef);
+      if (dataSnap.exists()) {
+        const data = dataSnap.data();
+        const fetchedCycles = parseCyclesSafe(data.cycles);
+        setCycles(fetchedCycles);
+        setAvgCycleLength(data.avgCycleLength || 0);
+        setAvgPeriodLength(data.avgPeriodLength || 0);
+      } else {
+        setCycles([]);
+        setAvgCycleLength(0);
+        setAvgPeriodLength(0);
+      }
+
+      const eventsSnapshot = await getDocs(collection(db, 'users', user.uid, 'dailyEvents'));
+      const eventsData: Record<string, DailyEvent> = {};
+      eventsSnapshot.forEach((docSnap) => {
+        eventsData[docSnap.id] = docSnap.data() as DailyEvent;
+      });
+      setDailyEvents(eventsData);
+    } catch (err) {
+      console.error('Error fetching menstrual calendar data:', err);
+    } finally {
       setDataLoaded(true);
-      return;
     }
-
-    const dataRef = doc(db, 'users', user.uid, 'cycleData', 'main');
-    const dataSnap = await getDoc(dataRef);
-    if (dataSnap.exists()) {
-      const data = dataSnap.data();
-      const fetchedCycles: Cycle[] =
-        data.cycles?.map((c: any) => ({
-          id: c.id,
-          startDate: toCalendarDate(c.startDate.toDate()),
-          endDate: c.endDate ? toCalendarDate(c.endDate.toDate()) : null,
-          type: c.type || 'regular',
-        })) || [];
-      setCycles(fetchedCycles);
-      setAvgCycleLength(data.avgCycleLength || 0);
-      setAvgPeriodLength(data.avgPeriodLength || 0);
-    } else {
-      setCycles([]);
-      setAvgCycleLength(0);
-      setAvgPeriodLength(0);
-    }
-
-    const eventsSnapshot = await getDocs(collection(db, 'users', user.uid, 'dailyEvents'));
-    const eventsData: Record<string, DailyEvent> = {};
-    eventsSnapshot.forEach((docSnap) => {
-      eventsData[docSnap.id] = docSnap.data() as DailyEvent;
-    });
-    setDailyEvents(eventsData);
-    setDataLoaded(true);
   }, [user, userProfile]);
 
   useEffect(() => {
@@ -211,14 +207,26 @@ function MenstrualCalendarClient() {
     const userDocRef = doc(db, 'users', user.uid);
     const cycleDataDocRef = doc(db, 'users', user.uid, 'cycleData', 'main');
 
+    // Defensive check: preserve any pre-existing cycles if a legacy user lacked hasCompletedOnboarding
+    const existingSnap = await getDoc(cycleDataDocRef);
+    const existingCycles = existingSnap.exists() ? parseCyclesSafe(existingSnap.data()?.cycles) : [];
+    const mergedCycles =
+      existingCycles.length > 0
+        ? [...existingCycles, firstCycle].sort((a, b) => diffCalendarDays(a.startDate, b.startDate))
+        : [firstCycle];
+
     const batch = writeBatch(db);
     batch.update(userDocRef, { hasCompletedOnboarding: true });
-    batch.set(cycleDataDocRef, {
-      cycles: [firstCycle],
-      avgCycleLength: finalCycleLength,
-      avgPeriodLength: periodLength,
-      isIrregular,
-    });
+    batch.set(
+      cycleDataDocRef,
+      {
+        cycles: mergedCycles,
+        avgCycleLength: finalCycleLength,
+        avgPeriodLength: periodLength,
+        isIrregular,
+      },
+      { merge: true }
+    );
 
     await batch.commit();
 
@@ -436,15 +444,16 @@ function MenstrualCalendarClient() {
       .sort((a, b) => diffCalendarDays(b.startDate, a.startDate))[0];
     if (!lastActualCycle) return { predictedPeriodDays, ovulationDays, fertileDays };
 
-    for (let i = 1; i <= 6; i++) {
-      const nextCycleStartDate = addCalendarDays(lastActualCycle.startDate, avgCycleLength * i);
+    const safeAvgCycle = Math.max(15, Math.min(60, avgCycleLength || 28));
+    const safeAvgPeriod = Math.max(1, Math.min(15, avgPeriodLength || 5));
 
-      if (avgPeriodLength > 0) {
-        for (let j = 0; j < avgPeriodLength; j++) {
-          const dayKey = toBelgradeDateKey(addCalendarDays(nextCycleStartDate, j));
-          if (!periodDays.has(dayKey)) {
-            predictedPeriodDays.add(dayKey);
-          }
+    for (let i = 1; i <= 6; i++) {
+      const nextCycleStartDate = addCalendarDays(lastActualCycle.startDate, safeAvgCycle * i);
+
+      for (let j = 0; j < safeAvgPeriod; j++) {
+        const dayKey = toBelgradeDateKey(addCalendarDays(nextCycleStartDate, j));
+        if (!periodDays.has(dayKey)) {
+          predictedPeriodDays.add(dayKey);
         }
       }
 
@@ -529,7 +538,10 @@ function MenstrualCalendarClient() {
     );
   }
 
-  if (!userProfile?.hasCompletedOnboarding || (dataLoaded && cycles.length === 0)) {
+  const isSpecialTrackingMode =
+    userProfile?.trackingMode === 'pregnancy' || userProfile?.trackingMode === 'menopause';
+
+  if (!isSpecialTrackingMode && dataLoaded && cycles.length === 0) {
     return (
       <InitialSetupDialog
         isOpen={true}
@@ -547,7 +559,8 @@ function MenstrualCalendarClient() {
 
   const MainContent = () => {
     if (userProfile?.trackingMode === 'pregnancy') {
-      if (!userProfile.lastPeriodDate) {
+      const lmpDate = safeToDate(userProfile.lastPeriodDate);
+      if (!lmpDate) {
         return (
           <Card className="text-center p-8">
             <Info className="mx-auto h-12 w-12 text-primary mb-4" />
@@ -558,7 +571,7 @@ function MenstrualCalendarClient() {
       }
       return (
         <PregnancyModeView
-          lmp={toCalendarDate(userProfile.lastPeriodDate.toDate())}
+          lmp={toCalendarDate(lmpDate)}
           t={t}
           language={language}
         />
@@ -566,7 +579,8 @@ function MenstrualCalendarClient() {
     }
 
     if (userProfile?.trackingMode === 'menopause') {
-      if (!userProfile.lastPeriodDate) {
+      const lmpDate = safeToDate(userProfile.lastPeriodDate);
+      if (!lmpDate) {
         return (
           <Card className="text-center p-8">
             <Info className="mx-auto h-12 w-12 text-primary mb-4" />
@@ -575,7 +589,7 @@ function MenstrualCalendarClient() {
           </Card>
         );
       }
-      return <MenopauseModeView lmp={toCalendarDate(userProfile.lastPeriodDate.toDate())} t={t} />;
+      return <MenopauseModeView lmp={toCalendarDate(lmpDate)} t={t} />;
     }
 
     return (
