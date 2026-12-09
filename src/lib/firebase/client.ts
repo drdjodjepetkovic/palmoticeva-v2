@@ -44,6 +44,7 @@ const googleProvider = new GoogleAuthProvider();
 
 let analytics: Analytics | null = null;
 let messaging: Messaging | null = null;
+let foregroundListenerAttached = false;
 
 // Function to check if the browser supports service workers and Notification API
 function isSupported() {
@@ -62,10 +63,27 @@ async function ensureMessaging(): Promise<Messaging | null> {
     return null;
   }
   try {
-    const { getMessaging, isSupported: isMessagingSupported } = await import('firebase/messaging');
+    const { getMessaging, isSupported: isMessagingSupported, onMessage } = await import('firebase/messaging');
     const supported = await isMessagingSupported();
     if (!supported) return null;
     messaging = getMessaging(app);
+    if (!foregroundListenerAttached) {
+      foregroundListenerAttached = true;
+      onMessage(messaging, (payload) => {
+        if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+          const title = payload.notification?.title || 'Palm + · Palmotićeva';
+          const body = payload.notification?.body || 'Imate novo obaveštenje.';
+          try {
+            new Notification(title, {
+              body,
+              icon: '/pwa/icon-192x192.png',
+            });
+          } catch {
+            // Some mobile browsers require ServiceWorkerRegistration.showNotification
+          }
+        }
+      });
+    }
     return messaging;
   } catch (error) {
     console.error('Firebase Messaging not supported or offline:', error);
@@ -91,27 +109,53 @@ const isConfigured = () => isFirebaseConfigured(firebaseConfig);
 
 const VAPID_KEY =
   process.env.NEXT_PUBLIC_VAPID_KEY ||
-  'BNLqFBE5eG05oNCQDFJ4n-1y4Kk9GfJq5lQW4g0p4X6h1s3Y1Z7x6d2m9N8w1t2n2t8Y9c0j0k8J7i6H5g4f3E2d1';
+  'BB6Y7s6GbBcj8kGizhqkVNZTTq_IEJ2UpCyuvQYuMzQd21fgJdMAejSQIGqWUjY24D7gKRA0IeZLUKMUARWS5Kk';
 
-const getFCMToken = async (): Promise<string | null> => {
+async function waitForServiceWorkerActive(
+  registration: ServiceWorkerRegistration
+): Promise<ServiceWorkerRegistration> {
+  if (registration.active) return registration;
+  const sw = registration.installing || registration.waiting;
+  if (!sw) return registration;
+  await new Promise<void>((resolve) => {
+    const onStateChange = () => {
+      if (sw.state === 'activated' || sw.state === 'redundant') {
+        sw.removeEventListener('statechange', onStateChange);
+        resolve();
+      }
+    };
+    sw.addEventListener('statechange', onStateChange);
+    // Safety timeout so we never hang indefinitely
+    setTimeout(resolve, 6000);
+  });
+  return registration;
+}
+
+const getFCMTokenDetailed = async (): Promise<{ token: string | null; error?: string }> => {
   const messagingInstance = await ensureMessaging();
-  if (!messagingInstance) return null;
-  if (Notification.permission !== 'granted') return null;
+  if (!messagingInstance) return { token: null, error: 'Firebase Messaging nije podržan.' };
+  if (Notification.permission !== 'granted') return { token: null, error: 'Dozvola za notifikacije nije odobrena.' };
 
   try {
     const { getToken } = await import('firebase/messaging');
-    const swRegistration = await navigator.serviceWorker.register('/firebase-messaging-sw.js', {
+    const rawRegistration = await navigator.serviceWorker.register('/firebase-messaging-sw.js', {
       scope: '/firebase-cloud-messaging-push-scope',
     });
+    const swRegistration = await waitForServiceWorkerActive(rawRegistration);
     const token = await getToken(messagingInstance, {
       vapidKey: VAPID_KEY,
       serviceWorkerRegistration: swRegistration,
     });
-    return token || null;
-  } catch (error) {
+    return { token: token || null };
+  } catch (error: any) {
     console.error('An error occurred while retrieving FCM token:', error);
-    return null;
+    return { token: null, error: error?.message || String(error) };
   }
+};
+
+const getFCMToken = async (): Promise<string | null> => {
+  const res = await getFCMTokenDetailed();
+  return res.token;
 };
 
 // Custom event logger
@@ -148,9 +192,9 @@ export const setupNotifications = async (user: User): Promise<NotificationSetupR
       return { success: false, reason: 'denied' };
     }
 
-    const token = await getFCMToken();
+    const { token, error: tokenError } = await getFCMTokenDetailed();
     if (!token) {
-      return { success: false, reason: 'no-token' };
+      return { success: false, reason: 'no-token', error: tokenError };
     }
 
     const userDocRef = doc(db, 'users', user.uid);

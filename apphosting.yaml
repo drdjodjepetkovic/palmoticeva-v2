@@ -30,7 +30,7 @@ env:
   - variable: NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID
     value: G-KQXYJHTF90
   - variable: NEXT_PUBLIC_VAPID_KEY
-    value: BNLqFBE5eG05oNCQDFJ4n-1y4Kk9GfJq5lQW4g0p4X6h1s3Y1Z7x6d2m9N8w1t2n2t8Y9c0j0k8J7i6H5g4f3E2d1
+    value: BB6Y7s6GbBcj8kGizhqkVNZTTq_IEJ2UpCyuvQYuMzQd21fgJdMAejSQIGqWUjY24D7gKRA0IeZLUKMUARWS5Kk
   # ⚠️⚠️⚠️ DEV PREVIEW ONLY — NIKAKO NE SPAJATI SA matrix-v2-upgrade GRANOM ⚠️⚠️⚠️
   # Ovo usmerava zombie App Hosting backend na `dev-cloned` Firestore bazu.
   # Pre merge-a u LIVE granu, obrisati ove dve linije. LIVE backend mora da koristi `(default)` bazu.
