@@ -161,28 +161,37 @@ export default function UserDetailsPage() {
     const handleVerify = async () => {
         if (!user) return;
         setIsVerifying(true);
-        const idToken = await user.getIdToken();
-        const result = await verifyUser(idToken, uid);
-        if (result.success) {
-            toast({ title: 'Uspeh!', description: 'Korisnik je uspešno verifikovan.' });
-            // Optimistically update the UI
-            setUserDetails(prev => prev ? ({ ...prev, profile: { ...prev.profile, role: 'verified', verificationRequested: false } }) : null);
-        } else {
-            toast({ variant: 'destructive', title: 'Greška', description: result.error || 'Verifikacija nije uspela.' });
+        try {
+            const idToken = await user.getIdToken();
+            const result = await verifyUser(idToken, uid);
+            if (result.success) {
+                toast({ title: 'Uspeh!', description: 'Korisnik je uspešno verifikovan.' });
+                setUserDetails(prev => prev ? ({ ...prev, profile: { ...prev.profile, role: 'verified', verificationRequested: false } }) : null);
+            } else {
+                toast({ variant: 'destructive', title: 'Greška', description: result.error || 'Verifikacija nije uspela.' });
+            }
+        } catch (err: any) {
+            toast({ variant: 'destructive', title: 'Greška', description: err?.message || 'Verifikacija nije uspela.' });
+        } finally {
+            setIsVerifying(false);
         }
-        setIsVerifying(false);
     };
 
     const handleDelete = async () => {
         if (!user) return;
         setIsDeleting(true);
-        const idToken = await user.getIdToken();
-        const result = await deleteUser(idToken, uid);
-        if (result.success) {
-            toast({ title: 'Uspeh!', description: 'Korisnik je obrisan.' });
-            router.push(`/${language}/admin`);
-        } else {
-            toast({ variant: 'destructive', title: 'Greška', description: result.error || 'Brisanje nije uspelo.' });
+        try {
+            const idToken = await user.getIdToken();
+            const result = await deleteUser(idToken, uid);
+            if (result.success) {
+                toast({ title: 'Uspeh!', description: 'Korisnik je obrisan.' });
+                router.push(`/${language}/admin`);
+            } else {
+                toast({ variant: 'destructive', title: 'Greška', description: result.error || 'Brisanje nije uspelo.' });
+                setIsDeleting(false);
+            }
+        } catch (err: any) {
+            toast({ variant: 'destructive', title: 'Greška', description: err?.message || 'Brisanje nije uspelo.' });
             setIsDeleting(false);
         }
     };

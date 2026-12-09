@@ -102,17 +102,20 @@ export async function checkLateCyclesAndNotify() {
             }
         }
 
-        // 4. Batch write notifications to Firestore
+        // 4. Batch write notifications to Firestore (chunked at 200 users = 400 ops < 500 batch limit)
         if (notificationsToCreate.length > 0) {
-            const batch = dbAdmin.batch();
-            for (const { userId, notification } of notificationsToCreate) {
-                const userRef = dbAdmin.collection('users').doc(userId);
-                const notificationRef = userRef.collection('notifications').doc();
-                batch.set(notificationRef, notification);
-                // Also increment the unread count on the user's profile
-                batch.update(userRef, { unreadNotifications: FieldValue.increment(1) });
+            const CHUNK_SIZE = 200;
+            for (let i = 0; i < notificationsToCreate.length; i += CHUNK_SIZE) {
+                const chunk = notificationsToCreate.slice(i, i + CHUNK_SIZE);
+                const batch = dbAdmin.batch();
+                for (const { userId, notification } of chunk) {
+                    const userRef = dbAdmin.collection('users').doc(userId);
+                    const notificationRef = userRef.collection('notifications').doc();
+                    batch.set(notificationRef, notification);
+                    batch.update(userRef, { unreadNotifications: FieldValue.increment(1) });
+                }
+                await batch.commit();
             }
-            await batch.commit();
         }
         
         // 5. Send push notifications

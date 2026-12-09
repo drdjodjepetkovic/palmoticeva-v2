@@ -72,8 +72,8 @@ const getMenstrualDataForAgent = async (userId: string): Promise<MenstrualData> 
     const cycleData = cycleDocSnap.data();
     const cycles: Cycle[] = parseCyclesSafe(cycleData.cycles);
 
-    const avgCycleLength = cycleData.avgCycleLength || 28;
-    const avgPeriodLength = cycleData.avgPeriodLength || 5;
+    const avgCycleLength = Math.max(15, Math.min(60, cycleData.avgCycleLength || 28));
+    const avgPeriodLength = Math.max(1, Math.min(15, cycleData.avgPeriodLength || 5));
 
     if (cycles.length === 0) {
       return { error: "Korisnica još nije unela nijedan ciklus.", isPeriod: false, isFertile: false, isOvulation: false };
@@ -277,17 +277,21 @@ export default function AiAssistant({
       });
 
       // Handle navigation if the response contains a navigation path
-      if (response.navigation && response.appointmentData) {
-        const params = new URLSearchParams();
-        if (response.appointmentData.date) params.set('date', response.appointmentData.date);
-        if (response.appointmentData.timeSlot) params.set('timeSlot', response.appointmentData.timeSlot);
-        if (response.appointmentData.message) params.set('message', response.appointmentData.message);
+      if (response.navigation) {
+        const navPath = /^\/(en|se|ru|se-lat)(\/|$)/.test(response.navigation)
+          ? response.navigation
+          : `/${language}${response.navigation}`;
+        if (response.appointmentData) {
+          const params = new URLSearchParams();
+          if (response.appointmentData.date) params.set('date', response.appointmentData.date);
+          if (response.appointmentData.timeSlot) params.set('timeSlot', response.appointmentData.timeSlot);
+          if (response.appointmentData.message) params.set('message', response.appointmentData.message);
+          onNavigate?.();
+          router.push(`${navPath}?${params.toString()}`);
+          return;
+        }
         onNavigate?.();
-        router.push(`/${language}${response.navigation}?${params.toString()}`);
-        return;
-      } else if (response.navigation) {
-        onNavigate?.();
-        router.push(`/${language}${response.navigation}`);
+        router.push(navPath);
         return;
       }
 

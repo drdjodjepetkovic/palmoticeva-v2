@@ -18,6 +18,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { doc, getDoc, collection, getDocs, query, orderBy, limit } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
 import { type Cycle, type DailyEvent } from '@/types/user';
+import { parseCyclesSafe } from '@/lib/cycle-utils';
 import { addDays, differenceInDays, formatISO, isSameDay, isWithinInterval, startOfDay } from 'date-fns';
 
 type MenstrualData = NonNullable<ConversationalAgentInput['menstrualData']>;
@@ -62,11 +63,7 @@ export default function AiTestPage() {
       }
 
       const cycleData = cycleDocSnap.data();
-      const cycles: Cycle[] = cycleData.cycles?.map((c: any) => ({
-        id: c.id,
-        startDate: c.startDate.toDate(),
-        endDate: c.endDate ? c.endDate.toDate() : null,
-      })) || [];
+      const cycles: Cycle[] = parseCyclesSafe(cycleData.cycles);
 
       const avgCycleLength = cycleData.avgCycleLength || 28;
       const avgPeriodLength = cycleData.avgPeriodLength || 5;

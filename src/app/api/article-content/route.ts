@@ -52,8 +52,8 @@ export async function GET(req: NextRequest) {
   const slug = searchParams.get('slug');
   const locale = searchParams.get('locale') || 'se-lat';
 
-  if (!slug) {
-    return NextResponse.json({ error: 'Missing slug' }, { status: 400 });
+  if (!slug || !/^[a-z0-9-]+$/i.test(slug)) {
+    return NextResponse.json({ error: 'Invalid or missing slug' }, { status: 400 });
   }
 
   const url = buildLiveUrl(slug, locale);

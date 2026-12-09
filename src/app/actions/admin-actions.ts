@@ -2,6 +2,7 @@
 
 import { dbAdmin } from '@/lib/firebase/admin';
 import { requireAdmin } from '@/lib/auth/server-auth';
+import { safeToDate } from '@/lib/cycle-utils';
 
 export interface AiLog {
     id: string;
@@ -25,7 +26,7 @@ export async function getAiLogs(idToken: string, limitCount: number = 50): Promi
             const data = doc.data();
             return {
                 id: doc.id,
-                timestamp: data.timestamp ? data.timestamp.toDate() : null,
+                timestamp: safeToDate(data.timestamp),
                 question: data.question || '',
                 answer: data.answer || '',
                 action: data.action || null,

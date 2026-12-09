@@ -477,7 +477,8 @@ function MenstrualCalendarClient() {
       .sort((a, b) => diffCalendarDays(b.startDate, a.startDate))[0];
     if (!lastCycle) return null;
 
-    const expectedNext = addCalendarDays(lastCycle.startDate, avgCycleLength);
+    const safeAvgCycle = Math.max(15, Math.min(60, avgCycleLength || 28));
+    const expectedNext = addCalendarDays(lastCycle.startDate, safeAvgCycle);
     return diffCalendarDays(expectedNext, today);
   }, [cycles, avgCycleLength, today, dataLoaded]);
 

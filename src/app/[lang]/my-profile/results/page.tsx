@@ -160,12 +160,13 @@ function detectCategory(fileName: string, metaCategory?: string): Exclude<Result
     return metaCategory;
   }
   const lower = fileName.toLowerCase();
-  if (/papa|pap[\s_-]|cervik|citolog/.test(lower)) return 'papa';
-  if (/ultrazvuk|uz[\s_.-]|4d|3d|folikul|sonograf/.test(lower)) return 'ultrazvuk';
+  // Check brisevi & HP before PAPA so files like "cervikalni_bris.pdf" never misclassify as PAPA
   if (/bris|pcr|mikro|hlamid|chlam|mikoplaz|myco|ureaplaz|hpv|bakter|kandid|sekret/.test(lower)) {
     return 'brisevi';
   }
   if (/\bhp\b|hp[\s_.-]|patohis|biops|histolog/.test(lower)) return 'hp';
+  if (/papa|pap[\s_.-]|citolog/.test(lower)) return 'papa';
+  if (/ultrazvuk|uz[\s_.-]|4d|3d|folikul|sonograf/.test(lower)) return 'ultrazvuk';
   return 'ostalo';
 }
 

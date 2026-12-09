@@ -49,10 +49,11 @@ export default function StorageManagerPage() {
 
   const detectUploadCategory = (fileName: string): 'papa' | 'ultrazvuk' | 'brisevi' | 'hp' | 'ostalo' => {
     const lower = fileName.toLowerCase();
-    if (/papa|pap[\s_-]|cervik|citolog/.test(lower)) return 'papa';
-    if (/ultrazvuk|uz[\s_.-]|4d|3d|folikul|sonograf/.test(lower)) return 'ultrazvuk';
+    // Check brisevi & HP before PAPA so files like "cervikalni_bris.pdf" or "cervikalni_polip_hp.pdf" never misclassify as PAPA
     if (/bris|pcr|mikro|hlamid|chlam|mikoplaz|myco|ureaplaz|hpv|bakter|kandid|sekret/.test(lower)) return 'brisevi';
     if (/\bhp\b|hp[\s_.-]|patohis|biops|histolog/.test(lower)) return 'hp';
+    if (/papa|pap[\s_.-]|citolog/.test(lower)) return 'papa';
+    if (/ultrazvuk|uz[\s_.-]|4d|3d|folikul|sonograf/.test(lower)) return 'ultrazvuk';
     return 'ostalo';
   };
 
@@ -185,6 +186,7 @@ export default function StorageManagerPage() {
       toast({ variant: 'destructive', title: 'Greška pri otpremanju', description: err.message });
     } finally {
       setIsUploading(false);
+      setUploadCategory('auto');
       e.target.value = ''; // Reset input
     }
   };
@@ -206,6 +208,7 @@ export default function StorageManagerPage() {
   };
 
   const handleFolderClick = (path: string) => {
+      setUploadCategory('auto');
       setCurrentPath(path);
   }
 

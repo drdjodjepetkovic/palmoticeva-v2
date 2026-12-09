@@ -307,8 +307,8 @@ export function buildCalendarExport(
   rawLang: LanguageCode
 ): CalendarExportResult {
   const lang: 'sr' | 'en' | 'ru' = rawLang === 'se' || rawLang === 'se-lat' ? 'sr' : rawLang;
-  const avgCycleLength = avgCycleLengthInput || 28;
-  const avgPeriodLength = avgPeriodLengthInput || 5;
+  const avgCycleLength = Math.max(15, Math.min(60, avgCycleLengthInput || 28));
+  const avgPeriodLength = Math.max(1, Math.min(15, avgPeriodLengthInput || 5));
 
   const regularCycles = cycles.filter((c) => c.type === 'regular');
   if (regularCycles.length === 0) {
