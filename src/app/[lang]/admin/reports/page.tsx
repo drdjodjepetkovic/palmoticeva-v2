@@ -78,7 +78,7 @@ export default function AdminReportsPage() {
   const [isGeneratingUsers, setIsGeneratingUsers] = useState(false);
 
 
-  if (loading || (role !== 'admin' && role !== 'verified')) {
+  if (loading || role !== 'admin') {
     return (
       <div className="container mx-auto px-4 py-8">
         <div className="flex flex-col space-y-8 lg:flex-row lg:space-x-12 lg:space-y-0">

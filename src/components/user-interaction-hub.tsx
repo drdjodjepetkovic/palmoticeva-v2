@@ -113,7 +113,7 @@ export function UserInteractionHub() {
   useEffect(() => {
     const showNotificationPrompt = () => {
       // Notification.permission can be 'granted', 'denied', or 'default'
-      if (Notification.permission === 'default') {
+      if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
         emit(UserEventType.NotificationPermissionRequest);
       }
     };

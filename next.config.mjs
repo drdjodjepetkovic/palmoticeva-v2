@@ -21,15 +21,6 @@ const nextConfig = {
             },
         ],
     },
-
-    async rewrites() {
-        return [
-            {
-                source: "/_next/data/:buildId/:lang/my-profile.json",
-                destination: "/api/my-profile?buildId=:buildId&lang=:lang",
-            },
-        ];
-    },
 };
 
 export default withSentryConfig(nextConfig, {

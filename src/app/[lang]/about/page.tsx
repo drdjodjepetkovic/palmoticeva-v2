@@ -8,7 +8,7 @@ import { ContactSection } from "@/components/about/contact-section";
 import { TeamSection } from "@/components/about/team-section";
 import { MapSection } from "@/components/about/map-section";
 import { Skeleton } from '@/components/ui/skeleton';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { doc, getDoc } from 'firebase/firestore';
 import { db } from "@/lib/firebase/client";
 import { type AboutPageContent, defaultAboutPageContent } from '@/lib/data/content';
 
@@ -43,18 +43,12 @@ export default function AboutPage() {
 
       if (docSnap.exists()) {
         const data = docSnap.data() as AboutPageContent;
-        // Check if home_cards exists, if not, seed it.
         if (!data.home_cards || data.home_cards.length === 0) {
-          console.log("'home_cards' not found in 'about' document, seeding...");
-          const updatedContent = { ...data, home_cards: defaultAboutPageContent.home_cards };
-          await setDoc(docRef, updatedContent, { merge: true });
-          setContent(updatedContent);
+          setContent({ ...data, home_cards: defaultAboutPageContent.home_cards });
         } else {
           setContent(data);
         }
       } else {
-        console.log("About document not found, seeding from default data...");
-        await setDoc(docRef, defaultAboutPageContent, { merge: true });
         setContent(defaultAboutPageContent);
       }
     } catch (error) {

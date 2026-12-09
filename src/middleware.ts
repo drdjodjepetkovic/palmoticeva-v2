@@ -19,8 +19,13 @@ export function middleware(request: NextRequest) {
   const isPublicFile = public_files.some(file => pathname.startsWith(file)) || pathname.includes('workbox-');
 
 
-  // Prevent middleware from running on API routes or static files
-  if (pathname.startsWith('/api/') || pathname.startsWith('/_next/') || isPublicFile) {
+  // Prevent middleware from running on API routes, Sentry tunnel, or static files
+  if (
+    pathname.startsWith('/api/') ||
+    pathname.startsWith('/monitoring') ||
+    pathname.startsWith('/_next/') ||
+    isPublicFile
+  ) {
     return NextResponse.next();
   }
 
@@ -41,6 +46,6 @@ export function middleware(request: NextRequest) {
 export const config = {
   // Matcher to run the middleware on all paths except for specific assets
   matcher: [
-    '/((?!api|_next/static|_next/image|favicon.ico|.*\\..*).*)',
+    '/((?!api|monitoring|_next/static|_next/image|favicon.ico|.*\\..*).*)',
   ],
 };

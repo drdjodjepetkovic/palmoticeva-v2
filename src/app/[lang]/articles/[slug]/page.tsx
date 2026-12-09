@@ -121,8 +121,9 @@ export default function ArticlePage() {
         setArticle(foundArticle || null);
       }
     } catch (error) {
-      console.error("Error fetching article:", error);
-      setArticle(null);
+      console.warn("Falling back to bundled article:", error);
+      const foundArticle = defaultArticlesData.articles.find((a) => a.slug === slug);
+      setArticle(foundArticle || null);
     } finally {
       setLoading(false);
     }
