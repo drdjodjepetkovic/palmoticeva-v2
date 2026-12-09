@@ -7,7 +7,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useContent } from '@/hooks/use-content';
 import { MyProfileSidebarNav } from '@/components/layout/my-profile-sidebar-nav';
 import { Button } from '@/components/ui/button';
-import { ArrowRight, Loader2, CheckCircle, Download, Hospital, HelpCircle, Newspaper, ChevronRight, LogIn } from 'lucide-react';
+import { ArrowRight, Loader2, CheckCircle, ClipboardCheck, Download, Hospital, HelpCircle, Newspaper, ChevronRight, LogIn } from 'lucide-react';
 import Link from 'next/link';
 import { signInWithPopup } from 'firebase/auth';
 import { auth, googleProvider, isConfigured } from '@/lib/firebase/client';
@@ -262,9 +262,10 @@ export default function MyProfilePage() {
     }
   };
 
-  const moreClinicCopy: Record<string, { title: string; about: string; faq: string; articles: string; installTitle: string; installBtn: string; guestTitle: string; guestDesc: string; guestBtn: string }> = {
+  const moreClinicCopy: Record<string, { title: string; prep: string; about: string; faq: string; articles: string; installTitle: string; installBtn: string; guestTitle: string; guestDesc: string; guestBtn: string }> = {
     'se-lat': {
       title: 'Više o ordinaciji',
+      prep: 'Priprema za pregled (ček-liste)',
       about: 'O ordinaciji i lekarima',
       faq: 'Često postavljana pitanja (FAQ)',
       articles: 'Edukativni članci',
@@ -276,6 +277,7 @@ export default function MyProfilePage() {
     },
     se: {
       title: 'Више о ординацији',
+      prep: 'Припрема за преглед (чек-листе)',
       about: 'О ординацији и лекарима',
       faq: 'Често постављана питања (FAQ)',
       articles: 'Едукативни чланци',
@@ -287,6 +289,7 @@ export default function MyProfilePage() {
     },
     en: {
       title: 'More about the clinic',
+      prep: 'Exam preparation checklists',
       about: 'About our clinic & doctors',
       faq: 'Frequently Asked Questions',
       articles: 'Health Articles',
@@ -298,6 +301,7 @@ export default function MyProfilePage() {
     },
     ru: {
       title: 'Подробнее о клинике',
+      prep: 'Подготовка к приему (чек-листы)',
       about: 'О клинике и врачах',
       faq: 'Частые вопросы (FAQ)',
       articles: 'Статьи о здоровье',
@@ -318,6 +322,10 @@ export default function MyProfilePage() {
         </CardTitle>
       </CardHeader>
       <CardContent className="divide-y divide-[#003561]/[0.07] pt-0">
+        <Link href={`/${language}/priprema`} className="py-3.5 flex items-center justify-between text-sm font-medium text-[#003561] hover:text-[#007A82] no-underline">
+          <span className="flex items-center gap-3"><ClipboardCheck className="h-4 w-4 text-[#00A3AD]" />{moreCopy.prep}</span>
+          <ChevronRight className="h-4 w-4 opacity-50" />
+        </Link>
         <Link href={`/${language}/about`} className="py-3.5 flex items-center justify-between text-sm font-medium text-[#003561] hover:text-[#007A82] no-underline">
           <span className="flex items-center gap-3"><Hospital className="h-4 w-4 text-[#00A3AD]" />{moreCopy.about}</span>
           <ChevronRight className="h-4 w-4 opacity-50" />

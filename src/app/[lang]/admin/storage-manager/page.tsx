@@ -10,7 +10,8 @@ import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
 import { ref, uploadBytes, listAll, getDownloadURL, deleteObject, type StorageReference } from 'firebase/storage';
 import { storage, db } from '@/lib/firebase/client';
-import { doc, getDoc } from 'firebase/firestore';
+import { addDoc, collection, doc, getDoc, increment, serverTimestamp, Timestamp, updateDoc } from 'firebase/firestore';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { MyProfileSidebarNav } from '@/components/layout/my-profile-sidebar-nav';
 import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -43,7 +44,12 @@ export default function StorageManagerPage() {
   const [currentPath, setCurrentPath] = useState('files');
   const [isLoading, setIsLoading] = useState(true);
   const [isUploading, setIsUploading] = useState(false);
+  const [uploadCategory, setUploadCategory] = useState<'papa' | 'ultrazvuk' | 'brisevi' | 'hp' | 'ostalo'>('papa');
   const [error, setError] = useState<string | null>(null);
+
+  // Detect if currentPath points to a specific patient folder: files/{uid}
+  const pathSegments = currentPath.split('/').filter(Boolean);
+  const targetPatientUid = pathSegments.length === 2 && pathSegments[0] === 'files' ? pathSegments[1] : null;
 
   const fetchItems = useCallback(async (path: string) => {
     setIsLoading(true);
@@ -114,8 +120,54 @@ export default function StorageManagerPage() {
     try {
       const filePath = `${currentPath}/${file.name}`;
       const storageRef = ref(storage, filePath);
-      await uploadBytes(storageRef, file);
-      toast({ title: 'Fajl uspešno otpremljen!', description: filePath });
+      await uploadBytes(storageRef, file, {
+        customMetadata: {
+          category: uploadCategory,
+        },
+      });
+
+      let extraNote = filePath;
+
+      // Auto-verify patient (Option 3), update lastPapaDate if PAPA, and create new_result notification
+      if (targetPatientUid) {
+        try {
+          const userDocRef = doc(db, 'users', targetPatientUid);
+          const userSnap = await getDoc(userDocRef);
+          if (userSnap.exists()) {
+            const profile = userSnap.data() as UserProfile;
+            const updates: Record<string, any> = {
+              lastResultUploadedAt: serverTimestamp(),
+              unreadNotifications: increment(1),
+            };
+            if (profile.role !== 'admin') {
+              updates.role = 'verified';
+              updates.verificationRequested = false;
+            }
+            const isPapaFile = uploadCategory === 'papa' || /papa/i.test(file.name);
+            if (isPapaFile) {
+              updates.lastPapaDate = Timestamp.now();
+            }
+            await updateDoc(userDocRef, updates);
+
+            await addDoc(collection(db, 'users', targetPatientUid, 'notifications'), {
+              userId: targetPatientUid,
+              type: 'new_result',
+              text: `Stigao je novi nalaz (${file.name}). Možete ga otvoriti u sekciji Moji nalazi.`,
+              link: '/my-profile/results',
+              createdAt: new Date().toISOString(),
+              read: false,
+            });
+
+            extraNote = isPapaFile
+              ? 'Pacijentkinja je automatski verifikovana, obaveštena i ažuriran je datum PAPA testa.'
+              : 'Pacijentkinja je automatski verifikovana i obaveštena o novom nalazu.';
+          }
+        } catch (syncErr) {
+          console.error('Post-upload patient sync warning:', syncErr);
+        }
+      }
+
+      toast({ title: 'Fajl uspešno otpremljen!', description: extraNote });
       fetchItems(currentPath); 
     } catch (err: any) {
       console.error("Error uploading file:", err);
@@ -171,18 +223,41 @@ export default function StorageManagerPage() {
         </aside>
         <div className="flex-1 lg:max-w-4xl">
           <Card>
-            <CardHeader className="flex flex-row items-center justify-between">
+            <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <CardTitle>Fajlovi i Folderi</CardTitle>
-                <CardDescription>Sadržaj unutar trenutne putanje.</CardDescription>
+                <CardDescription>
+                  {targetPatientUid
+                    ? 'Otpremanje nalaza automatski verifikuje pacijentkinju i šalje joj obaveštenje.'
+                    : 'Sadržaj unutar trenutne putanje.'}
+                </CardDescription>
               </div>
-              <Button asChild>
-                <label htmlFor="file-upload">
-                  {isUploading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Upload className="mr-2 h-4 w-4" />}
-                  {isUploading ? 'Slanje...' : 'Pošalji Fajl'}
-                  <Input id="file-upload" type="file" className="sr-only" onChange={handleFileChange} disabled={isUploading} />
-                </label>
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                {targetPatientUid && (
+                  <Select
+                    value={uploadCategory}
+                    onValueChange={(v) => setUploadCategory(v as any)}
+                  >
+                    <SelectTrigger className="w-[155px] h-10">
+                      <SelectValue placeholder="Tip nalaza" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="papa">PAPA test</SelectItem>
+                      <SelectItem value="ultrazvuk">Ultrazvuk</SelectItem>
+                      <SelectItem value="brisevi">Brisevi / PCR</SelectItem>
+                      <SelectItem value="hp">HP nalaz</SelectItem>
+                      <SelectItem value="ostalo">Opšti nalaz</SelectItem>
+                    </SelectContent>
+                  </Select>
+                )}
+                <Button asChild>
+                  <label htmlFor="file-upload" className="cursor-pointer">
+                    {isUploading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Upload className="mr-2 h-4 w-4" />}
+                    {isUploading ? 'Slanje...' : 'Pošalji Fajl'}
+                    <Input id="file-upload" type="file" className="sr-only" onChange={handleFileChange} disabled={isUploading} />
+                  </label>
+                </Button>
+              </div>
             </CardHeader>
             <CardContent>
               {isLoading ? (

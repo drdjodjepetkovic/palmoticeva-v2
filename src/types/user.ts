@@ -36,6 +36,10 @@ export interface UserProfile {
   reminderSettings?: ReminderSettings;
   verificationRequested?: boolean;
   unlockedBadges?: string[];
+  lastPapaDate?: any;
+  lastResultUploadedAt?: any;
+  seenResults?: string[];
+  prepChecklists?: Record<string, string[]>;
 }
 
 export type Cycle = {

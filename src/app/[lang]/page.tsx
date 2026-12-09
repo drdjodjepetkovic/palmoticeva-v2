@@ -11,17 +11,20 @@ import {
   CalendarHeart,
   CalendarPlus,
   CheckCircle2,
+  ClipboardCheck,
   FileText,
   HelpCircle,
   Hospital,
   Loader2,
   Lock,
   MapPin,
+  MessageCircle,
   Phone,
   Share2,
   Sparkles,
   Star,
 } from "lucide-react";
+import { PapaReminderCard } from "@/components/profile/papa-reminder-card";
 import { useLanguage } from "@/context/language-context";
 import { useAuth } from "@/context/auth-context";
 import { auth, db, googleProvider, isConfigured, logAnalyticsEvent } from "@/lib/firebase/client";
@@ -71,6 +74,10 @@ type HomeCopy = {
   cardResults: string;
   cardResultsDesc: string;
   cardResultsLockedDesc: string;
+  cardPrep: string;
+  cardPrepDesc: string;
+  waVerifyBtn: string;
+  waVerifyDisclaimer: string;
   calTag: string;
   calEnterBtn: string;
   calEmptyTitle: string;
@@ -128,6 +135,10 @@ const COPY: Record<LanguageCode, HomeCopy> = {
     cardResults: "Moji nalazi",
     cardResultsDesc: "PDF rezultati",
     cardResultsLockedDesc: "Za verifikovane pacijentkinje",
+    cardPrep: "Priprema za pregled",
+    cardPrepDesc: "Ček-liste korak po korak",
+    waVerifyBtn: "Brza provera broja na WhatsApp",
+    waVerifyDisclaimer: "WhatsApp služi samo za verifikaciju pacijentkinja — ne za zakazivanje.",
     calTag: "Pametni kalendar",
     calEnterBtn: "+ Unesi",
     calEmptyTitle: "Započnite praćenje",
@@ -183,6 +194,10 @@ const COPY: Record<LanguageCode, HomeCopy> = {
     cardResults: "Моји налази",
     cardResultsDesc: "ПДФ резултати",
     cardResultsLockedDesc: "За верификоване пацијенткиње",
+    cardPrep: "Припрема за преглед",
+    cardPrepDesc: "Чек-листе корак по корак",
+    waVerifyBtn: "Брза провера броја на WhatsApp",
+    waVerifyDisclaimer: "WhatsApp служи само за верификацију — не за заказивање.",
     calTag: "Паметни календар",
     calEnterBtn: "+ Унеси",
     calEmptyTitle: "Започните праћење",
@@ -238,6 +253,10 @@ const COPY: Record<LanguageCode, HomeCopy> = {
     cardResults: "My Results",
     cardResultsDesc: "PDF reports",
     cardResultsLockedDesc: "Verified patients only",
+    cardPrep: "Exam Preparation",
+    cardPrepDesc: "Interactive checklists",
+    waVerifyBtn: "Quick phone check via WhatsApp",
+    waVerifyDisclaimer: "WhatsApp is strictly for patient verification — not for booking.",
     calTag: "Smart Calendar",
     calEnterBtn: "+ Log",
     calEmptyTitle: "Start tracking",
@@ -293,6 +312,10 @@ const COPY: Record<LanguageCode, HomeCopy> = {
     cardResults: "Мои анализы",
     cardResultsDesc: "PDF-результаты",
     cardResultsLockedDesc: "Для верифицированных",
+    cardPrep: "Подготовка к приему",
+    cardPrepDesc: "Интерактивные чек-листы",
+    waVerifyBtn: "Быстрая проверка в WhatsApp",
+    waVerifyDisclaimer: "WhatsApp только для верификации — не для записи.",
     calTag: "Умный календарь",
     calEnterBtn: "+ Внести",
     calEmptyTitle: "Начните отслеживание",
@@ -738,6 +761,29 @@ function HomePageInternal() {
                       <ArrowRight className="h-4 w-4 ml-1.5" />
                     </Button>
                   )}
+                  <div className="space-y-1">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="w-full h-9 text-xs border-[#003561]/20 text-[#003561]"
+                      onClick={() => {
+                        const msg = `Poštovani, molim za verifikaciju mog Palm + profila.\nIme: ${userProfile?.displayName || user?.displayName || ""}\nTelefon: ${userProfile?.phone || "—"}\nEmail: ${userProfile?.email || user?.email || ""}`;
+                        logAnalyticsEvent("verification_whatsapp_opened", { source: "homepage" });
+                        window.open(
+                          `https://wa.me/381693226040?text=${encodeURIComponent(msg)}`,
+                          "_blank",
+                          "noopener,noreferrer"
+                        );
+                      }}
+                    >
+                      <MessageCircle className="h-3.5 w-3.5 mr-1.5 text-[#00A3AD]" />
+                      {copy.waVerifyBtn}
+                    </Button>
+                    <p className="text-[10.5px] text-[#5a6b7c] text-center">
+                      {copy.waVerifyDisclaimer}
+                    </p>
+                  </div>
                 </CardContent>
               </Card>
             )}
@@ -798,10 +844,24 @@ function HomePageInternal() {
                 </button>
               )}
 
+              <Link href={`/${language}/priprema`} className="block no-underline">
+                <Card className="h-full atelier-card border-0 hover:-translate-y-0.5 transition-all">
+                  <CardContent className="p-4 sm:p-5">
+                    <div className="w-10 h-10 rounded-xl bg-[#EAF3F8] text-[#007A82] flex items-center justify-center mb-3">
+                      <ClipboardCheck className="h-5 w-5" />
+                    </div>
+                    <h3 className="font-headline text-sm sm:text-base font-bold text-[#003561]">
+                      {copy.cardPrep}
+                    </h3>
+                    <p className="text-xs text-[#4a5b6d] mt-0.5">{copy.cardPrepDesc}</p>
+                  </CardContent>
+                </Card>
+              </Link>
+
               <Link href={`/${language}/pricelist`} className="block no-underline">
                 <Card className="h-full atelier-card border-0 hover:-translate-y-0.5 transition-all">
                   <CardContent className="p-4 sm:p-5">
-                    <div className="w-10 h-10 rounded-xl bg-[#EAF3F8] text-[#003561] flex items-center justify-center mb-3">
+                    <div className="w-10 h-10 rounded-xl bg-[#F2C94C] text-[#003561] flex items-center justify-center mb-3">
                       <BookOpen className="h-5 w-5" />
                     </div>
                     <h3 className="font-headline text-sm sm:text-base font-bold text-[#003561]">
@@ -811,21 +871,29 @@ function HomePageInternal() {
                   </CardContent>
                 </Card>
               </Link>
+            </div>
 
-              <Link href={`/${language}/promotions`} className="block no-underline">
-                <Card className="h-full atelier-card border-0 hover:-translate-y-0.5 transition-all">
-                  <CardContent className="p-4 sm:p-5">
-                    <div className="w-10 h-10 rounded-xl bg-[#F2C94C] text-[#003561] flex items-center justify-center mb-3">
+            <Link href={`/${language}/promotions`} className="block no-underline">
+              <Card className="atelier-card border-0 bg-white hover:-translate-y-0.5 transition-all">
+                <CardContent className="p-4 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-[#FDF4D7] text-[#003561] flex items-center justify-center shrink-0">
                       <Sparkles className="h-5 w-5" />
                     </div>
-                    <h3 className="font-headline text-sm sm:text-base font-bold text-[#003561]">
-                      {copy.cardPromotions}
-                    </h3>
-                    <p className="text-xs text-[#4a5b6d] mt-0.5">{copy.cardPromotionsDesc}</p>
-                  </CardContent>
-                </Card>
-              </Link>
-            </div>
+                    <div className="min-w-0">
+                      <h3 className="font-headline text-sm sm:text-base font-bold text-[#003561]">
+                        {copy.cardPromotions}
+                      </h3>
+                      <p className="text-xs text-[#4a5b6d]">{copy.cardPromotionsDesc}</p>
+                    </div>
+                  </div>
+                  <ArrowRight className="h-4 w-4 text-[#003561]/50 shrink-0" />
+                </CardContent>
+              </Card>
+            </Link>
+
+            {/* Tier 3: Annual PAPA Reminder Card */}
+            {isVerified && <PapaReminderCard />}
 
             {/* Privileges (Share & Rate) */}
             <Card className="atelier-card border-0 bg-white">

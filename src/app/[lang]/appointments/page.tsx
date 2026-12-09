@@ -103,6 +103,53 @@ const localeMap: Record<LanguageCode, Locale> = {
   "se-lat": srLatn,
 };
 
+const QUICK_SERVICES: Record<LanguageCode, { heading: string; items: string[] }> = {
+  'se-lat': {
+    heading: 'Brz izbor usluge (opciono)',
+    items: [
+      'Kompletan pregled',
+      'Ultrazvučni pregled',
+      'Praćenje trudnoće',
+      'Brisevi / PAPA',
+      'Konsultacija',
+      'Kontrolni pregled',
+    ],
+  },
+  se: {
+    heading: 'Брз избор услуге (опционо)',
+    items: [
+      'Комплетан преглед',
+      'Ултразвучни преглед',
+      'Праћење трудноће',
+      'Брисеви / ПАПА',
+      'Консултација',
+      'Контролни преглед',
+    ],
+  },
+  en: {
+    heading: 'Quick service select (optional)',
+    items: [
+      'Complete exam',
+      'Ultrasound exam',
+      'Pregnancy care',
+      'Swabs / PAP test',
+      'Consultation',
+      'Follow-up visit',
+    ],
+  },
+  ru: {
+    heading: 'Быстрый выбор услуги (необязательно)',
+    items: [
+      'Полный осмотр',
+      'УЗИ обследование',
+      'Ведение беременности',
+      'Мазки / ПАП-тест',
+      'Консультация',
+      'Контрольный прием',
+    ],
+  },
+};
+
 const formSchema = z.object({
   fullName: z.string().min(2, "Ime i prezime su obavezni."),
   email: z.string().email("Unesite validnu email adresu."),
@@ -131,6 +178,31 @@ function AppointmentsPageContent() {
   const [postSubmitState, setPostSubmitState] = useState<PostSubmitState>('idle');
   const [latestFormData, setLatestFormData] = useState<Partial<FormData> | null>(null);
   const [formMode, setFormMode] = useState<FormMode>('appointment');
+  const [selectedChips, setSelectedChips] = useState<string[]>([]);
+
+  const quickServices = QUICK_SERVICES[language] || QUICK_SERVICES['se-lat'];
+
+  const handleToggleServiceChip = (serviceLabel: string) => {
+    const isSelected = selectedChips.includes(serviceLabel);
+    const nextChips = isSelected
+      ? selectedChips.filter((s) => s !== serviceLabel)
+      : [...selectedChips, serviceLabel];
+    setSelectedChips(nextChips);
+
+    if (!isSelected) {
+      logAnalyticsEvent('appointment_service_chip_selected', { service: serviceLabel, language });
+    }
+
+    const currentMsg = (form.getValues('message') || '').trim();
+    // Strip previously managed chip list if present, preserve any custom user note
+    const allChipLabels = quickServices.items;
+    const parts = currentMsg
+      .split(',')
+      .map((p) => p.trim())
+      .filter((p) => p && !allChipLabels.includes(p));
+    const combined = [...nextChips, ...parts].join(', ');
+    form.setValue('message', combined, { shouldDirty: true });
+  };
 
   const T = (id: string, fallback?: string) => content[id] || fallback || id;
   const TS = (id: string) => content[id] ? content[id] : <Skeleton className="h-5 w-32" />;
@@ -300,8 +372,13 @@ function AppointmentsPageContent() {
         if (!hasSentAppointment) {
             emit(UserEventType.AppointmentInquirySent);
             sessionStorage.setItem('appointment_sent', 'true');
+        } else {
+            emit(UserEventType.MascotReact, { mood: 'wink', durationMs: 4000 });
         }
+      } else {
+        emit(UserEventType.MascotReact, { mood: 'wink', durationMs: 4000 });
       }
+      setSelectedChips([]);
       
       if (!user) {
         setPostSubmitState('ask_status');
@@ -492,6 +569,34 @@ function AppointmentsPageContent() {
                     )}
                   />
                 </>
+              )}
+
+              {formMode === 'appointment' && (
+                <div className="space-y-2.5">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-[#003561]">
+                    {quickServices.heading}
+                  </p>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {quickServices.items.map((service) => {
+                      const active = selectedChips.includes(service);
+                      return (
+                        <button
+                          key={service}
+                          type="button"
+                          onClick={() => handleToggleServiceChip(service)}
+                          className={cn(
+                            "px-3 py-2.5 rounded-xl text-xs font-semibold text-center leading-tight transition-all border",
+                            active
+                              ? "bg-[#FDF4D7] border-[#F2C94C] text-[#003561] shadow-sm"
+                              : "bg-[#F2F6FA] border-[#003561]/10 text-[#003561] hover:bg-[#EAF3F8]"
+                          )}
+                        >
+                          {service}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               )}
 
               <FormField
