@@ -25,6 +25,10 @@ export enum UserEventType {
   ShareApp = 'user:share_app',
   RateApp = 'user:rate_app',
   AiQuestionAsked = 'user:ai_question_asked',
+
+  // Mascot Assistant
+  MascotOpenWithPrompt = 'mascot:open_with_prompt',
+  MascotReact = 'mascot:react',
 }
 
 // Defines the data structure for each event's payload.
@@ -46,4 +50,10 @@ export type UserEventPayload = {
   [UserEventType.RateApp]: {};
   [UserEventType.CycleLogged]: { date: string };
   [UserEventType.AiQuestionAsked]: {};
+  [UserEventType.MascotOpenWithPrompt]: { prompt?: string };
+  [UserEventType.MascotReact]: {
+    mood: 'idle' | 'wink' | 'thinking';
+    tip?: string;
+    durationMs?: number;
+  };
 };

@@ -140,15 +140,15 @@ export function MonthlyCalendarView({
 
     return cn(
       'w-full aspect-square max-w-[44px] min-h-[38px] flex flex-col items-center justify-center rounded-full text-xs sm:text-sm relative transition-colors',
-      !isSameMonth(day, currentMonth) && 'text-muted-foreground/45',
-      isPredicted && !isPeriod && 'bg-destructive/30 text-foreground',
-      isFertile && !isPeriod && 'bg-primary/35 text-foreground',
-      isPeriod && 'bg-destructive/85 text-destructive-foreground font-semibold',
-      isOvulation && 'border-2 border-primary font-semibold',
+      !isSameMonth(day, currentMonth) && 'text-[#42474f]/40',
+      isPredicted && !isPeriod && 'bg-[#C86D6D]/25 text-[#003561]',
+      isFertile && !isPeriod && 'bg-[#00A3AD]/25 text-[#003561] font-medium',
+      isPeriod && 'bg-[#C86D6D] text-white font-semibold',
+      isOvulation && !isPeriod && 'bg-[#FDF4D7] border-2 border-[#F2C94C] text-[#003561] font-bold',
       isCurrentDay &&
         cn(
-          'ring-2 ring-foreground ring-offset-2 ring-offset-background font-bold',
-          !isPeriod && !isPredicted && !isFertile && 'bg-accent/25 text-foreground'
+          'ring-2 ring-[#003561] ring-offset-2 ring-offset-white font-bold',
+          !isPeriod && !isPredicted && !isFertile && !isOvulation && 'bg-[#EAF3F8] text-[#003561]'
         )
     );
   };
@@ -237,25 +237,25 @@ export function MonthlyCalendarView({
         })}
       </div>
 
-      <div className="pt-3 border-t border-border/60 flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-[11px] sm:text-xs text-muted-foreground">
+      <div className="pt-3 border-t border-[#003561]/10 flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-[11px] sm:text-xs text-[#42474f]">
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-full bg-destructive/85" />
+          <span className="h-2.5 w-2.5 rounded-full bg-[#C86D6D]" />
           {legend.period}
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-full bg-destructive/30" />
+          <span className="h-2.5 w-2.5 rounded-full bg-[#C86D6D]/30" />
           {legend.predicted}
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-full bg-primary/35" />
+          <span className="h-2.5 w-2.5 rounded-full bg-[#00A3AD]/35" />
           {legend.fertile}
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-full border-2 border-primary" />
+          <span className="h-2.5 w-2.5 rounded-full bg-[#FDF4D7] border-2 border-[#F2C94C]" />
           {legend.ovulation}
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-full ring-2 ring-foreground" />
+          <span className="h-2.5 w-2.5 rounded-full ring-2 ring-[#003561]" />
           {legend.today}
         </span>
       </div>

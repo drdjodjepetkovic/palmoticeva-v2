@@ -6,7 +6,7 @@ import { enUS, sr, srLatn, ru } from 'date-fns/locale';
 import type { LanguageCode } from '@/types/content';
 import type { Cycle } from '@/types/user';
 import type { Locale } from 'date-fns';
-import { Leaf } from 'lucide-react';
+import { Sparkles } from 'lucide-react';
 import { addCalendarDays, diffCalendarDays, getTodayBelgrade } from '@/lib/cycle-utils';
 
 const localeMap: Record<LanguageCode, Locale> = {
@@ -26,6 +26,7 @@ const LEGEND_COPY: Record<
     daysMany: string;
     expectedPeriodWas: string;
     latePrefix: string;
+    pausedNotice: string;
     keyPeriod: string;
     keyFertile: string;
     keyOvulation: string;
@@ -39,6 +40,7 @@ const LEGEND_COPY: Record<
     daysMany: 'dana',
     expectedPeriodWas: 'Očekivana menstruacija',
     latePrefix: 'kasni',
+    pausedNotice: 'Poslednji unos je stariji od 45 dana — kliknite u centar kruga da ažurirate prognoze.',
     keyPeriod: 'Menstruacija',
     keyFertile: 'Plodni dani',
     keyOvulation: 'Ovulacija',
@@ -51,6 +53,7 @@ const LEGEND_COPY: Record<
     daysMany: 'дана',
     expectedPeriodWas: 'Очекивана менструација',
     latePrefix: 'касни',
+    pausedNotice: 'Последњи унос је старији од 45 дана — кликните у центар круга да ажурирате прогнозе.',
     keyPeriod: 'Менструација',
     keyFertile: 'Плодни дани',
     keyOvulation: 'Овулација',
@@ -63,6 +66,7 @@ const LEGEND_COPY: Record<
     daysMany: 'days',
     expectedPeriodWas: 'Expected period',
     latePrefix: 'late by',
+    pausedNotice: 'Last entry is older than 45 days — tap the center of the wheel to refresh predictions.',
     keyPeriod: 'Period',
     keyFertile: 'Fertile window',
     keyOvulation: 'Ovulation',
@@ -75,6 +79,7 @@ const LEGEND_COPY: Record<
     daysMany: 'дней',
     expectedPeriodWas: 'Ожидаемая менструация',
     latePrefix: 'задержка',
+    pausedNotice: 'Последняя запись старше 45 дней — нажмите в центр круга, чтобы обновить прогнозы.',
     keyPeriod: 'Менструация',
     keyFertile: 'Фертильные дни',
     keyOvulation: 'Овуляция',
@@ -121,23 +126,24 @@ export function CycleLegend({
   const fertileEnd = addCalendarDays(ovulationDate, 1);
 
   const colors = {
-    period: 'hsl(350, 90%, 70%)',
-    fertile: 'hsl(250, 80%, 80%)',
-    ovulation: 'hsl(270, 90%, 70%)',
+    period: '#C86D6D',
+    fertile: '#00A3AD',
+    ovulation: '#F2C94C',
   };
 
   const legendItems = [
     { label: t('legendPeriodStart'), date: nextPredictedPeriodStart, id: 'start', color: colors.period },
     { label: t('legendFertileStart'), date: fertileStart, id: 'fertileStart', color: colors.fertile },
-    { label: t('legendOvulation'), date: ovulationDate, id: 'ovulation', icon: Leaf },
+    { label: t('legendOvulation'), date: ovulationDate, id: 'ovulation', color: colors.ovulation, icon: Sparkles },
     { label: t('legendFertileEnd'), date: fertileEnd, id: 'fertileEnd', color: colors.fertile },
   ];
 
   const upcomingItems = legendItems.filter((item) => diffCalendarDays(item.date, today) >= 0);
   const daysToExpected = diffCalendarDays(nextPredictedPeriodStart, today);
+  const isPausedTracking = daysToExpected < -45;
 
   return (
-    <div className="p-3 sm:p-4 mt-4 border border-border/60 bg-muted/25 text-xs sm:text-sm space-y-2.5 rounded-lg">
+    <div className="p-3.5 sm:p-4 mt-5 bg-[#EAF3F8]/70 text-xs sm:text-sm space-y-2.5 rounded-xl border border-[#003561]/8">
       {upcomingItems.length > 0 ? (
         upcomingItems.map((item) => {
           const daysUntil = diffCalendarDays(item.date, today);
@@ -145,32 +151,39 @@ export function CycleLegend({
             <div key={item.id} className="flex justify-between items-center gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 {item.icon ? (
-                  <item.icon className="h-4 w-4 text-primary shrink-0" />
+                  <span
+                    className="h-4 w-4 rounded-full flex items-center justify-center shrink-0"
+                    style={{ backgroundColor: colors.ovulation }}
+                  >
+                    <item.icon className="h-2.5 w-2.5 text-[#003561]" />
+                  </span>
                 ) : (
                   <div className="h-3 w-3 rounded-full shrink-0" style={{ backgroundColor: item.color }} />
                 )}
-                <span className="text-muted-foreground truncate">{item.label}</span>
+                <span className="text-[#42474f] truncate">{item.label}</span>
               </div>
               <div className="text-right whitespace-nowrap shrink-0">
-                <span className="font-semibold">{format(item.date, 'd. MMM', { locale })}</span>
-                <span className="text-xs text-muted-foreground ml-1.5">
+                <span className="font-semibold text-[#003561]">{format(item.date, 'd. MMM', { locale })}</span>
+                <span className="text-xs text-[#42474f] ml-1.5">
                   ({formatCountdown(daysUntil, langKey)})
                 </span>
               </div>
             </div>
           );
         })
+      ) : isPausedTracking ? (
+        <p className="text-xs text-[#003561] text-center leading-relaxed">{copy.pausedNotice}</p>
       ) : (
         <div className="flex justify-between items-center gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <div className="h-3 w-3 rounded-full shrink-0" style={{ backgroundColor: colors.period }} />
-            <span className="text-muted-foreground truncate">{copy.expectedPeriodWas}</span>
+            <span className="text-[#42474f] truncate">{copy.expectedPeriodWas}</span>
           </div>
           <div className="text-right whitespace-nowrap shrink-0">
-            <span className="font-semibold">
+            <span className="font-semibold text-[#003561]">
               {format(nextPredictedPeriodStart, 'd. MMM', { locale })}
             </span>
-            <span className="text-xs text-muted-foreground ml-1.5">
+            <span className="text-xs text-[#C86D6D] font-medium ml-1.5">
               ({copy.latePrefix}{' '}
               {Math.abs(daysToExpected)}{' '}
               {Math.abs(daysToExpected) % 10 === 1 && Math.abs(daysToExpected) % 100 !== 11
@@ -182,7 +195,7 @@ export function CycleLegend({
         </div>
       )}
 
-      <div className="pt-2 border-t border-border/50 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-[11px] text-muted-foreground">
+      <div className="pt-2.5 border-t border-[#003561]/10 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-[11px] text-[#42474f]">
         <span className="inline-flex items-center gap-1.5">
           <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: colors.period }} />
           {copy.keyPeriod}
@@ -192,7 +205,7 @@ export function CycleLegend({
           {copy.keyFertile}
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <Leaf className="h-3 w-3 text-primary" />
+          <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: colors.ovulation }} />
           {copy.keyOvulation}
         </span>
       </div>

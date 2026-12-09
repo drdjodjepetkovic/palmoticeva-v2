@@ -3,7 +3,6 @@
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { format } from 'date-fns';
-import { Leaf } from 'lucide-react';
 import type { Cycle } from '@/types/user';
 import type { LanguageCode } from '@/types/content';
 import { enUS, sr, srLatn, ru, type Locale } from 'date-fns/locale';
@@ -162,32 +161,30 @@ function CycleHistoryItem({
           </div>
           <span className="text-sm text-muted-foreground whitespace-nowrap">{rightLabel}</span>
         </div>
-        <div className="w-full h-3 bg-muted rounded-full relative overflow-hidden">
+        <div className="w-full h-3 bg-[#EAF3F8] rounded-full relative overflow-hidden">
           <div
-            className="absolute top-0 left-0 h-full bg-destructive/80"
+            className="absolute top-0 left-0 h-full bg-[#C86D6D] rounded-l-full"
             style={{ width: `${periodWidth}%` }}
           />
           <div
-            className="absolute top-0 h-full bg-primary/40"
+            className="absolute top-0 h-full bg-[#00A3AD]/40"
             style={{ left: `${fertileWindowStart}%`, width: `${fertileWindowWidth}%` }}
           />
           <div
-            className="absolute top-1/2 -translate-y-1/2"
+            className="absolute top-1/2 -translate-y-1/2 h-3 w-3 rounded-full bg-[#F2C94C] ring-1 ring-[#003561]/25"
             style={{ left: `calc(${ovulationPosition}% - 6px)` }}
-          >
-            <Leaf className="h-3 w-3 text-primary" />
-          </div>
+          />
         </div>
       </div>
 
       {isGap && (
-        <div className="p-3 rounded-md border-2 border-dashed border-amber-500/50 bg-amber-50 dark:bg-amber-900/10">
+        <div className="p-3.5 rounded-xl border border-dashed border-[#F2C94C] bg-[#FDF4D7]/80">
           <div className="flex flex-col md:flex-row items-center justify-between gap-2">
             <div className="text-center md:text-left">
-              <p className="font-semibold text-sm text-amber-900 dark:text-amber-300">
+              <p className="font-semibold text-sm text-[#003561]">
                 {formatGapQuestion(monthDateForQuestion, langKey)}
               </p>
-              <p className="text-xs text-amber-700 dark:text-amber-400">
+              <p className="text-xs text-[#42474f]">
                 {langKey === 'en'
                   ? 'There appears to be a gap between entries.'
                   : langKey === 'ru'
@@ -198,7 +195,7 @@ function CycleHistoryItem({
               </p>
             </div>
             <div className="flex gap-2 flex-shrink-0">
-              <Button size="sm" variant="outline" onClick={() => onLogMissedPeriod(gapSuggestedDate)}>
+              <Button size="sm" variant="default" onClick={() => onLogMissedPeriod(gapSuggestedDate)}>
                 {langKey === 'en' ? 'Yes' : langKey === 'ru' ? 'Да' : langKey === 'se' ? 'Да' : 'Da'}
               </Button>
               <Button size="sm" variant="outline" onClick={() => onLogIrregularPeriod(gapSuggestedDate)}>
@@ -234,11 +231,11 @@ export function CycleHistory({
 
   if (cycles.length === 0) {
     return (
-      <Card>
+      <Card className="atelier-card border-0 rounded-2xl">
         <CardHeader>
-          <CardTitle>{t('history')}</CardTitle>
+          <CardTitle className="font-headline font-normal text-[#003561] text-lg">{t('history')}</CardTitle>
         </CardHeader>
-        <CardContent className="text-center text-muted-foreground p-4">
+        <CardContent className="text-center text-[#42474f] p-4 text-sm">
           {t('history_empty_placeholder') || 'Istorija će se prikazati nakon unosa prvog ciklusa.'}
         </CardContent>
       </Card>
@@ -246,9 +243,9 @@ export function CycleHistory({
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{t('history')}</CardTitle>
+    <Card className="atelier-card border-0 rounded-2xl">
+      <CardHeader className="pb-3">
+        <CardTitle className="font-headline font-normal text-[#003561] text-lg">{t('history')}</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
         {reversedCycles.map((cycle, index) => {

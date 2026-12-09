@@ -1,6 +1,6 @@
 "use client";
 
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { Lightbulb } from 'lucide-react';
 import type { Cycle } from '@/types/user';
 import { diffCalendarDays, getTodayBelgrade, toBelgradeDateKey } from '@/lib/cycle-utils';
@@ -44,15 +44,17 @@ export function DailyTipCard({
   if (!tip) return null;
 
   return (
-    <Card className="bg-primary/10 border-primary/20 shadow-lg">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-primary text-base">
+    <Card className="atelier-card border-0 bg-[#FDF4D7] rounded-2xl">
+      <CardContent className="p-4 sm:p-5 flex items-start gap-3.5">
+        <div className="h-10 w-10 rounded-xl bg-[#F2C94C] text-[#003561] flex items-center justify-center shrink-0 shadow-sm">
           <Lightbulb className="h-5 w-5" />
-          {t('daily_tip_title')}
-        </CardTitle>
-      </CardHeader>
-      <CardContent>
-        <p className="text-sm text-primary/90">{tip}</p>
+        </div>
+        <div className="min-w-0">
+          <h3 className="font-headline text-base text-[#003561] font-normal">
+            {t('daily_tip_title')}
+          </h3>
+          <p className="text-xs sm:text-sm text-[#003561]/85 leading-relaxed mt-1">{tip}</p>
+        </div>
       </CardContent>
     </Card>
   );

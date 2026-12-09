@@ -1,13 +1,14 @@
 "use client";
 
 import { useMemo, useCallback } from 'react';
-import { useLanguage } from "@/context/language-context";
+import { useLanguage } from '@/context/language-context';
 import { format, isSameDay } from 'date-fns';
 import { enUS, sr, srLatn, ru } from 'date-fns/locale';
 import type { LanguageCode as ContentLanguageCode } from '@/types/content';
 import type { Cycle } from '@/types/user';
 import { cn } from '@/lib/utils';
 import type { Locale } from 'date-fns';
+import { Plus } from 'lucide-react';
 import {
   addCalendarDays,
   diffCalendarDays,
@@ -22,11 +23,49 @@ const localeMap: Record<ContentLanguageCode, Locale> = {
   ru: ru,
 };
 
-const LATE_LABELS: Record<ContentLanguageCode, string> = {
-  'se-lat': 'Kasni',
-  se: 'Касни',
-  en: 'Late',
-  ru: 'Задержка',
+const WHEEL_COPY: Record<
+  ContentLanguageCode,
+  {
+    late: string;
+    pauseTitle: string;
+    pauseSub: string;
+    tapToLog: string;
+    tapToUpdate: string;
+    centerAria: string;
+  }
+> = {
+  'se-lat': {
+    late: 'Kasni',
+    pauseTitle: 'Pauza u unosu',
+    pauseSub: 'Ažurirajte datum',
+    tapToLog: 'Unesi danas',
+    tapToUpdate: 'Unesi ciklus',
+    centerAria: 'Kliknite za brz unos menstruacije ili simptoma',
+  },
+  se: {
+    late: 'Касни',
+    pauseTitle: 'Пауза у уносу',
+    pauseSub: 'Ажурирајте датум',
+    tapToLog: 'Унеси данас',
+    tapToUpdate: 'Унеси циклус',
+    centerAria: 'Кликните за брз унос менструације или симптома',
+  },
+  en: {
+    late: 'Late',
+    pauseTitle: 'Tracking paused',
+    pauseSub: 'Update start date',
+    tapToLog: 'Log today',
+    tapToUpdate: 'Log cycle',
+    centerAria: 'Tap to log your period or daily symptoms',
+  },
+  ru: {
+    late: 'Задержка',
+    pauseTitle: 'Пауза в записях',
+    pauseSub: 'Обновите дату',
+    tapToLog: 'Записать',
+    tapToUpdate: 'Обновить цикл',
+    centerAria: 'Нажмите, чтобы отметить менструацию или симптомы',
+  },
 };
 
 function formatDaysNoun(days: number, language: ContentLanguageCode): string {
@@ -55,6 +94,7 @@ interface CycleWheelProps {
   fertileDays: Set<string>;
   ovulationDays: Set<string>;
   t: (id: string) => string;
+  onCenterClick?: () => void;
 }
 
 export function CycleWheel({
@@ -66,12 +106,16 @@ export function CycleWheel({
   fertileDays,
   ovulationDays,
   t,
+  onCenterClick,
 }: CycleWheelProps) {
   const { language } = useLanguage();
-  const size = 300;
+  const langKey: ContentLanguageCode = language in WHEEL_COPY ? language : 'se-lat';
+  const copy = WHEEL_COPY[langKey];
+
+  const size = 310;
   const center = size / 2;
-  const strokeWidth = 30;
-  const radius = center - strokeWidth / 2;
+  const strokeWidth = 28;
+  const radius = center - strokeWidth / 2 - 4;
   const today = getTodayBelgrade();
   const todayKey = toBelgradeDateKey(today);
 
@@ -79,12 +123,15 @@ export function CycleWheel({
     ? diffCalendarDays(today, activeCycle.startDate) + 1
     : null;
 
+  const isPausedTracking = daysUntilPeriod !== null && daysUntilPeriod < -45;
+
+  // Approved London Clinical Atelier palette (Navy + Warm Yellow + Coral + Teal)
   const colors = {
-    default: 'hsl(var(--muted))',
-    period: 'hsl(350, 90%, 70%)',
-    predicted: 'hsl(350, 90%, 70% / 0.5)',
-    fertile: 'hsl(250, 80%, 80%)',
-    ovulation: 'hsl(270, 90%, 70%)',
+    default: '#E6EEF5',
+    period: '#C86D6D',
+    predicted: 'rgba(200, 109, 109, 0.35)',
+    fertile: '#00A3AD',
+    ovulation: '#F2C94C',
   };
 
   const segments = useMemo(() => {
@@ -94,7 +141,6 @@ export function CycleWheel({
     const dayAngle = 360 / safeLength;
 
     for (let i = 1; i <= safeLength; i++) {
-      // polarToCartesian already subtracts 90deg so 0deg sits at 12 o'clock.
       const startAngle = (i - 1) * dayAngle;
       const endAngle = i * dayAngle;
       const midAngle = startAngle + dayAngle / 2;
@@ -124,10 +170,10 @@ export function CycleWheel({
 
       segs.push({
         day: i,
-        pathD: describeArc(center, center, radius, startAngle + 0.8, endAngle - 0.8),
+        pathD: describeArc(center, center, radius, startAngle + 0.9, endAngle - 0.9),
         textPos: polarToCartesian(center, center, radius, midAngle),
         type,
-        isCurrent: i === currentCycleDay,
+        isCurrent: !isPausedTracking && i === currentCycleDay,
       });
     }
     return segs;
@@ -135,6 +181,7 @@ export function CycleWheel({
     avgCycleLength,
     daysUntilPeriod,
     currentCycleDay,
+    isPausedTracking,
     periodDays,
     predictedPeriodDays,
     fertileDays,
@@ -146,7 +193,7 @@ export function CycleWheel({
   ]);
 
   const getCycleStatus = useCallback(() => {
-    const locale = localeMap[language] || srLatn;
+    const locale = localeMap[langKey] || srLatn;
 
     if (periodDays.has(todayKey)) {
       const periodDayNumber = activeCycle
@@ -157,30 +204,48 @@ export function CycleWheel({
         return {
           title: t('firstDayOfPeriod'),
           subtitle: format(today, 'd. MMMM', { locale }),
-          dayNumber: periodDayNumber,
+          dayNumber: String(periodDayNumber),
+          cta: copy.tapToLog,
+          isPaused: false,
         };
       }
       if (isEnd) {
         return {
           title: t('lastDayOfPeriod'),
           subtitle: format(today, 'd. MMMM', { locale }),
-          dayNumber: periodDayNumber,
+          dayNumber: String(periodDayNumber),
+          cta: copy.tapToLog,
+          isPaused: false,
         };
       }
       return {
         title: t('yourPeriod'),
         subtitle: format(today, 'd. MMMM', { locale }),
-        dayNumber: periodDayNumber,
+        dayNumber: String(periodDayNumber),
+        cta: copy.tapToLog,
+        isPaused: false,
+      };
+    }
+
+    // Calm overdue mode when > 45 days without an entry (avoids alarming "354" giant number)
+    if (isPausedTracking) {
+      return {
+        title: copy.pauseTitle,
+        subtitle: copy.pauseSub,
+        dayNumber: '',
+        cta: copy.tapToUpdate,
+        isPaused: true,
       };
     }
 
     if (daysUntilPeriod !== null && daysUntilPeriod < 0) {
       const lateDays = Math.abs(daysUntilPeriod);
-      const langKey: ContentLanguageCode = language in LATE_LABELS ? language : 'se-lat';
       return {
-        title: LATE_LABELS[langKey],
+        title: copy.late,
         subtitle: formatDaysNoun(lateDays, langKey),
-        dayNumber: lateDays,
+        dayNumber: String(lateDays),
+        cta: copy.tapToLog,
+        isPaused: false,
       };
     }
 
@@ -188,31 +253,26 @@ export function CycleWheel({
       return {
         title: t('ovulationDay'),
         subtitle: format(today, 'd. MMMM', { locale }),
-        dayNumber: '!',
+        dayNumber: String(currentCycleDay || '14'),
+        cta: copy.tapToLog,
+        isPaused: false,
       };
     }
 
     if (fertileDays.has(todayKey)) {
       const prevDayKey = toBelgradeDateKey(addCalendarDays(today, -1));
       const nextDayKey = toBelgradeDateKey(addCalendarDays(today, 1));
-      if (!fertileDays.has(prevDayKey)) {
-        return {
-          title: t('fertileWindowStarts'),
-          subtitle: format(today, 'd. MMMM', { locale }),
-          dayNumber: t('fertile'),
-        };
-      }
-      if (!fertileDays.has(nextDayKey)) {
-        return {
-          title: t('fertileWindowEnds'),
-          subtitle: format(today, 'd. MMMM', { locale }),
-          dayNumber: t('fertile'),
-        };
-      }
+      const title = !fertileDays.has(prevDayKey)
+        ? t('fertileWindowStarts')
+        : !fertileDays.has(nextDayKey)
+        ? t('fertileWindowEnds')
+        : t('fertileWindow');
       return {
-        title: t('fertileWindow'),
+        title,
         subtitle: format(today, 'd. MMMM', { locale }),
-        dayNumber: t('fertile'),
+        dayNumber: currentCycleDay ? String(currentCycleDay) : t('fertile'),
+        cta: copy.tapToLog,
+        isPaused: false,
       };
     }
 
@@ -220,7 +280,9 @@ export function CycleWheel({
       return {
         title: t('currentCycle'),
         subtitle: format(today, 'd. MMMM', { locale }),
-        dayNumber: currentCycleDay,
+        dayNumber: String(currentCycleDay),
+        cta: copy.tapToLog,
+        isPaused: false,
       };
     }
 
@@ -229,16 +291,26 @@ export function CycleWheel({
       return {
         title: t('daysUntilNextPeriod'),
         subtitle: format(nextPeriodDate, 'd. MMMM', { locale }),
-        dayNumber: daysUntilPeriod,
+        dayNumber: String(daysUntilPeriod),
+        cta: copy.tapToLog,
+        isPaused: false,
       };
     }
 
-    return { title: t('calendarStartPrompt'), subtitle: '', dayNumber: '?' };
+    return {
+      title: t('calendarStartPrompt'),
+      subtitle: '',
+      dayNumber: '+',
+      cta: copy.tapToUpdate,
+      isPaused: false,
+    };
   }, [
-    language,
+    langKey,
     t,
+    copy,
     activeCycle,
     currentCycleDay,
+    isPausedTracking,
     periodDays,
     ovulationDays,
     fertileDays,
@@ -248,58 +320,94 @@ export function CycleWheel({
   ]);
 
   const status = getCycleStatus();
-  const isLongCenterValue = String(status.dayNumber).length > 3;
+  const isLongCenterValue = status.dayNumber.length > 3;
 
   return (
-    <div className="relative w-full max-w-[300px] aspect-square mx-auto flex items-center justify-center">
+    <div className="relative w-full max-w-[310px] aspect-square mx-auto flex items-center justify-center">
       <svg viewBox={`0 0 ${size} ${size}`} className="w-full h-full">
         <g>
-          {segments.map(({ day, pathD, textPos, type, isCurrent }) => (
-            <g key={day}>
-              <path d={pathD} stroke={colors[type]} strokeWidth={strokeWidth} fill="none" />
-              {isCurrent && (
-                <circle
-                  cx={textPos.x}
-                  cy={textPos.y}
-                  r={14}
-                  fill="hsl(var(--primary))"
-                  stroke="hsl(var(--background))"
-                  strokeWidth={2}
-                />
-              )}
-              <text
-                x={textPos.x}
-                y={textPos.y}
-                dy="0.35em"
-                textAnchor="middle"
-                className={cn(
-                  "text-[11px] select-none",
-                  isCurrent ? "font-bold fill-primary-foreground" : "fill-foreground"
+          {segments.map(({ day, pathD, textPos, type, isCurrent }) => {
+            const isLightFill = type === 'default' || type === 'predicted' || type === 'ovulation';
+            return (
+              <g key={day}>
+                <path d={pathD} stroke={colors[type]} strokeWidth={strokeWidth} fill="none" />
+                {isCurrent && (
+                  <circle
+                    cx={textPos.x}
+                    cy={textPos.y}
+                    r={13}
+                    fill="#003561"
+                    stroke="#FFFFFF"
+                    strokeWidth={2.5}
+                  />
                 )}
-              >
-                {day}
-              </text>
-            </g>
-          ))}
+                <text
+                  x={textPos.x}
+                  y={textPos.y}
+                  dy="0.35em"
+                  textAnchor="middle"
+                  className={cn(
+                    'text-[10.5px] select-none',
+                    isCurrent
+                      ? 'font-bold fill-white'
+                      : isLightFill
+                      ? 'font-medium fill-[#003561]'
+                      : 'font-semibold fill-white'
+                  )}
+                >
+                  {day}
+                </text>
+              </g>
+            );
+          })}
         </g>
       </svg>
+
+      {/* Big tappable London Navy center button — replaces tiny pencil icon */}
       <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-        <div className="w-[60%] h-[60%] rounded-full bg-gradient-to-br from-primary/90 to-purple-500/85 shadow-2xl flex flex-col items-center justify-center text-center text-primary-foreground p-3 sm:p-4">
-          <span
-            className={cn(
-              "font-bold leading-none",
-              isLongCenterValue ? "text-2xl sm:text-3xl" : "text-4xl sm:text-5xl"
-            )}
-          >
-            {status.dayNumber}
-          </span>
-          <span className="text-xs sm:text-sm font-medium leading-tight mt-1">{status.title}</span>
-          {status.subtitle && (
-            <span className="text-[11px] sm:text-xs text-primary-foreground/90 mt-1">
-              {status.subtitle}
-            </span>
+        <button
+          type="button"
+          onClick={onCenterClick}
+          aria-label={copy.centerAria}
+          className={cn(
+            'pointer-events-auto w-[60%] h-[60%] rounded-full flex flex-col items-center justify-center text-center p-3.5 transition-all duration-200',
+            'bg-[#003561] text-white shadow-[0_14px_34px_rgba(0,53,97,0.28)] ring-4 ring-[#FDF4D7]',
+            'hover:bg-[#004175] hover:scale-[1.02] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-[#F2C94C]'
           )}
-        </div>
+        >
+          {status.isPaused ? (
+            <>
+              <span className="font-headline text-lg sm:text-xl font-medium leading-tight text-white">
+                {status.title}
+              </span>
+              <span className="text-[11px] sm:text-xs text-white/80 mt-1 leading-snug">
+                {status.subtitle}
+              </span>
+            </>
+          ) : (
+            <>
+              <span
+                className={cn(
+                  'font-headline font-normal leading-none tracking-tight text-white',
+                  isLongCenterValue ? 'text-2xl sm:text-3xl' : 'text-4xl sm:text-5xl'
+                )}
+              >
+                {status.dayNumber}
+              </span>
+              <span className="text-[11px] sm:text-xs font-semibold leading-tight mt-1.5 text-white/95 line-clamp-2">
+                {status.title}
+              </span>
+              {status.subtitle && (
+                <span className="text-[10.5px] text-white/75 mt-0.5">{status.subtitle}</span>
+              )}
+            </>
+          )}
+
+          <span className="mt-2.5 inline-flex items-center gap-1 rounded-full bg-[#F2C94C] px-3 py-1 text-[11px] font-semibold text-[#003561] shadow-sm">
+            <Plus className="h-3 w-3 stroke-[2.5]" />
+            {status.cta}
+          </span>
+        </button>
       </div>
     </div>
   );

@@ -61,9 +61,9 @@ export function UnauthenticatedCalendarPrompt() {
     <div className="min-h-screen pb-28">
       <section className="atelier-hero py-8 md:py-10">
         <div className="container mx-auto max-w-4xl px-4 text-center relative z-10">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 backdrop-blur-sm px-3 py-1 text-[11px] font-medium tracking-wider uppercase text-[#99CCCF] mb-3">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 backdrop-blur-sm px-3 py-1 text-[11px] font-medium tracking-wider uppercase text-[#F2C94C] mb-3">
             <CalendarHeart className="h-3.5 w-3.5" />
-            Palmotićeva Smart Calendar
+            Palm + Smart Calendar
           </span>
           <h1 className="text-[clamp(1.6rem,3.6vw,2.4rem)] font-headline font-normal text-white tracking-tight leading-[1.15]">
             {t('unauth_calendar_main_title')}
@@ -81,11 +81,11 @@ export function UnauthenticatedCalendarPrompt() {
             return (
               <Card key={index} className="atelier-card border-0">
                 <CardContent className="p-5 sm:p-6 flex items-start gap-4">
-                  <div className="w-11 h-11 rounded-xl bg-[#00A3AD]/10 text-[#007A82] flex items-center justify-center shrink-0">
+                  <div className="w-11 h-11 rounded-xl bg-[#FDF4D7] text-[#003561] flex items-center justify-center shrink-0">
                     <Icon className="h-5 w-5" />
                   </div>
                   <div className="min-w-0">
-                    <h2 className="font-headline text-base font-bold text-[#00284a] leading-snug">
+                    <h2 className="font-headline text-base font-normal text-[#003561] leading-snug">
                       {t(benefit.titleKey)}
                     </h2>
                     <p className="text-sm text-[#42474f] mt-1 leading-relaxed">
@@ -105,7 +105,8 @@ export function UnauthenticatedCalendarPrompt() {
             </p>
             <Button
               size="lg"
-              className="w-full sm:w-auto shrink-0"
+              variant="secondary"
+              className="w-full sm:w-auto shrink-0 font-semibold"
               onClick={handleSignIn}
               disabled={!isConfigured}
             >

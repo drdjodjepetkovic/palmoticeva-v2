@@ -17,6 +17,7 @@ import { VoiceInput } from './voice-input';
 import { Badge } from '../ui/badge';
 import { useContent } from '@/hooks/use-content';
 import { Avatar, AvatarFallback, AvatarImage } from '../ui/avatar';
+import { MascotAvatar } from './mascot-avatar';
 import { v4 as uuidv4 } from 'uuid';
 import { doc, getDoc, collection, getDocs, query, orderBy, limit } from 'firebase/firestore';
 import { db, logAnalyticsEvent } from '@/lib/firebase/client';
@@ -175,9 +176,18 @@ const getMenstrualDataForAgent = async (userId: string): Promise<MenstrualData> 
 interface AiAssistantProps {
   embedded?: boolean;
   onNavigate?: () => void;
+  onLoadingChange?: (loading: boolean) => void;
+  initialPrompt?: string | null;
+  onPromptConsumed?: () => void;
 }
 
-export default function AiAssistant({ embedded = false, onNavigate }: AiAssistantProps = {}) {
+export default function AiAssistant({
+  embedded = false,
+  onNavigate,
+  onLoadingChange,
+  initialPrompt,
+  onPromptConsumed,
+}: AiAssistantProps = {}) {
   const { language } = useLanguage();
   const { content, loading: contentLoading } = useContent(contentIds);
   const { user, userProfile, role } = useAuth();
@@ -194,7 +204,11 @@ export default function AiAssistant({ embedded = false, onNavigate }: AiAssistan
     setConversationId(uuidv4());
   }, []);
 
-  const T = (id: string, fallback?: string) => content[id] || fallback || id;
+  const T = useCallback((id: string, fallback?: string) => content[id] || fallback || id, [content]);
+
+  useEffect(() => {
+    onLoadingChange?.(isLoading);
+  }, [isLoading, onLoadingChange]);
 
   const scrollToBottom = useCallback(() => {
     if (scrollAreaRef.current) {
@@ -330,6 +344,15 @@ export default function AiAssistant({ embedded = false, onNavigate }: AiAssistan
   const handleFollowUpClick = (question: string) => {
     handleSend(question);
   };
+
+  const consumedPromptRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (initialPrompt && initialPrompt.trim() && consumedPromptRef.current !== initialPrompt && !isLoading) {
+      consumedPromptRef.current = initialPrompt;
+      onPromptConsumed?.();
+      handleSend(initialPrompt);
+    }
+  }, [initialPrompt, isLoading, handleSend, onPromptConsumed]);
 
   const handleBookingClick = (e: React.MouseEvent<HTMLElement>) => {
     const anchor = (e.target as HTMLElement).closest('a');
@@ -543,7 +566,9 @@ export default function AiAssistant({ embedded = false, onNavigate }: AiAssistan
             ))}
             {isLoading && (
               <div className="flex items-start gap-2.5">
-                {renderMascotAvatar()}
+                <div className="w-8 h-8 rounded-full bg-[#003561] p-0.5 flex items-center justify-center flex-shrink-0 ring-1 ring-[#F2C94C]/70 overflow-hidden shadow-sm">
+                  <MascotAvatar mood="thinking" animated alt={assistantHeaderLabel[language] || assistantHeaderLabel['se-lat']} />
+                </div>
                 <div className="rounded-2xl rounded-tl-sm px-4 py-3 max-w-[85%] bg-[#EAF3F8]/75">
                   <div className="flex items-center space-x-1">
                     <span className="h-2 w-2 bg-[#003561]/50 rounded-full animate-bounce [animation-delay:-0.3s]"></span>

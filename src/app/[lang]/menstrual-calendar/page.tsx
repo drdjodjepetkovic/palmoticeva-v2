@@ -35,6 +35,8 @@ import { CycleHistory } from '@/components/menstrual-calendar/cycle-history';
 import { CycleStats } from '@/components/menstrual-calendar/cycle-stats';
 import { CycleLegend } from '@/components/menstrual-calendar/cycle-legend';
 import { CycleWheel } from '@/components/menstrual-calendar/cycle-wheel';
+import { CycleMascotInsights } from '@/components/menstrual-calendar/cycle-mascot-insights';
+import { GynecologistReportDialog } from '@/components/menstrual-calendar/gynecologist-report-dialog';
 import { EditCyclesSheet } from '@/components/moj-ciklus/edit-cycles-sheet';
 import { TrackingModeDialog, ReminderDialog, ExportDialog } from '@/components/menstrual-calendar/settings-dialogs';
 import { MonthlyCalendarView } from '@/components/menstrual-calendar/monthly-calendar-view';
@@ -270,6 +272,8 @@ function MenstrualCalendarClient() {
     if (!hadCyclesBefore && newCycles.length > 0) {
       emit(UserEventType.FirstCycleLogged);
       sessionStorage.setItem('cycle_logged', 'true');
+    } else {
+      emit(UserEventType.MascotReact, { mood: 'wink', durationMs: 3800 });
     }
   };
 
@@ -364,6 +368,7 @@ function MenstrualCalendarClient() {
       avgPeriodLength: newAvgPeriodLength,
     });
     setIsLogDialogOpen(false);
+    emit(UserEventType.MascotReact, { mood: 'wink', durationMs: 3500 });
   };
 
   const periodDays = useMemo(() => {
@@ -439,6 +444,13 @@ function MenstrualCalendarClient() {
     setSelectedDay(toCalendarDate(day));
     setIsLogDialogOpen(true);
   }, []);
+
+  const handleWheelCenterClick = useCallback(() => {
+    logAnalyticsEvent('calendar_wheel_center_clicked', { language });
+    setSuggestedNewCycleDate(null);
+    setSelectedDay(today);
+    setIsLogDialogOpen(true);
+  }, [today, language]);
 
   const handleLogMissedPeriod = useCallback((date: Date) => {
     setSelectedDay(null);
@@ -534,23 +546,29 @@ function MenstrualCalendarClient() {
     }
 
     return (
-      <div className="space-y-6">
-        <Card className="shadow-lg">
+      <div className="space-y-5 sm:space-y-6">
+        <Card className="atelier-card border-0 rounded-2xl">
           <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-            <CardHeader>
+            <CardHeader className="pb-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <TabsList>
-                  <TabsTrigger value="cycle-view">
+                <TabsList className="bg-[#EAF3F8] p-1 rounded-xl">
+                  <TabsTrigger
+                    value="cycle-view"
+                    className="rounded-lg text-xs sm:text-sm data-[state=active]:bg-[#003561] data-[state=active]:text-white"
+                  >
                     {t('tab_current_cycle', 'Trenutni Ciklus')}
                   </TabsTrigger>
-                  <TabsTrigger value="month-view">
+                  <TabsTrigger
+                    value="month-view"
+                    className="rounded-lg text-xs sm:text-sm data-[state=active]:bg-[#003561] data-[state=active]:text-white"
+                  >
                     {t('tab_monthly_view', 'Mesečni Pregled')}
                   </TabsTrigger>
                 </TabsList>
                 <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
                   <DialogTrigger asChild>
-                    <Button variant="link" className="text-primary gap-1 p-0 h-auto">
-                      <Pencil className="h-4 w-4" />
+                    <Button variant="ghost" size="sm" className="text-[#003561] hover:bg-[#EAF3F8] gap-1.5 h-9 px-3 rounded-xl text-xs font-semibold">
+                      <Pencil className="h-3.5 w-3.5" />
                       {t('edit_cycles_button_text', 'Uredi cikluse')}
                     </Button>
                   </DialogTrigger>
@@ -589,7 +607,7 @@ function MenstrualCalendarClient() {
               </div>
             </CardHeader>
             <CardContent>
-              <TabsContent value="cycle-view">
+              <TabsContent value="cycle-view" className="mt-0">
                 {cycles.length > 0 || avgCycleLength > 0 ? (
                   <>
                     <CycleWheel
@@ -601,6 +619,7 @@ function MenstrualCalendarClient() {
                       fertileDays={fertileDays}
                       ovulationDays={ovulationDays}
                       t={t}
+                      onCenterClick={handleWheelCenterClick}
                     />
                     <CycleLegend
                       cycles={cycles}
@@ -616,7 +635,7 @@ function MenstrualCalendarClient() {
                   </div>
                 )}
               </TabsContent>
-              <TabsContent value="month-view">
+              <TabsContent value="month-view" className="mt-0">
                 <MonthlyCalendarView
                   periodDays={periodDays}
                   predictedPeriodDays={predictedPeriodDays}
@@ -630,6 +649,36 @@ function MenstrualCalendarClient() {
             </CardContent>
           </Tabs>
         </Card>
+
+        <GynecologistReportDialog
+          cycles={cycles}
+          dailyEvents={dailyEvents}
+          avgCycleLength={avgCycleLength}
+          avgPeriodLength={avgPeriodLength}
+          language={language}
+        />
+
+        <CycleMascotInsights
+          cycles={cycles}
+          activeCycle={activeCycle}
+          avgCycleLength={avgCycleLength}
+          avgPeriodLength={avgPeriodLength}
+          daysUntilPeriod={daysUntilNextPeriod}
+          periodDays={periodDays}
+          fertileDays={fertileDays}
+          ovulationDays={ovulationDays}
+          language={language}
+          onQuickLogClick={handleWheelCenterClick}
+        />
+
+        <CycleStats
+          avgPeriodLength={avgPeriodLength}
+          avgCycleLength={avgCycleLength}
+          cycles={cycles}
+          localeLang={language}
+          t={t}
+        />
+
         <DailyTipCard
           periodDays={periodDays}
           fertileDays={fertileDays}
@@ -637,7 +686,7 @@ function MenstrualCalendarClient() {
           activeCycle={activeCycle}
           t={t}
         />
-        <CycleStats avgPeriodLength={avgPeriodLength} avgCycleLength={avgCycleLength} t={t} />
+
         <CycleHistory
           cycles={cycles}
           avgPeriodLength={avgPeriodLength}
