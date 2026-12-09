@@ -174,12 +174,15 @@ export default function AiTestPage() {
     setResult(null);
 
     try {
-      const menstrualData = user ? await getMenstrualDataForAgent(user.uid) : undefined;
+      const [menstrualData, idToken] = user
+        ? await Promise.all([getMenstrualDataForAgent(user.uid), user.getIdToken()])
+        : [undefined, undefined];
 
       const response = await runConversationalAgentV2({
         question: question,
         history: [],
         userId: user?.uid,
+        idToken,
         isLoggedIn: role !== 'unauthenticated' && !!user,
         language: language,
         conversationId: uuidv4(),

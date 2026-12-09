@@ -1,8 +1,8 @@
 
-'use server';
+import 'server-only';
 /**
- * @fileoverview This file contains server-side actions that are meant to be
- * run on a schedule (cron jobs).
+ * @fileoverview This file contains server-side logic that is meant to be
+ * run on a schedule (cron jobs) via /api/cron/check-cycles only.
  */
 
 import { Timestamp, FieldValue } from 'firebase-admin/firestore';

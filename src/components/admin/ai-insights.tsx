@@ -3,20 +3,24 @@
 import React, { useEffect, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { getAiLogs, type AiLog } from '@/app/actions/admin-actions';
+import { useAuth } from '@/hooks/use-auth';
 import { Loader2, MessageSquare, Activity, Calendar } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
 
 export default function AiInsights() {
+    const { user } = useAuth();
     const [logs, setLogs] = useState<AiLog[]>([]);
     const [loading, setLoading] = useState(true);
     const [stats, setStats] = useState({ total: 0, topTopic: '', actionCount: 0 });
     const [topTopics, setTopTopics] = useState<{ word: string, count: number }[]>([]);
 
     useEffect(() => {
+        if (!user) return;
         const fetchLogs = async () => {
             try {
-                const data = await getAiLogs(100);
+                const idToken = await user.getIdToken();
+                const data = await getAiLogs(idToken, 100);
                 setLogs(data);
                 calculateStats(data);
             } catch (error) {
@@ -27,7 +31,7 @@ export default function AiInsights() {
         };
 
         fetchLogs();
-    }, []);
+    }, [user]);
 
     const calculateStats = (data: AiLog[]) => {
         const total = data.length;

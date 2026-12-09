@@ -1,11 +1,15 @@
 'use server';
 
-import { GoogleGenerativeAI, HarmCategory, HarmBlockThreshold } from '@google/generative-ai';
+import { GoogleGenerativeAI } from '@google/generative-ai';
 import type { ConversationalAgentInput, ConversationalAgentOutput } from '@/types/ai-types';
 import { getAgentContextData } from '@/lib/data/agent-data';
 import { analyzeCycleHealth } from '@/lib/ai/cycle-health';
 import type { Cycle, DailyEvent } from '@/types/user';
 import { dbAdmin, FieldValue } from '@/lib/firebase/admin';
+import { verifyIdTokenOptional } from '@/lib/auth/server-auth';
+import { CLINIC_TRUTH } from '@/lib/data/clinic-truth';
+
+const MODEL_NAME = 'gemini-2.5-flash';
 
 // Renamed function to force fresh execution and avoid caching issues
 export async function runConversationalAgentV2(input: ConversationalAgentInput): Promise<ConversationalAgentOutput> {
@@ -21,6 +25,8 @@ export async function runConversationalAgentV2(input: ConversationalAgentInput):
         if (!input.question) {
             throw new Error('User question is missing');
         }
+
+        const verifiedUid = await verifyIdTokenOptional(input.idToken);
 
         // Get context data
         const {
@@ -77,9 +83,12 @@ export async function runConversationalAgentV2(input: ConversationalAgentInput):
 4. **DATE FORMAT:** When mentioning dates in your text answer, ALWAYS use the format **DD.MM.YYYY.** (e.g., 23.11.2025.). Do NOT use YYYY-MM-DD in the text answer.
 
 **CLINIC INFO:**
-- Working Hours: Mon-Fri 08:00-20:00, Sat 08:00-15:00
-- Location: Palmotićeva 33, Belgrade, Serbia
-- Phone: 011 322 60 40, 011 322 69 45
+- Working Hours: Mon-Fri ${CLINIC_TRUTH.hours.monFri}, Sat ${CLINIC_TRUTH.hours.sat} (${CLINIC_TRUTH.hours.sun} on Sunday)
+- Location: ${CLINIC_TRUTH.address.street}, ${CLINIC_TRUTH.address.postalCode} ${CLINIC_TRUTH.address.city}, Serbia
+- Phone: ${CLINIC_TRUTH.phones.primaryDisplay}, ${CLINIC_TRUTH.phones.altDisplay}
+- Email: ${CLINIC_TRUTH.email}
+- Payment Policy: ${CLINIC_TRUTH.paymentPolicy} (No credit/debit cards)
+- Main Website: ${CLINIC_TRUTH.mainSiteUrl}
 
 **PRICELIST:**
 ${pricelistDataForAgent}
@@ -149,35 +158,24 @@ The JSON object must have the following structure:
         const genAI = new GoogleGenerativeAI(apiKey);
 
         const model = genAI.getGenerativeModel({
-            model: 'gemini-flash-latest',
+            model: MODEL_NAME,
+            systemInstruction: systemInstructionText,
             generationConfig: {
-                temperature: 0.7,
-                maxOutputTokens: 8192,
+                temperature: 0.5,
+                maxOutputTokens: 4096,
             },
-            safetySettings: [
-                {
-                    category: HarmCategory.HARM_CATEGORY_HARASSMENT,
-                    threshold: HarmBlockThreshold.BLOCK_NONE,
-                },
-                {
-                    category: HarmCategory.HARM_CATEGORY_HATE_SPEECH,
-                    threshold: HarmBlockThreshold.BLOCK_NONE,
-                },
-                {
-                    category: HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT,
-                    threshold: HarmBlockThreshold.BLOCK_NONE,
-                },
-                {
-                    category: HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT,
-                    threshold: HarmBlockThreshold.BLOCK_NONE,
-                },
-            ],
         });
 
-        // Build the user message by combining system instruction and the question
-        const userMessage = `${systemInstructionText}\n\nUser's question: ${input.question}`;
+        const historyContext = (input.history || [])
+            .slice(-6)
+            .map((h) => `${h.role === 'user' ? 'User' : 'Assistant'}: ${h.text}`)
+            .join('\n');
 
-        console.log('Calling Gemini API...');
+        const userMessage = historyContext
+            ? `Recent conversation:\n${historyContext}\n\nUser's question: ${input.question}`
+            : `User's question: ${input.question}`;
+
+        console.log(`Calling Gemini API (${MODEL_NAME})...`);
 
         // Generate response
         const result = await model.generateContent(userMessage);
@@ -232,50 +230,53 @@ The JSON object must have the following structure:
                 throw new Error('No JSON object found in response');
             }
 
-            // SERVER-SIDE ACTION HANDLING
-            if (parsedResponse.action && parsedResponse.action.type === 'LOG_PERIOD' && input.userId) {
-                console.log('Executing server-side action: LOG_PERIOD', parsedResponse.action);
-                try {
-                    let actionDate: Date;
-                    const dateStr = parsedResponse.action.date;
+            // SERVER-SIDE ACTION HANDLING (strictly requires verified Firebase ID token)
+            if (parsedResponse.action && parsedResponse.action.type === 'LOG_PERIOD') {
+                if (!verifiedUid) {
+                    console.warn('Blocked unauthenticated LOG_PERIOD attempt');
+                } else {
+                    console.log('Executing server-side action: LOG_PERIOD', parsedResponse.action);
+                    try {
+                        let actionYear: number | null = null;
+                        let actionMonth: number | null = null;
+                        let actionDay: number | null = null;
+                        const dateStr = String(parsedResponse.action.date || '').trim();
 
-                    // Try standard ISO format (YYYY-MM-DD)
-                    const isoDate = new Date(dateStr);
-                    if (!isNaN(isoDate.getTime()) && dateStr.includes('-')) {
-                        actionDate = isoDate;
-                    } else {
-                        // Try Serbian/European format (DD.MM.YYYY or DD/MM/YYYY)
-                        // Split by dot, slash, or dash if it looks like DD-MM-YYYY
-                        const parts = dateStr.split(/[./-]/);
-                        if (parts.length === 3) {
-                            // Assume DD.MM.YYYY
-                            const day = parseInt(parts[0], 10);
-                            const month = parseInt(parts[1], 10) - 1; // Month is 0-indexed
-                            const year = parseInt(parts[2], 10);
-                            const serbianDate = new Date(year, month, day);
-
-                            if (!isNaN(serbianDate.getTime())) {
-                                actionDate = serbianDate;
-                            } else {
-                                throw new Error(`Invalid date format: ${dateStr}`);
-                            }
+                        if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+                            const [y, m, d] = dateStr.split('-').map(Number);
+                            actionYear = y;
+                            actionMonth = m;
+                            actionDay = d;
                         } else {
+                            const parts = dateStr.split(/[./-]/);
+                            if (parts.length === 3) {
+                                const d = parseInt(parts[0], 10);
+                                const m = parseInt(parts[1], 10);
+                                const y = parseInt(parts[2], 10);
+                                if (!isNaN(d) && !isNaN(m) && !isNaN(y) && y >= 2000 && m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+                                    actionYear = y;
+                                    actionMonth = m;
+                                    actionDay = d;
+                                }
+                            }
+                        }
+
+                        if (!actionYear || !actionMonth || !actionDay) {
                             throw new Error(`Unrecognized date format: ${dateStr}`);
                         }
-                    }
-                    // Prevent logging dates too far in the future (allow 2 days buffer for timezones)
-                    const maxAllowedDate = new Date();
-                    maxAllowedDate.setDate(maxAllowedDate.getDate() + 2);
 
-                    if (actionDate > maxAllowedDate) {
-                        console.warn(`Attempted to log future date: ${actionDate.toISOString()}. Blocking action.`);
-                    } else {
-                        const { logPeriodToFirestoreServer } = await import('@/lib/firebase/cycle-server');
-                        await logPeriodToFirestoreServer(input.userId, actionDate);
-                        console.log('Server-side period logging successful');
+                        const normalizedIso = `${actionYear}-${String(actionMonth).padStart(2, '0')}-${String(actionDay).padStart(2, '0')}`;
+                        if (normalizedIso > todayISO) {
+                            console.warn(`Attempted to log future date: ${normalizedIso} (today: ${todayISO}). Blocking action.`);
+                        } else {
+                            const actionDate = new Date(Date.UTC(actionYear, actionMonth - 1, actionDay, 12, 0, 0, 0));
+                            const { logPeriodToFirestoreServer } = await import('@/lib/firebase/cycle-server');
+                            await logPeriodToFirestoreServer(verifiedUid, actionDate);
+                            console.log('Server-side period logging successful');
+                        }
+                    } catch (err) {
+                        console.error('Error executing server-side action:', err);
                     }
-                } catch (err) {
-                    console.error('Error executing server-side action:', err);
                 }
             }
 
@@ -314,12 +315,12 @@ The JSON object must have the following structure:
         try {
             await dbAdmin.collection('ai_logs').add({
                 timestamp: FieldValue.serverTimestamp(),
-                userId: input.userId || 'anonymous',
+                userId: verifiedUid || 'anonymous',
                 question: input.question,
                 answer: parsedResponse.answer,
                 action: parsedResponse.action || null,
                 language: input.language,
-                model: 'gemini-flash-latest',
+                model: MODEL_NAME,
             });
             console.log('AI interaction logged to Firestore');
         } catch (logError) {
@@ -332,31 +333,15 @@ The JSON object must have the following structure:
     } catch (error: any) {
         console.error('Error in runConversationalAgentV2:', error);
 
-        const errorMessage = error.message || 'Unknown error';
-        const apiKeyDebug = process.env.GEMINI_API_KEY
-            ? `Key present (Length: ${process.env.GEMINI_API_KEY.length}, Starts with: ${process.env.GEMINI_API_KEY.substring(0, 4)}...)`
-            : 'Key missing';
-
-        if (errorMessage.includes('API Key not found') || errorMessage.includes('API_KEY_INVALID') || !process.env.GEMINI_API_KEY) {
-            return {
-                answer: `⚠️ **Problem sa konfiguracijom AI Agenta**
-                
-Izgleda da API ključ za Google Gemini nije ispravno podešen.
-
-**Status ključa:** ${apiKeyDebug}
-
-**Kako rešiti:**
-1. **Lokalno:** Proverite da li imate fajl \`.env.local\` i u njemu liniju \`GEMINI_API_KEY=vaš_ključ\`.
-2. **Firebase:** Proverite da li je tajna \`gemini-api-key\` ispravno postavljena u Google Cloud konzoli.
-3. **Validnost:** Proverite da li je ključ validan i da li imate omogućen "Generative Language API" u Google Cloud projektu.
-
-Tehnička greška: ${errorMessage}`,
-                followUpQuestions: undefined,
-            };
-        }
+        const fallbackErrors: Record<ConversationalAgentInput['language'], string> = {
+            'se-lat': `Trenutno nisam u mogućnosti da obradim Vaše pitanje. Molimo pokušajte ponovo za nekoliko trenutaka ili pozovite ordinaciju na ${CLINIC_TRUTH.phones.primaryDisplay}.`,
+            se: `Тренутно нисам у могућности да обрадим Ваше питање. Молимо покушајте поново за неколико тренутака или позовите ординацију на ${CLINIC_TRUTH.phones.primaryDisplay}.`,
+            en: `I am currently unable to process your question. Please try again shortly or call the clinic at ${CLINIC_TRUTH.phones.primaryDisplay}.`,
+            ru: `В данный момент я не могу обработать ваш вопрос. Пожалуйста, попробуйте снова через несколько минут или позвоните в клинику по номеру ${CLINIC_TRUTH.phones.primaryDisplay}.`,
+        };
 
         return {
-            answer: `DEBUG V2 ERROR: ${errorMessage}. \n\nAPI Key Status: ${apiKeyDebug}`,
+            answer: fallbackErrors[input.language] || fallbackErrors['se-lat'],
             followUpQuestions: undefined,
         };
     }

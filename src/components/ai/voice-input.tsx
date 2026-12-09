@@ -80,6 +80,7 @@ export function VoiceInput({ onTranscript, disabled }: VoiceInputProps) {
       variant={'outline'}
       onClick={handleToggleListening}
       disabled={disabled}
+      aria-label={isListening ? "Zaustavi glasovni unos" : "Glasovni unos pitanja"}
       className={cn(
           "h-10 w-10 rounded-full border-2 border-primary/50 text-primary transition-all duration-300 hover:border-primary",
           isListening && "border-destructive/80 bg-destructive/20 animate-pulse"

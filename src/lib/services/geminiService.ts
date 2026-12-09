@@ -4,9 +4,7 @@ import { GoogleGenerativeAI } from "@google/generative-ai";
 import type { DailyEvent } from '@/types/user';
 import { dbAdmin } from '@/lib/firebase/admin'; 
 
-// NUCLEAR FIX: Hardcoded API Key because Secret Manager is unreliable in this environment
-// Deployment timestamp: 2025-11-19T01:15:00Z - Force Rebuild
-const API_KEY = "AIzaSyDIjcQPkzSIrpxqeegRAmV_Ev60WQR1JGc";
+const API_KEY = process.env.GEMINI_API_KEY;
 
 let genAI: GoogleGenerativeAI | null = null;
 if (API_KEY) {
@@ -242,7 +240,7 @@ export const generateChatResponse = async (
         ------------------------------------------------
         ${menstrualContext}
         ------------------------------------------------
-        General Info: Palmotićeva 33, Belgrade. 08-20h (Sat 09-14h).
+        General Info: Palmotićeva 33, Belgrade. 08-20h (Sat 08-15h). Cash only (RSD).
 
         OUTPUT FORMAT (JSON):
         {

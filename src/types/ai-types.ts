@@ -41,6 +41,7 @@ export interface ConversationalAgentInput {
     language: 'en' | 'ru' | 'se' | 'se-lat';
     isLoggedIn: boolean;
     userId?: string;
+    idToken?: string;
     menstrualData?: MenstrualData;
 }
 

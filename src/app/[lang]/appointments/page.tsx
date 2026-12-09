@@ -282,7 +282,7 @@ function AppointmentsPageContent() {
       });
       
       logAnalyticsEvent(formMode === 'appointment' ? 'appointment_inquiry_sent' : 'contact_form_sent', {
-        user_id: user?.uid || 'guest'
+        user_type: user ? 'authenticated' : 'guest'
       });
 
       if (formMode === 'appointment' && user) {

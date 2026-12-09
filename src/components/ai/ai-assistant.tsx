@@ -211,9 +211,13 @@ export default function AiAssistant() {
       const isLoggedIn = role !== 'unauthenticated' && !!user;
       let menstrualData: MenstrualData | undefined = undefined;
 
-      // Fetch menstrual data only if the user is logged in
+      // Fetch menstrual data & Firebase ID token only if the user is logged in
+      let idToken: string | undefined = undefined;
       if (isLoggedIn && user) {
-        menstrualData = await getMenstrualDataForAgent(user.uid);
+        [menstrualData, idToken] = await Promise.all([
+          getMenstrualDataForAgent(user.uid),
+          user.getIdToken(),
+        ]);
       }
 
       // Prepare history from the state for the API call
@@ -223,6 +227,7 @@ export default function AiAssistant() {
         question: prompt,
         history: history,
         userId: user?.uid,
+        idToken,
         isLoggedIn: isLoggedIn,
         language: language,
         conversationId: conversationId,
@@ -291,14 +296,12 @@ export default function AiAssistant() {
   };
 
   const handleBookingClick = (e: React.MouseEvent<HTMLElement>) => {
-    const target = e.target as HTMLElement;
-    if (target.tagName === 'A' && target.hasAttribute('href')) {
+    const anchor = (e.target as HTMLElement).closest('a');
+    if (!anchor) return;
+    const rawHref = anchor.getAttribute('href') || '';
+    if (rawHref.startsWith('/')) {
       e.preventDefault();
-      const url = (target as HTMLAnchorElement).href;
-      const path = new URL(url).pathname;
-      if (path) {
-        router.push(path);
-      }
+      router.push(rawHref);
     }
   };
 
@@ -314,24 +317,45 @@ export default function AiAssistant() {
 
   const initialFollowUps = [content.aiFollowUpCycle1, content.aiFollowUpCycle2, content.aiFollowUpGeneral1].filter(Boolean);
 
+  const escapeHtml = (unsafe: string) =>
+    unsafe
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+
   const convertMarkdownToHtml = (text: string) => {
-    // Convert markdown links
-    let html = text.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (match, linkText, url) => {
-      // Don't modify external links or tel links
-      if (url.startsWith('http') || url.startsWith('tel:')) {
+    // Escape raw HTML first to prevent XSS
+    let html = escapeHtml(text);
+
+    // Convert markdown links with strict URL scheme allowlist
+    html = html.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_match, linkText, rawUrl) => {
+      const url = String(rawUrl).trim();
+      if (url.startsWith('https://') || url.startsWith('http://') || url.startsWith('tel:')) {
         return `<a href="${url}" class="text-primary hover:underline" target="_blank" rel="noopener noreferrer">${linkText}</a>`;
       }
-      const fullUrl = `/${language}${url.startsWith('/') ? '' : '/'}${url}`;
-      return `<a href="${fullUrl}" class="text-primary hover:underline">${linkText}</a>`;
+      if (url.startsWith('/')) {
+        const fullUrl = `/${language}${url}`;
+        return `<a href="${fullUrl}" class="text-primary hover:underline">${linkText}</a>`;
+      }
+      return linkText;
     });
 
     // Convert bullet points (unordered lists)
     html = html.replace(/^\s*-\s+(.*)/gm, '<li>$1</li>');
     html = html.replace(/(<li>.*<\/li>)/gs, '<ul>$1</ul>');
-    html = html.replace(/<\/li>\n<ul><li>/g, '</li><li>'); // Join adjacent list items
-    html = html.replace(/<\/ul>\n<ul>/g, ''); // Join adjacent lists
+    html = html.replace(/<\/li>\n<ul><li>/g, '</li><li>');
+    html = html.replace(/<\/ul>\n<ul>/g, '');
 
     return html;
+  };
+
+  const medicalDisclaimerText: Record<string, string> = {
+    'se-lat': 'Informativni asistent — ne zamenjuje lekarski pregled niti hitnu pomoć (194).',
+    se: 'Информативни асистент — не замењује лекарски преглед нити хитну помоћ (194).',
+    en: 'Informational assistant only — does not replace a medical exam or emergency care (194).',
+    ru: 'Информационный ассистент — не заменяет осмотр врача или экстренную помощь (194).',
   };
 
   return (
@@ -450,10 +474,13 @@ export default function AiAssistant() {
             disabled={isLoading}
             className="flex-1"
           />
-          <Button type="submit" size="icon" disabled={isLoading || !input.trim()}>
+          <Button type="submit" size="icon" disabled={isLoading || !input.trim()} aria-label="Pošalji pitanje">
             <Send className="h-4 w-4" />
           </Button>
         </form>
+        <p className="mt-2 text-[11px] text-muted-foreground text-center">
+          {medicalDisclaimerText[language] || medicalDisclaimerText['se-lat']}
+        </p>
       </CardContent>
     </Card>
   );

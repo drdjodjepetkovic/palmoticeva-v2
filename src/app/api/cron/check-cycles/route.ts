@@ -3,14 +3,13 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { checkLateCyclesAndNotify } from '@/lib/actions/cron-actions';
 
 export async function GET(request: NextRequest) {
-  // IMPORTANT: This header is set by Firebase App Hosting for cron jobs.
-  // It ensures that only the cron service can trigger this endpoint.
-  const isCron = request.headers.get('X-App-Hosting-Cron') === 'true';
+  const cronSecret = process.env.CRON_SECRET;
+  const authHeader = request.headers.get('authorization');
 
-  // For local testing, you can bypass this check.
-  // In production, this ensures security.
-  if (!isCron && process.env.NODE_ENV === 'production') {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (process.env.NODE_ENV === 'production') {
+    if (!cronSecret || authHeader !== `Bearer ${cronSecret}`) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
   }
 
   try {

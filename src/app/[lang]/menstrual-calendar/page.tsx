@@ -167,7 +167,8 @@ function MenstrualCalendarClient() {
     const dateKey = event.date;
     const newEvents = { ...dailyEvents, [dateKey]: event };
     setDailyEvents(newEvents);
-    logAnalyticsEvent('symptom_logged', { symptoms: Object.keys(event).filter(k => k !== 'id' && k !== 'date' && event[k as keyof DailyEvent]) });
+    const activeSymptomCount = Object.keys(event).filter(k => k !== 'id' && k !== 'date' && Boolean(event[k as keyof DailyEvent])).length;
+    logAnalyticsEvent('symptom_logged', { symptom_count: activeSymptomCount });
     const eventDocRef = doc(db, 'users', user.uid, 'dailyEvents', dateKey);
     await setDoc(eventDocRef, event, { merge: true });
   }, [user, dailyEvents]);
@@ -238,7 +239,7 @@ function MenstrualCalendarClient() {
   const proceedWithPeriodLog = async (startDate: Date, endDate?: Date | null) => {
     if (!user || !userProfile) return;
 
-    logAnalyticsEvent('cycle_logged', { start_date: formatISO(startDate, { representation: 'date' }) });
+    logAnalyticsEvent('cycle_logged');
 
     // Contextual event for PWA install prompt
     const hadCyclesBefore = cycles.length > 0;

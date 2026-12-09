@@ -1,6 +1,7 @@
 'use server';
 
 import { dbAdmin } from '@/lib/firebase/admin';
+import { requireAdmin } from '@/lib/auth/server-auth';
 
 export interface AiLog {
     id: string;
@@ -12,8 +13,9 @@ export interface AiLog {
     model?: string;
 }
 
-export async function getAiLogs(limitCount: number = 50): Promise<AiLog[]> {
+export async function getAiLogs(idToken: string, limitCount: number = 50): Promise<AiLog[]> {
     try {
+        await requireAdmin(idToken);
         const snapshot = await dbAdmin.collection('ai_logs')
             .orderBy('timestamp', 'desc')
             .limit(limitCount)
