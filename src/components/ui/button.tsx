@@ -10,17 +10,17 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default:
-          // Clinical Atelier Primary CTA: Deep Navy #00284a + ambient elevation
-          "bg-[#00284a] text-white hover:bg-[#003e6e] shadow-atelier hover:shadow-atelier-hover",
+          // Palm + Primary CTA: London Navy #003561 + ambient elevation
+          "bg-[#003561] text-white hover:bg-[#004980] shadow-atelier hover:shadow-atelier-hover",
         destructive:
           "bg-destructive text-destructive-foreground hover:bg-destructive/90",
         outline:
-          "border border-[#00284a]/20 bg-white text-[#00284a] hover:bg-[#00284a]/[0.05] hover:border-[#00284a]/35",
+          "border border-[#003561]/20 bg-white text-[#003561] hover:bg-[#EAF3F8] hover:border-[#003561]/35",
         secondary:
-          // Clinical Atelier Mint CTA for dark navy hero sections
-          "bg-[#99CCCF] text-[#00284a] hover:bg-[#84bec2] font-semibold",
-        ghost: "text-[#00284a] hover:bg-[#00284a]/[0.06]",
-        link: "text-[#007A82] underline-offset-4 hover:underline hover:text-[#00284a]",
+          // Palm + Warm Yellow CTA #F2C94C for dark navy hero sections & highlights
+          "bg-[#F2C94C] text-[#003561] hover:bg-[#e5bc3e] font-semibold shadow-sm",
+        ghost: "text-[#003561] hover:bg-[#EAF3F8]",
+        link: "text-[#007A82] underline-offset-4 hover:underline hover:text-[#003561]",
       },
       size: {
         default: "h-11 px-5 py-2.5",

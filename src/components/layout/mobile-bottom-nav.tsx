@@ -2,62 +2,68 @@
 
 import Link from "next/link";
 import { useLanguage } from "@/context/language-context";
-import { useContent } from "@/hooks/use-content";
-import { BookOpen, CalendarPlus, Home, Phone } from 'lucide-react';
+import { useAuth } from "@/hooks/use-auth";
+import { CalendarHeart, CalendarPlus, Home, User } from 'lucide-react';
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 
-const contentIds = ['header_nav_home', 'header_nav_pricelist', 'header_nav_appointments', 'callUs'];
-
-const MOBILE_NAV_FALLBACKS: Record<string, Record<string, string>> = {
-  header_nav_home: { 'se-lat': 'Početna', se: 'Почетна', en: 'Home', ru: 'Главная' },
-  header_nav_pricelist: { 'se-lat': 'Cenovnik', se: 'Ценовник', en: 'Pricelist', ru: 'Прайс' },
-  header_nav_appointments: { 'se-lat': 'Zakazivanje', se: 'Заказивање', en: 'Booking', ru: 'Запись' },
-  callUs: { 'se-lat': 'Pozovite nas', se: 'Позовите нас', en: 'Call us', ru: 'Позвонить' },
+const TAB_LABELS: Record<string, { home: string; calendar: string; book: string; profile: string }> = {
+  'se-lat': { home: 'Početna', calendar: 'Kalendar', book: 'Zakaži', profile: 'Profil' },
+  se: { home: 'Почетна', calendar: 'Календар', book: 'Закажи', profile: 'Профил' },
+  en: { home: 'Home', calendar: 'Calendar', book: 'Book', profile: 'Profile' },
+  ru: { home: 'Главная', calendar: 'Календарь', book: 'Запись', profile: 'Профиль' },
 };
 
 export function MobileBottomNav() {
   const { language } = useLanguage();
-  const { content } = useContent(contentIds);
+  const { userProfile } = useAuth();
   const pathname = usePathname();
 
-  const T = (id: string) => {
-    const val = content[id];
-    if (val && !val.startsWith('[')) return val;
-    return MOBILE_NAV_FALLBACKS[id]?.[language] || id;
-  };
+  const labels = TAB_LABELS[language] || TAB_LABELS['se-lat'];
+  const unreadCount = userProfile?.unreadNotifications || 0;
 
   const navItems = [
-    { href: "/", labelKey: "header_nav_home", icon: Home },
-    { href: "/pricelist", labelKey: "header_nav_pricelist", icon: BookOpen },
-    { href: "/appointments", labelKey: "header_nav_appointments", icon: CalendarPlus },
-    { href: "tel:0113226040", labelKey: "callUs", icon: Phone },
+    { href: '/', label: labels.home, icon: Home, badge: 0 },
+    { href: '/menstrual-calendar', label: labels.calendar, icon: CalendarHeart, badge: 0 },
+    { href: '/appointments', label: labels.book, icon: CalendarPlus, badge: 0 },
+    { href: '/my-profile', label: labels.profile, icon: User, badge: unreadCount },
   ];
 
   return (
     <nav
       aria-label="Brza navigacija"
-      className="fixed bottom-0 left-0 right-0 md:hidden bg-primary text-primary-foreground shadow-[0_-2px_12px_rgba(0,40,74,0.2)] z-50 pb-[env(safe-area-inset-bottom)] print:hidden"
+      className="fixed bottom-0 left-0 right-0 md:hidden bg-[#003561] text-white shadow-[0_-4px_18px_rgba(0,32,64,0.22)] z-50 pb-[env(safe-area-inset-bottom)] print:hidden"
     >
       <div className="grid h-16 grid-cols-4">
         {navItems.map((item) => {
           const Icon = item.icon;
-          const isExternal = item.href.startsWith("tel:");
-          const path = isExternal ? item.href : `/${language}${item.href}`;
-          const isActive = !isExternal && pathname === path;
-          
+          const fullPath = item.href === '/' ? `/${language}` : `/${language}${item.href}`;
+          const isActive =
+            item.href === '/'
+              ? pathname === `/${language}` || pathname === `/${language}/`
+              : pathname.startsWith(fullPath);
+
           return (
-            <Link 
-                href={path} 
-                key={item.labelKey} 
-                className={cn(
-                    "flex flex-col items-center justify-center text-center text-xs font-medium transition-colors hover:bg-accent",
-                    isActive ? "text-accent" : "text-primary-foreground/70"
-                )}
-                target={isExternal ? '_self' : undefined}
+            <Link
+              href={fullPath}
+              key={item.href}
+              className={cn(
+                "relative flex flex-col items-center justify-center text-center text-[11px] font-medium transition-colors no-underline",
+                isActive ? "text-[#F2C94C] font-semibold" : "text-white/75 hover:text-white"
+              )}
             >
-              <Icon className={cn("h-6 w-6 mb-0.5" )} />
-              <span>{T(item.labelKey)}</span>
+              {isActive && (
+                <span className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-[3px] rounded-b-full bg-[#F2C94C]" />
+              )}
+              <span className="relative">
+                <Icon className="h-5 w-5 mb-0.5" />
+                {item.badge > 0 && (
+                  <span className="absolute -top-1 -right-2 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#00A3AD] px-1 text-[10px] font-bold text-white">
+                    {item.badge > 9 ? '9+' : item.badge}
+                  </span>
+                )}
+              </span>
+              <span>{item.label}</span>
             </Link>
           );
         })}

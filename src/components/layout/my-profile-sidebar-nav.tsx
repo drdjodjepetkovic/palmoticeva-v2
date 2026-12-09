@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import { buttonVariants } from "@/components/ui/button";
 import { useContent } from "@/hooks/use-content";
 import { useLanguage } from "@/context/language-context";
-import { User, FileText, Calendar, MessageSquare, BarChart3, BrainCircuit, FolderKanban, FlaskConical, DatabaseZap, PieChart, Bell, Newspaper, Users, BookOpen } from 'lucide-react';
+import { User, FileText, BarChart3, BrainCircuit, FolderKanban, FlaskConical, PieChart, Bell, Newspaper, Users } from 'lucide-react';
 import { Skeleton } from "../ui/skeleton";
 import { useAuth } from "@/hooks/use-auth";
 
@@ -14,12 +14,9 @@ const contentIds = [
   'profile_nav_profile',
   'profile_nav_results',
   'profile_nav_appointments',
-  'profile_nav_messages',
   'profile_nav_ai_feedback',
   'profile_nav_notifications'
 ];
-
-const WHATSAPP_URL = "https://wa.me/381693226040";
 
 export function MyProfileSidebarNav() {
   const pathname = usePathname();
@@ -40,7 +37,6 @@ export function MyProfileSidebarNav() {
     { titleKey: 'profile_nav_ai_feedback', href: `/${language}/admin/ai-feedback`, icon: BrainCircuit, disabled: false, isExternal: false, roles: ['admin'] },
     { titleKey: 'ai_test_page', href: `/${language}/admin/ai-test`, title: 'AI Test', icon: FlaskConical, disabled: false, isExternal: false, roles: ['admin'] },
     { titleKey: 'storage_manager', href: `/${language}/admin/storage-manager`, title: 'Storage Manager', icon: FolderKanban, disabled: false, isExternal: false, roles: ['admin'] },
-    { titleKey: 'profile_nav_messages', href: WHATSAPP_URL, icon: MessageSquare, disabled: false, isExternal: true, roles: ['authenticated', 'verified', 'admin'] },
   ];
 
   return (

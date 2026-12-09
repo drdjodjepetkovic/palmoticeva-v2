@@ -1,8 +1,30 @@
-
 import { NextResponse, type NextRequest } from 'next/server';
 
 const supportedLangs = ['en', 'se', 'ru', 'se-lat'];
 const defaultLang = 'se-lat';
+
+function detectPreferredLang(acceptLanguageHeader: string | null): string {
+  if (!acceptLanguageHeader) return defaultLang;
+
+  const locales = acceptLanguageHeader
+    .split(',')
+    .map((part) => part.split(';')[0]?.trim().toLowerCase() || '')
+    .filter(Boolean);
+
+  for (const loc of locales) {
+    if (loc.startsWith('sr') || loc.startsWith('hr') || loc.startsWith('bs') || loc.startsWith('sh')) {
+      return 'se-lat';
+    }
+    if (loc.startsWith('ru')) {
+      return 'ru';
+    }
+    if (loc.startsWith('en')) {
+      return 'en';
+    }
+  }
+
+  return defaultLang;
+}
 
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -12,14 +34,16 @@ export function middleware(request: NextRequest) {
     '/sw.js',
     '/manifest.json',
     '/favicon.ico',
+    '/favicon.png',
     '/images/',
-    '/pwa/'
+    '/pwa/',
+    '/pricelist/',
+    '/page-headers/',
+    '/mascot/',
   ];
-  
-  const isPublicFile = public_files.some(file => pathname.startsWith(file)) || pathname.includes('workbox-');
 
+  const isPublicFile = public_files.some((file) => pathname.startsWith(file)) || pathname.includes('workbox-');
 
-  // Prevent middleware from running on API routes, Sentry tunnel, or static files
   if (
     pathname.startsWith('/api/') ||
     pathname.startsWith('/monitoring') ||
@@ -29,7 +53,6 @@ export function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // Check if the pathname already has a supported language prefix
   const pathnameHasLang = supportedLangs.some(
     (lang) => pathname.startsWith(`/${lang}/`) || pathname === `/${lang}`
   );
@@ -38,13 +61,12 @@ export function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // Redirect to the default language version
-  request.nextUrl.pathname = `/${defaultLang}${pathname}`;
+  const detectedLang = detectPreferredLang(request.headers.get('accept-language'));
+  request.nextUrl.pathname = `/${detectedLang}${pathname}`;
   return NextResponse.redirect(request.nextUrl);
 }
 
 export const config = {
-  // Matcher to run the middleware on all paths except for specific assets
   matcher: [
     '/((?!api|monitoring|_next/static|_next/image|favicon.ico|.*\\..*).*)',
   ],

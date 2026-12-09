@@ -1,488 +1,866 @@
-
 "use client";
 
-import { useLanguage } from "@/context/language-context";
+import React, { useState, useEffect, Suspense } from "react";
 import Link from "next/link";
-import React, { useState, useEffect, useMemo, Suspense } from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { useContent } from "@/hooks/use-content";
-import { Skeleton } from "@/components/ui/skeleton";
-import { useAuth } from "@/context/auth-context";
-import { doc, getDoc } from 'firebase/firestore';
-import { db } from '@/lib/firebase/client';
-import type { Cycle } from '@/types/user';
-import * as LucideIcons from "lucide-react";
-import {
-  HeartPulse, Share2, Star, Lightbulb, Bell, Newspaper,
-  ArrowRight, Home, BookOpen, CalendarPlus, Phone, Tag, HelpCircle, CalendarHeart
-} from 'lucide-react';
-import { CycleStats } from '@/components/menstrual-calendar/cycle-stats';
-import { CycleLegend } from '@/components/menstrual-calendar/cycle-legend';
-import { cn } from "@/lib/utils";
-import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogClose } from '@/components/ui/dialog';
-import dynamic from "next/dynamic";
-import type { HomeCard, GamificationBadge } from '@/lib/data/content';
-import { defaultAboutPageContent, getAllBadges } from '@/lib/data/content';
-import { CLINIC_TRUTH, getYearsOfExperience } from '@/lib/data/clinic-truth';
 import { useSearchParams } from "next/navigation";
+import { signInWithPopup } from "firebase/auth";
+import { doc, getDoc } from "firebase/firestore";
+import {
+  ArrowRight,
+  BookOpen,
+  CalendarHeart,
+  CalendarPlus,
+  CheckCircle2,
+  FileText,
+  HelpCircle,
+  Hospital,
+  Loader2,
+  Lock,
+  MapPin,
+  Phone,
+  Share2,
+  Sparkles,
+  Star,
+} from "lucide-react";
+import { useLanguage } from "@/context/language-context";
+import { useAuth } from "@/context/auth-context";
+import { auth, db, googleProvider, isConfigured, logAnalyticsEvent } from "@/lib/firebase/client";
+import { requestVerification } from "@/lib/actions/admin-actions";
+import { Card, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { CLINIC_TRUTH, getYearsOfExperience } from "@/lib/data/clinic-truth";
+import {
+  addCalendarDays,
+  diffCalendarDays,
+  getTodayBelgrade,
+  toCalendarDate,
+} from "@/lib/cycle-utils";
+import type { Cycle } from "@/types/user";
+import type { LanguageCode } from "@/types/content";
 import AppWalkthrough from "@/components/onboarding/app-walkthrough";
 import { useEventBus } from "@/context/event-bus-context";
 import { UserEventType } from "@/lib/events";
 
-const AiAssistant = dynamic(() => import("@/components/ai/ai-assistant"), {
-  ssr: false,
-});
+type HomeCopy = {
+  morning: string;
+  day: string;
+  evening: string;
+  eyebrow: string;
+  verifiedBadge: string;
+  subGuest: string;
+  subAuth: string;
+  subVerified: string;
+  guestCardTag: string;
+  guestCardTitle: string;
+  guestCardDesc: string;
+  guestSignInBtn: string;
+  cardBecomePatient: string;
+  cardBecomePatientDesc: string;
+  cardCalendar: string;
+  cardCalendarGuestDesc: string;
+  cardAbout: string;
+  cardAboutDesc: string;
+  cardPricelist: string;
+  cardPricelistDesc: string;
+  cardPromotions: string;
+  cardPromotionsDesc: string;
+  cardFaq: string;
+  cardFaqDesc: string;
+  cardBook: string;
+  cardBookDesc: string;
+  cardResults: string;
+  cardResultsDesc: string;
+  cardResultsLockedDesc: string;
+  calTag: string;
+  calEnterBtn: string;
+  calEmptyTitle: string;
+  calEmptyDesc: string;
+  calDayLabel: (day: number) => string;
+  calNextIn: (days: number) => string;
+  calOverduePrompt: string;
+  calOverdueDesc: string;
+  verifyTag: string;
+  verifyTitle: string;
+  verifyDesc: string;
+  verifyBtn: string;
+  verifyPendingTitle: string;
+  verifyPendingDesc: string;
+  verifySentToast: string;
+  privilegesTitle: string;
+  shareBtn: string;
+  shareCopied: string;
+  rateBtn: string;
+  openUntil: (time: string) => string;
+  closedNow: string;
+  navBtn: string;
+  callBtn: string;
+};
 
-const contentIds = [
-  'hero_main_text',
-  'hero_button_text',
-  'homepage_notifications_title',
-  'homepage_notifications_view_all',
-  'homepage_notifications_none',
-  'homepage_calendar_card_title',
-  'homepage_calendar_card_desc',
-  'homepage_smart_calendar_title',
-  'homepage_smart_calendar_desc',
-  'homepage_cycle_summary_title',
-  'homepage_cycle_empty_state',
-  'homepage_about_card_title',
-  'homepage_about_card_desc',
-  'badge_our_patient_title',
-  'badge_our_patient_desc',
-  'badge_explorer_title',
-  'badge_explorer_desc',
-  'badge_routine_queen_title',
-  'badge_routine_queen_desc',
-  'badge_punctual_title',
-  'badge_punctual_desc',
-  'badge_ambassador_title',
-  'badge_ambassador_desc',
-  'badge_golden_recommendation_title',
-  'badge_golden_recommendation_desc',
-  'badge_installer_title',
-  'badge_installer_desc',
-  'averagePeriod',
-  'averageCycle',
-  'days',
-  'legendPeriodStart',
-  'legendFertileStart',
-  'legendOvulation',
-  'legendFertileEnd',
-  'homepage_appointment_card_title',
-  'homepage_appointment_card_desc',
-  'promotions_card_title',
-  'promotions_card_desc',
-  'faq_card_title',
-  'faq_card_desc',
-  'rate_us_card_title',
-  'rate_us_card_desc',
-  'share_app_card_title',
-  'share_app_card_desc',
-  'share_link_copied_toast',
-  'gamification_dialog_title',
-  'gamification_dialog_desc',
-  'gamification_dialog_button',
-  'homepage_articles_card_title',
-  'homepage_articles_card_desc',
-  'health_corner_title',
-  'health_corner_read_more',
-  'fact_1', 'fact_2', 'fact_3', 'fact_4', 'fact_5',
-  'fact_6', 'fact_7', 'fact_8', 'fact_9', 'fact_10',
-  'fact_11', 'fact_12', 'fact_13', 'fact_14', 'fact_15',
-  'fact_16', 'fact_17', 'fact_18', 'fact_19', 'fact_20',
-  'fact_21', 'fact_22', 'fact_23', 'fact_24', 'fact_25',
-  'fact_26', 'fact_27', 'fact_28', 'fact_29', 'fact_30',
-  'gamification_title',
-  'gamification_details_button'
-];
-
-const HERO_COPY: Record<string, { eyebrow: string; title: string; subtitle: string; bookCta: string; pricelistCta: string }> = {
-  'se-lat': {
-    eyebrow: `Palmotićeva 33 · Beograd · Od ${CLINIC_TRUTH.foundedYear}.`,
-    title: 'Ginekološka ordinacija Palmotićeva',
-    subtitle: 'Vaš lični portal za zakazivanje pregleda, pametni menstrualni kalendar, cenovnik i nalaze.',
-    bookCta: 'Zakažite pregled',
-    pricelistCta: 'Cenovnik',
+const COPY: Record<LanguageCode, HomeCopy> = {
+  "se-lat": {
+    morning: "Dobro jutro",
+    day: "Dobar dan",
+    evening: "Dobro veče",
+    eyebrow: `Palmotićeva 33 · Od ${CLINIC_TRUTH.foundedYear}.`,
+    verifiedBadge: "Verifikovana pacijentkinja",
+    subGuest: "Dobrodošli u Ginekološku ordinaciju Palmotićeva.",
+    subAuth: "Vaš ginekološki portal — kalendar i brzo zakazivanje.",
+    subVerified: "Vaš ginekološki portal — kalendar, nalazi i pregledi.",
+    guestCardTag: "Besplatan lični portal",
+    guestCardTitle: "Vaš pametni kalendar, nalazi i brzo zakazivanje u jednoj aplikaciji",
+    guestCardDesc:
+      "Prijavite se Google nalogom da biste pratili ciklus bez reklama, brže zakazivali preglede i pristupali PDF nalazima ordinacije.",
+    guestSignInBtn: "Prijavi se Google nalogom",
+    cardBecomePatient: "Postanite naš pacijent",
+    cardBecomePatientDesc: "Zakažite prvi pregled",
+    cardCalendar: "Pametni kalendar",
+    cardCalendarGuestDesc: "100% besplatan, bez reklama",
+    cardAbout: "Upoznajte Palmotićevu",
+    cardAboutDesc: `Tim i ${getYearsOfExperience()}+ god. tradicije`,
+    cardPricelist: "Cenovnik",
+    cardPricelistDesc: "Transparentne cene",
+    cardPromotions: "Akcije i popusti",
+    cardPromotionsDesc: "Specijalne ponude",
+    cardFaq: "Česta pitanja (FAQ)",
+    cardFaqDesc: "Odgovori o pregledima i aplikaciji",
+    cardBook: "Brzo zakazivanje",
+    cardBookDesc: "Sačuvani podaci",
+    cardResults: "Moji nalazi",
+    cardResultsDesc: "PDF rezultati",
+    cardResultsLockedDesc: "Za verifikovane pacijentkinje",
+    calTag: "Pametni kalendar",
+    calEnterBtn: "+ Unesi",
+    calEmptyTitle: "Započnite praćenje",
+    calEmptyDesc: "Unesite prvi dan poslednje menstruacije za tačne procene.",
+    calDayLabel: (d) => `${d}. dan ciklusa`,
+    calNextIn: (d) => (d > 0 ? `Sledeća menstruacija za ${d} dana` : "Očekivani početak ciklusa"),
+    calOverduePrompt: "Ažurirajte svoj ciklus",
+    calOverdueDesc: "Prošlo je više vremena od poslednjeg unosa — dodirnite da unesete novi datum.",
+    verifyTag: "Već ste naša pacijentkinja?",
+    verifyTitle: "Otključajte Moje nalaze",
+    verifyDesc: "Pošaljite zahtev za verifikaciju kako bismo povezali Vaš profil sa kartotekom ordinacije.",
+    verifyBtn: "Zatraži verifikaciju profila",
+    verifyPendingTitle: "Zahtev za verifikaciju je poslat",
+    verifyPendingDesc: "Naš tim će proveriti Vaše podatke i uskoro aktivirati pristup PDF nalazima.",
+    verifySentToast: "Zahtev za verifikaciju je uspešno poslat!",
+    privilegesTitle: "Privilegije korisnica",
+    shareBtn: "Preporuči prijateljici",
+    shareCopied: "Link za Palm + aplikaciju je kopiran!",
+    rateBtn: "Oceni ordinaciju",
+    openUntil: (t) => `Otvoreno danas do ${t}`,
+    closedNow: "Pon–Pet 08–20h · Sub 08–15h",
+    navBtn: "Navigacija",
+    callBtn: "011 322 60 40",
   },
   se: {
-    eyebrow: `Палмотићева 33 · Београд · Од ${CLINIC_TRUTH.foundedYear}.`,
-    title: 'Гинеколошка ординација Палмотићева',
-    subtitle: 'Ваш лични портал за заказивање прегледа, паметни менструални календар, ценовник и налазе.',
-    bookCta: 'Закажите преглед',
-    pricelistCta: 'Ценовник',
+    morning: "Добро јутро",
+    day: "Добар дан",
+    evening: "Добро вече",
+    eyebrow: `Палмотићева 33 · Од ${CLINIC_TRUTH.foundedYear}.`,
+    verifiedBadge: "Верификована пацијенткиња",
+    subGuest: "Добродошли у Гинеколошку ординацију Палмотићева.",
+    subAuth: "Ваш гинеколошки портал — календар и брзо заказивање.",
+    subVerified: "Ваш гинеколошки портал — календар, налази и прегледи.",
+    guestCardTag: "Бесплатан лични портал",
+    guestCardTitle: "Ваш паметни календар, налази и брзо заказивање у једној апликацији",
+    guestCardDesc:
+      "Пријавите се Google налогом да бисте пратили циклус без реклама, брже заказивали прегледе и приступали ПДФ налазима.",
+    guestSignInBtn: "Пријави се Google налогом",
+    cardBecomePatient: "Постаните наш пацијент",
+    cardBecomePatientDesc: "Закажите први преглед",
+    cardCalendar: "Паметни календар",
+    cardCalendarGuestDesc: "100% бесплатан, без реклама",
+    cardAbout: "Упознајте Палмотићеву",
+    cardAboutDesc: `Тим и ${getYearsOfExperience()}+ год. традиције`,
+    cardPricelist: "Ценовник",
+    cardPricelistDesc: "Транспарентне цене",
+    cardPromotions: "Акције и попусти",
+    cardPromotionsDesc: "Специјалне понуде",
+    cardFaq: "Честа питања (FAQ)",
+    cardFaqDesc: "Одговори о прегледима и апликацији",
+    cardBook: "Брзо заказивање",
+    cardBookDesc: "Сачувани подаци",
+    cardResults: "Моји налази",
+    cardResultsDesc: "ПДФ резултати",
+    cardResultsLockedDesc: "За верификоване пацијенткиње",
+    calTag: "Паметни календар",
+    calEnterBtn: "+ Унеси",
+    calEmptyTitle: "Започните праћење",
+    calEmptyDesc: "Унесите први дан последње менструације за тачне процене.",
+    calDayLabel: (d) => `${d}. дан циклуса`,
+    calNextIn: (d) => (d > 0 ? `Следећа менструација за ${d} дана` : "Очекивани почетак циклуса"),
+    calOverduePrompt: "Ажурирајте свој циклус",
+    calOverdueDesc: "Прошло је више времена од последњег уноса — додирните да унесете нови датум.",
+    verifyTag: "Већ сте наша пацијенткиња?",
+    verifyTitle: "Откључајте Моје налазе",
+    verifyDesc: "Пошаљите захтев за верификацију како бисмо повезали Ваш профил са картотеком ординације.",
+    verifyBtn: "Затражи верификацију профила",
+    verifyPendingTitle: "Захтев за верификацију је послат",
+    verifyPendingDesc: "Наш тим ће проверити Ваше податке и ускоро активирати приступ ПДФ налазима.",
+    verifySentToast: "Захтев за верификацију је успешно послат!",
+    privilegesTitle: "Привилегије корисница",
+    shareBtn: "Препоручи пријатељици",
+    shareCopied: "Линк за Palm + апликацију је копиран!",
+    rateBtn: "Оцени ординацију",
+    openUntil: (t) => `Отворено данас до ${t}`,
+    closedNow: "Пон–Пет 08–20ч · Суб 08–15ч",
+    navBtn: "Навигација",
+    callBtn: "011 322 60 40",
   },
   en: {
-    eyebrow: `Palmotićeva 33 · Belgrade · Since ${CLINIC_TRUTH.foundedYear}`,
-    title: 'Palmotićeva Gynecology Clinic',
-    subtitle: 'Your personal patient portal for appointments, smart cycle calendar, pricelist, and medical results.',
-    bookCta: 'Book Appointment',
-    pricelistCta: 'Price List',
+    morning: "Good morning",
+    day: "Good afternoon",
+    evening: "Good evening",
+    eyebrow: `Palmotićeva 33 · Since ${CLINIC_TRUTH.foundedYear}`,
+    verifiedBadge: "Verified Patient",
+    subGuest: "Welcome to Palmotićeva Gynecology Clinic.",
+    subAuth: "Your gynecology portal — cycle calendar and fast booking.",
+    subVerified: "Your gynecology portal — calendar, results, and visits.",
+    guestCardTag: "Free patient portal",
+    guestCardTitle: "Your smart calendar, PDF results, and fast booking in one app",
+    guestCardDesc:
+      "Sign in with Google to track your cycle ad-free, book visits faster, and view your clinic PDF reports.",
+    guestSignInBtn: "Sign in with Google",
+    cardBecomePatient: "Become Our Patient",
+    cardBecomePatientDesc: "Schedule your first visit",
+    cardCalendar: "Smart Calendar",
+    cardCalendarGuestDesc: "100% free & ad-free",
+    cardAbout: "Meet Palmotićeva",
+    cardAboutDesc: `Team & ${getYearsOfExperience()}+ yrs experience`,
+    cardPricelist: "Price List",
+    cardPricelistDesc: "Transparent pricing",
+    cardPromotions: "Promotions",
+    cardPromotionsDesc: "Special offers",
+    cardFaq: "FAQ",
+    cardFaqDesc: "Answers about visits & app",
+    cardBook: "Quick Booking",
+    cardBookDesc: "Saved details",
+    cardResults: "My Results",
+    cardResultsDesc: "PDF reports",
+    cardResultsLockedDesc: "Verified patients only",
+    calTag: "Smart Calendar",
+    calEnterBtn: "+ Log",
+    calEmptyTitle: "Start tracking",
+    calEmptyDesc: "Log the first day of your last period for personalized predictions.",
+    calDayLabel: (d) => `Cycle day ${d}`,
+    calNextIn: (d) => (d > 0 ? `Next period expected in ${d} days` : "Period expected around now"),
+    calOverduePrompt: "Update your cycle",
+    calOverdueDesc: "It has been a while since your last log — tap to enter your latest date.",
+    verifyTag: "Already our patient?",
+    verifyTitle: "Unlock My Results",
+    verifyDesc: "Request profile verification so our clinic can connect your PDF findings.",
+    verifyBtn: "Request Verification",
+    verifyPendingTitle: "Verification Pending",
+    verifyPendingDesc: "Our clinic team will review your request and unlock PDF access shortly.",
+    verifySentToast: "Verification request sent!",
+    privilegesTitle: "Patient Privileges",
+    shareBtn: "Share with a Friend",
+    shareCopied: "Palm + link copied to clipboard!",
+    rateBtn: "Rate Our Clinic",
+    openUntil: (t) => `Open today until ${t}`,
+    closedNow: "Mon–Fri 08–20h · Sat 08–15h",
+    navBtn: "Directions",
+    callBtn: "011 322 60 40",
   },
   ru: {
-    eyebrow: `Палмотичева 33 · Белград · С ${CLINIC_TRUTH.foundedYear} года`,
-    title: 'Гинекологическая клиника «Палмотичева»',
-    subtitle: 'Ваш личный портал для записи на прием, умного календаря цикла, прайс-листа и результатов анализов.',
-    bookCta: 'Записаться на прием',
-    pricelistCta: 'Прайс-лист',
+    morning: "Доброе утро",
+    day: "Добрый день",
+    evening: "Добрый вечер",
+    eyebrow: `Палмотичева 33 · С ${CLINIC_TRUTH.foundedYear} года`,
+    verifiedBadge: "Верифицированная пациентка",
+    subGuest: "Добро пожаловать в гинекологическую клинику «Палмотичева».",
+    subAuth: "Ваш гинекологический портал — календарь цикла и быстрая запись.",
+    subVerified: "Ваш гинекологический портал — календарь, анализы и приемы.",
+    guestCardTag: "Бесплатный личный портал",
+    guestCardTitle: "Умный календарь, результаты анализов и быстрая запись в одном приложении",
+    guestCardDesc:
+      "Войдите через Google, чтобы отслеживать цикл без рекламы, быстрее записываться и получать PDF-результаты.",
+    guestSignInBtn: "Войти через Google",
+    cardBecomePatient: "Стать пациентом",
+    cardBecomePatientDesc: "Запишитесь на первый прием",
+    cardCalendar: "Умный календарь",
+    cardCalendarGuestDesc: "Бесплатно и без рекламы",
+    cardAbout: "О клинике",
+    cardAboutDesc: `Команда и ${getYearsOfExperience()}+ лет опыта`,
+    cardPricelist: "Прайс-лист",
+    cardPricelistDesc: "Прозрачные цены",
+    cardPromotions: "Акции и скидки",
+    cardPromotionsDesc: "Спецпредложения",
+    cardFaq: "Частые вопросы",
+    cardFaqDesc: "Ответы о приемах и портале",
+    cardBook: "Быстрая запись",
+    cardBookDesc: "Сохраненные данные",
+    cardResults: "Мои анализы",
+    cardResultsDesc: "PDF-результаты",
+    cardResultsLockedDesc: "Для верифицированных",
+    calTag: "Умный календарь",
+    calEnterBtn: "+ Внести",
+    calEmptyTitle: "Начните отслеживание",
+    calEmptyDesc: "Укажите первый день последней менструации для прогноза.",
+    calDayLabel: (d) => `${d}-й день цикла`,
+    calNextIn: (d) => (d > 0 ? `Следующая менструация через ${d} дн.` : "Ожидается начало цикла"),
+    calOverduePrompt: "Обновите данные цикла",
+    calOverdueDesc: "Прошло много времени с последней записи — нажмите, чтобы обновить дату.",
+    verifyTag: "Уже были в нашей клинике?",
+    verifyTitle: "Откройте «Мои анализы»",
+    verifyDesc: "Отправьте запрос на верификацию, чтобы видеть ваши PDF-результаты.",
+    verifyBtn: "Запросить верификацию",
+    verifyPendingTitle: "Запрос отправлен",
+    verifyPendingDesc: "Наша команда скоро подтвердит ваш профиль и откроет доступ к анализам.",
+    verifySentToast: "Запрос на верификацию отправлен!",
+    privilegesTitle: "Привилегии приложения",
+    shareBtn: "Поделиться с подругой",
+    shareCopied: "Ссылка на Palm + скопирована!",
+    rateBtn: "Оценить клинику",
+    openUntil: (t) => `Открыто сегодня до ${t}`,
+    closedNow: "Пн–Пт 08–20 · Сб 08–15",
+    navBtn: "Маршрут",
+    callBtn: "011 322 60 40",
   },
 };
 
-function DashboardCards({ t, language }: { t: (id: string, fallback?: string) => string; language: string }) {
-  const { user, userProfile } = useAuth();
-  const unreadCount = userProfile?.unreadNotifications || 0;
-  const linkTarget = user ? `/${language}/my-profile/notifications` : `/${language}/menstrual-calendar`;
-
-  return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-      <Link href={`/${language}/menstrual-calendar`} className="h-full block group no-underline">
-        <Card className="h-full atelier-card border-0 hover:-translate-y-0.5 transition-all duration-300">
-          <CardContent className="flex items-center p-5 gap-4">
-            <div className="w-12 h-12 rounded-xl bg-[#00A3AD]/10 text-[#007A82] flex items-center justify-center flex-shrink-0 group-hover:bg-[#00A3AD] group-hover:text-white transition-colors">
-              <CalendarHeart className="h-6 w-6" />
-            </div>
-            <div className="min-w-0">
-              <h3 className="font-headline text-base font-bold text-[#00284a] leading-snug">
-                {t('homepage_smart_calendar_title')}
-              </h3>
-              <p className="text-sm text-[#42474f] mt-0.5">
-                {t('homepage_smart_calendar_desc')}
-              </p>
-            </div>
-          </CardContent>
-        </Card>
-      </Link>
-
-      <Link href={linkTarget} className="h-full block group no-underline">
-        <Card className="h-full atelier-card border-0 hover:-translate-y-0.5 transition-all duration-300">
-          <CardContent className="flex items-center p-5 gap-4">
-            <div className="relative w-12 h-12 rounded-xl bg-[#00284a]/[0.06] text-[#00284a] flex items-center justify-center flex-shrink-0 group-hover:bg-[#00284a] group-hover:text-white transition-colors">
-              <Bell className="h-6 w-6" />
-              {user && unreadCount > 0 && (
-                <span className="absolute -top-1.5 -right-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#00A3AD] text-white text-[11px] font-bold shadow-sm">
-                  {unreadCount}
-                </span>
-              )}
-            </div>
-            <div className="min-w-0">
-              <h3 className="font-headline text-base font-bold text-[#00284a] leading-snug">
-                {t('homepage_notifications_title')}
-              </h3>
-              <p className="text-sm text-[#42474f] mt-0.5">
-                {user && unreadCount > 0
-                  ? `${unreadCount} ${unreadCount === 1 ? 'novo obaveštenje' : 'novih obaveštenja'}`
-                  : t('homepage_notifications_none')}
-              </p>
-            </div>
-          </CardContent>
-        </Card>
-      </Link>
-    </div>
-  );
-}
-
-function CycleSummarySection({
-  t,
-  language,
-  cycleData,
-  loading,
-}: {
-  t: (id: string, fallback?: string) => string;
-  language: string;
-  cycleData: { cycles: Cycle[]; avgCycleLength: number; avgPeriodLength: number } | null;
-  loading: boolean;
-}) {
-  const { user } = useAuth();
-
-  if (!user) return null;
-
-  if (loading) {
-    return (
-      <Card className="atelier-card border-0">
-        <CardHeader className="p-5">
-          <CardTitle className="text-base"><Skeleton className="h-5 w-32" /></CardTitle>
-        </CardHeader>
-        <CardContent className="p-5 pt-0">
-          <Skeleton className="h-36 w-full rounded-xl" />
-        </CardContent>
-      </Card>
-    );
+function getBelgradeTimeInfo(): { hour: number; dayOfWeek: number } {
+  try {
+    const now = new Date();
+    const parts = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Europe/Belgrade",
+      hour: "2-digit",
+      weekday: "short",
+      hour12: false,
+    }).formatToParts(now);
+    const hour = Number(parts.find((p) => p.type === "hour")?.value ?? now.getHours());
+    const wd = parts.find((p) => p.type === "weekday")?.value ?? "Mon";
+    const map: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+    return { hour, dayOfWeek: map[wd] ?? now.getDay() };
+  } catch {
+    const now = new Date();
+    return { hour: now.getHours(), dayOfWeek: now.getDay() };
   }
+}
 
-  if (!cycleData || cycleData.cycles.length === 0) {
-    return (
-      <Card className="atelier-card border-0">
-        <CardHeader className="p-5 pb-2">
-          <h2 className="text-lg font-headline font-bold text-[#00284a] section-title">
-            {t('homepage_cycle_summary_title', 'Pregled ciklusa')}
-          </h2>
-        </CardHeader>
-        <CardContent className="p-5 pt-2 text-sm text-[#42474f]">
-          {t('homepage_cycle_empty_state', 'Unesite svoj prvi ciklus u kalendar da biste ovde videli pregled.')}
-        </CardContent>
-      </Card>
-    );
+function getFirstName(displayName?: string | null): string {
+  if (!displayName) return "";
+  const parts = displayName.trim().split(/\s+/);
+  if (parts.length >= 2 && /^(dr|dr\.|mr|prof|prof\.)$/i.test(parts[0])) {
+    return `${parts[0]} ${parts[1]}`;
   }
-
-  return (
-    <Card className="atelier-card border-0">
-      <CardHeader className="p-5 pb-3">
-        <h2 className="text-lg font-headline font-bold text-[#00284a] section-title">
-          {t('homepage_cycle_summary_title', 'Pregled ciklusa')}
-        </h2>
-      </CardHeader>
-      <CardContent className="p-5 pt-0">
-        <CycleStats avgPeriodLength={cycleData.avgPeriodLength} avgCycleLength={cycleData.avgCycleLength} t={t} language={language} />
-        <div className="mt-4">
-          <CycleLegend cycles={cycleData.cycles} avgCycleLength={cycleData.avgCycleLength} language={language as any} t={t} />
-        </div>
-      </CardContent>
-    </Card>
-  );
+  return parts[0] || "";
 }
 
-function HealthCorner({ t, language }: { t: (id: string, fallback?: string) => string; language: string }) {
-  const facts = useMemo(() => [
-    'fact_1', 'fact_2', 'fact_3', 'fact_4', 'fact_5',
-    'fact_6', 'fact_7', 'fact_8', 'fact_9', 'fact_10',
-    'fact_11', 'fact_12', 'fact_13', 'fact_14', 'fact_15',
-    'fact_16', 'fact_17', 'fact_18', 'fact_19', 'fact_20',
-    'fact_21', 'fact_22', 'fact_23', 'fact_24', 'fact_25',
-    'fact_26', 'fact_27', 'fact_28', 'fact_29', 'fact_30',
-  ], []);
-  const [randomFactId, setRandomFactId] = useState('fact_4');
+function ClinicQuickCard({ copy }: { copy: HomeCopy }) {
+  const { hour, dayOfWeek } = getBelgradeTimeInfo();
+  const isWeekdayOpen = dayOfWeek >= 1 && dayOfWeek <= 5 && hour >= 8 && hour < 20;
+  const isSatOpen = dayOfWeek === 6 && hour >= 8 && hour < 15;
+  const isOpen = isWeekdayOpen || isSatOpen;
+  const openLabel = isWeekdayOpen
+    ? copy.openUntil("20:00")
+    : isSatOpen
+    ? copy.openUntil("15:00")
+    : copy.closedNow;
 
-  useEffect(() => {
-    setRandomFactId(facts[Math.floor(Math.random() * facts.length)]);
-  }, [facts]);
+  const mapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(
+    "Palmotićeva 33, 11000 Beograd, Srbija"
+  )}`;
 
   return (
-    <Card className="atelier-card border-0">
-      <CardContent className="p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div className="space-y-2 max-w-2xl">
-          <h2 className="text-lg font-headline font-bold text-[#00284a] section-title flex items-center gap-2">
-            <span>{t('health_corner_title', 'Kutak zdravlja')}</span>
-          </h2>
-          <p className="text-sm sm:text-base text-[#42474f] leading-relaxed pl-4 flex items-start gap-2">
-            <Lightbulb className="h-4 w-4 text-[#00A3AD] shrink-0 mt-1" />
-            <span>{t(randomFactId)}</span>
-          </p>
+    <Card className="atelier-card border-0 bg-[#003561] text-white overflow-hidden">
+      <CardContent className="p-5 space-y-3.5">
+        <div className="flex items-center justify-between text-xs">
+          <span className="inline-flex items-center gap-2 font-medium text-[#F2C94C]">
+            <span
+              className={`h-2 w-2 rounded-full ${isOpen ? "bg-emerald-400" : "bg-white/40"}`}
+              aria-hidden="true"
+            />
+            {openLabel}
+          </span>
+          <span className="text-white/75">Palmotićeva 33</span>
         </div>
-        <Button asChild className="shrink-0 w-full sm:w-auto">
-          <Link href={`/${language}/articles`} className="no-underline">
-            {t('health_corner_read_more', 'Pročitajte sve članke')} <ArrowRight className="h-4 w-4 ml-2" />
-          </Link>
-        </Button>
-      </CardContent>
-    </Card>
-  );
-}
-
-const iconMap: { [key: string]: React.ElementType } = {
-  Tag, HelpCircle, Star, Share2, Home, BookOpen, CalendarPlus, Phone,
-  Newspaper,
-  User: LucideIcons.User,
-};
-
-function HomePageCards({ t, language }: { t: (id: string, fallback?: string) => string; language: string }) {
-  const { emit } = useEventBus();
-  const [cards] = useState<HomeCard[]>(defaultAboutPageContent.home_cards);
-
-  const handleShareClick = async (e: React.MouseEvent) => {
-    e.preventDefault();
-    emit(UserEventType.BadgeUnlocked, { badgeKey: 'ambassador' });
-
-    if (navigator.share) {
-      try {
-        await navigator.share({
-          title: 'Ginekologija Palmotićeva',
-          text: 'Preuzmi aplikaciju Ginekološke ordinacije Palmotićeva!',
-          url: window.location.origin
-        });
-      } catch {
-        navigator.clipboard?.writeText(window.location.origin);
-        emit(UserEventType.ToastShow, { title: t('share_link_copied_toast') });
-      }
-    } else {
-      navigator.clipboard?.writeText(window.location.origin);
-      emit(UserEventType.ToastShow, { title: t('share_link_copied_toast') });
-    }
-  };
-
-  return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-      {cards.map(card => {
-        const Icon = iconMap[card.icon] || HeartPulse;
-        const isShare = card.key === 'share';
-        const isRate = card.key === 'rate_us';
-
-        return (
-          <Link
-            href={card.external ? card.link : `/${language}${card.link}`}
-            key={card.key}
-            target={card.external ? "_blank" : "_self"}
-            rel={card.external ? "noopener noreferrer" : ""}
-            onClick={(e) => {
-              if (isShare) handleShareClick(e);
-              if (isRate) emit(UserEventType.BadgeUnlocked, { badgeKey: 'golden_recommendation' });
-            }}
-            className="block group no-underline h-full"
+        <div className="grid grid-cols-2 gap-3">
+          <Button asChild variant="secondary" className="w-full h-11 text-xs sm:text-sm">
+            <a href={mapsUrl} target="_blank" rel="noopener noreferrer" className="no-underline">
+              <MapPin className="h-4 w-4 mr-1.5" />
+              {copy.navBtn}
+            </a>
+          </Button>
+          <a
+            href={`tel:${CLINIC_TRUTH.phones.primaryRaw}`}
+            className="inline-flex items-center justify-center h-11 px-4 rounded-xl bg-white/12 hover:bg-white/20 text-white text-xs sm:text-sm font-semibold transition-colors no-underline"
           >
-            <Card className="h-full atelier-card border-0 hover:-translate-y-0.5 transition-all duration-300">
-              <CardContent className="p-5 flex items-start gap-4 text-left">
-                <div className="w-11 h-11 rounded-xl bg-[#00284a]/[0.06] text-[#007A82] flex items-center justify-center flex-shrink-0 group-hover:bg-[#00284a] group-hover:text-white transition-colors">
-                  <Icon className="h-5 w-5" />
-                </div>
-                <div className="min-w-0">
-                  <h3 className="font-headline text-base font-bold text-[#00284a] leading-snug">
-                    {t(card.titleKey, card.titleKey)}
-                  </h3>
-                  <p className="text-sm text-[#42474f] mt-1 leading-relaxed">
-                    {t(card.descKey, card.descKey)}
-                  </p>
-                </div>
-              </CardContent>
-            </Card>
-          </Link>
-        );
-      })}
-    </div>
+            <Phone className="h-4 w-4 mr-1.5 text-[#F2C94C]" />
+            {copy.callBtn}
+          </a>
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 
 function HomePageInternal() {
   const { language } = useLanguage();
-  const { user, userProfile } = useAuth();
+  const { user, userProfile, role } = useAuth();
   const searchParams = useSearchParams();
   const { emit } = useEventBus();
 
-  const { t } = useContent(contentIds);
-  const [cycleData, setCycleData] = useState<{ cycles: Cycle[], avgCycleLength: number, avgPeriodLength: number } | null>(null);
-  const [cycleLoading, setCycleLoading] = useState(true);
-  const [isGamificationDialogOpen, setIsGamificationDialogOpen] = useState(false);
+  const lang = (language in COPY ? language : "se-lat") as LanguageCode;
+  const copy = COPY[lang];
 
-  const showTour = searchParams.get('tour') === 'true';
-  const hero = HERO_COPY[language] || HERO_COPY['se-lat'];
-  const yearsCount = getYearsOfExperience();
+  const [cycleSummary, setCycleSummary] = useState<{
+    hasCycles: boolean;
+    currentDay: number | null;
+    daysUntilNext: number | null;
+    isLongPause: boolean;
+  }>({ hasCycles: false, currentDay: null, daysUntilNext: null, isLongPause: false });
+  const [isVerifying, setIsVerifying] = useState(false);
+  const [localVerifyRequested, setLocalVerifyRequested] = useState(false);
+
+  const showTour = searchParams.get("tour") === "true";
 
   useEffect(() => {
-    if (!user) { setCycleLoading(false); return; }
-    const fetchData = async () => {
-      setCycleLoading(true);
-      const dataRef = doc(db, 'users', user.uid, 'cycleData', 'main');
-      const docSnap = await getDoc(dataRef);
-      if (docSnap.exists()) {
-        const data = docSnap.data();
-        const cycles = data.cycles?.map((c: any) => ({
-          id: c.id,
-          startDate: c.startDate.toDate(),
-          endDate: c.endDate ? c.endDate.toDate() : null,
-          type: c.type || 'regular'
-        })) || [];
-        setCycleData({
-          cycles,
-          avgCycleLength: data.avgCycleLength || 28,
-          avgPeriodLength: data.avgPeriodLength || 5,
+    if (!user) return;
+    let cancelled = false;
+    const fetchCycleData = async () => {
+      try {
+        const snap = await getDoc(doc(db, "users", user.uid, "cycleData", "main"));
+        if (!snap.exists() || cancelled) return;
+        const data = snap.data();
+        const cycles: Cycle[] =
+          data.cycles?.map((c: any) => ({
+            id: c.id,
+            startDate: toCalendarDate(c.startDate.toDate()),
+            endDate: c.endDate ? toCalendarDate(c.endDate.toDate()) : null,
+            type: c.type || "regular",
+          })) || [];
+        if (cycles.length === 0) {
+          setCycleSummary({ hasCycles: false, currentDay: null, daysUntilNext: null, isLongPause: false });
+          return;
+        }
+        const avgCycleLength = data.avgCycleLength || 28;
+        const today = getTodayBelgrade();
+        const latestCycle = cycles
+          .slice()
+          .sort((a, b) => diffCalendarDays(b.startDate, a.startDate))[0];
+        const currentCycleDay = diffCalendarDays(today, latestCycle.startDate) + 1;
+        const nextPeriodDate = addCalendarDays(latestCycle.startDate, avgCycleLength);
+        const daysUntilNextPeriod = diffCalendarDays(nextPeriodDate, today);
+        const daysLate = daysUntilNextPeriod < 0 ? Math.abs(daysUntilNextPeriod) : 0;
+        setCycleSummary({
+          hasCycles: true,
+          currentDay: currentCycleDay > 0 ? currentCycleDay : 1,
+          daysUntilNext: daysUntilNextPeriod,
+          isLongPause: daysLate > 45,
         });
-        if (cycles.length > 0) emit(UserEventType.BadgeUnlocked, { badgeKey: 'explorer' });
-        if (cycles.length >= 3) emit(UserEventType.BadgeUnlocked, { badgeKey: 'routine_queen' });
-      } else {
-        setCycleData(null);
+      } catch (err) {
+        console.error("Failed to fetch cycle summary:", err);
       }
-      setCycleLoading(false);
     };
-    fetchData();
-  }, [user, emit]);
-
-  const tSafe = (id: string, fallback?: string): string => {
-    return t(id) || fallback || '';
-  };
+    fetchCycleData();
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
 
   if (showTour) {
     return <AppWalkthrough />;
   }
 
-  const allBadges = getAllBadges(userProfile, cycleData?.cycles?.length || 0);
+  const { hour } = getBelgradeTimeInfo();
+  const baseGreeting =
+    hour >= 5 && hour < 12 ? copy.morning : hour >= 12 && hour < 18 ? copy.day : copy.evening;
+  const firstName = getFirstName(userProfile?.displayName || user?.displayName);
+
+  const isGuest = !user || role === "unauthenticated";
+  const isVerified = role === "verified" || role === "admin";
+  const isAuthUnverified = !isGuest && !isVerified;
+  const verificationPending = Boolean(userProfile?.verificationRequested || localVerifyRequested);
+
+  const handleSignIn = async () => {
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (error: any) {
+      if (error.code !== "auth/popup-closed-by-user" && error.code !== "auth/cancelled-popup-request") {
+        console.error("Error signing in:", error);
+      }
+    }
+  };
+
+  const handleRequestVerification = async () => {
+    if (!user || verificationPending) return;
+    setIsVerifying(true);
+    const res = await requestVerification(user.uid);
+    setIsVerifying(false);
+    if (res.success) {
+      setLocalVerifyRequested(true);
+      logAnalyticsEvent("verification_requested", { source: "homepage" });
+      emit(UserEventType.ToastShow, { title: copy.verifySentToast });
+    } else {
+      emit(UserEventType.ToastShow, {
+        title: "Greška",
+        description: res.error || "Pokušajte ponovo.",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleShareApp = async () => {
+    emit(UserEventType.BadgeUnlocked, { badgeKey: "ambassador" });
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: "Palm + · Ginekologija Palmotićeva",
+          text: "Preporučujem ti aplikaciju Ginekološke ordinacije Palmotićeva (pametni kalendar, cenovnik i brzo zakazivanje).",
+          url: window.location.origin,
+        });
+        return;
+      } catch {
+        // fallback to clipboard
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(window.location.origin);
+    } catch {
+      // ignore clipboard errors
+    }
+    emit(UserEventType.ToastShow, { title: copy.shareCopied });
+  };
+
+  const unreadCount = userProfile?.unreadNotifications || 0;
 
   return (
     <div className="min-h-screen pb-24">
-      <section className="atelier-hero py-6 md:py-8">
-        <div className="container mx-auto px-4 md:px-6 max-w-5xl relative z-10">
-          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-            <div className="space-y-1.5 max-w-2xl">
-              <span className="inline-flex items-center rounded-full bg-white/10 backdrop-blur-sm px-3 py-1 text-[11px] font-medium tracking-wider uppercase text-[#99CCCF]">
-                {hero.eyebrow} · {yearsCount}+
+      {/* Dynamic Time-of-Day London Hero (Option 1 — no "Moj zdravstveni kabinet") */}
+      <section className="atelier-hero pt-5 pb-9 md:pt-7 md:pb-11">
+        <div className="container mx-auto px-4 md:px-6 max-w-2xl relative z-10">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="text-white/80 font-medium">{copy.eyebrow}</span>
+            {isVerified && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#F2C94C]/25 border border-[#F2C94C]/40 px-2.5 py-0.5 text-[11px] font-semibold text-[#F2C94C]">
+                <CheckCircle2 className="h-3 w-3" />
+                {copy.verifiedBadge}
               </span>
-              <h1 className="text-[clamp(1.5rem,3.4vw,2.35rem)] font-headline font-normal text-white tracking-tight leading-[1.15]">
-                {hero.title}
-              </h1>
-              <p className="text-white/80 text-xs sm:text-sm leading-relaxed">
-                {hero.subtitle}
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-              <Button asChild variant="secondary" size="default">
-                <Link href={`/${language}/appointments`} className="no-underline">
-                  {hero.bookCta} <ArrowRight className="h-4 w-4 ml-1.5" />
-                </Link>
-              </Button>
-              <Link
-                href={`/${language}/pricelist`}
-                className="inline-flex items-center justify-center h-11 px-5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-sm font-semibold backdrop-blur-sm transition-colors no-underline"
-              >
-                {hero.pricelistCta}
-              </Link>
-            </div>
+            )}
           </div>
+          <h1 className="font-headline text-[clamp(1.65rem,5vw,2.35rem)] font-normal text-white tracking-tight leading-snug mt-2">
+            {isGuest || !firstName ? `${baseGreeting}!` : `${baseGreeting}, ${firstName}`}
+          </h1>
+          <p className="text-white/80 text-xs sm:text-sm mt-1">
+            {isGuest ? copy.subGuest : isVerified ? copy.subVerified : copy.subAuth}
+          </p>
         </div>
       </section>
 
-      <div className="container mx-auto px-4 md:px-6 max-w-5xl py-6 md:py-8 space-y-5">
-        <div className="h-[460px] sm:h-[480px]">
-          <Suspense fallback={<Skeleton className="h-full w-full rounded-xl" />}>
-            <AiAssistant />
-          </Suspense>
-        </div>
+      <div className="container mx-auto px-4 md:px-6 max-w-2xl -mt-5 relative z-20 space-y-4">
+        {/* ═══ TIER 1: GUEST (NEULOGOVANA) ═══ */}
+        {isGuest && (
+          <>
+            <Card className="atelier-card border-0 bg-[#FDF4D7]">
+              <CardContent className="p-5 space-y-3">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#007A82]">
+                  {copy.guestCardTag}
+                </span>
+                <h2 className="font-headline text-lg sm:text-xl font-bold text-[#003561] leading-snug">
+                  {copy.guestCardTitle}
+                </h2>
+                <p className="text-xs sm:text-sm text-[#42474f] leading-relaxed">
+                  {copy.guestCardDesc}
+                </p>
+                <Button onClick={handleSignIn} disabled={!isConfigured} className="w-full h-11">
+                  {copy.guestSignInBtn}
+                  <ArrowRight className="h-4 w-4 ml-2" />
+                </Button>
+              </CardContent>
+            </Card>
 
-        <HealthCorner t={tSafe} language={language} />
+            <div className="grid grid-cols-2 gap-3.5">
+              <Link href={`/${language}/appointments`} className="block no-underline group">
+                <Card className="h-full atelier-card border-0 hover:-translate-y-0.5 transition-all">
+                  <CardContent className="p-4 sm:p-5">
+                    <div className="w-10 h-10 rounded-xl bg-[#003561] text-[#F2C94C] flex items-center justify-center mb-3">
+                      <CalendarPlus className="h-5 w-5" />
+                    </div>
+                    <h3 className="font-headline text-sm sm:text-base font-bold text-[#003561] leading-snug">
+                      {copy.cardBecomePatient}
+                    </h3>
+                    <p className="text-xs text-[#4a5b6d] mt-0.5">{copy.cardBecomePatientDesc}</p>
+                  </CardContent>
+                </Card>
+              </Link>
 
-        <DashboardCards t={tSafe} language={language} />
+              <Link href={`/${language}/menstrual-calendar`} className="block no-underline group">
+                <Card className="h-full atelier-card border-0 hover:-translate-y-0.5 transition-all">
+                  <CardContent className="p-4 sm:p-5">
+                    <div className="w-10 h-10 rounded-xl bg-[#F2C94C] text-[#003561] flex items-center justify-center mb-3">
+                      <CalendarHeart className="h-5 w-5" />
+                    </div>
+                    <h3 className="font-headline text-sm sm:text-base font-bold text-[#003561] leading-snug">
+                      {copy.cardCalendar}
+                    </h3>
+                    <p className="text-xs text-[#4a5b6d] mt-0.5">{copy.cardCalendarGuestDesc}</p>
+                  </CardContent>
+                </Card>
+              </Link>
 
-        <CycleSummarySection t={tSafe} language={language} cycleData={cycleData} loading={cycleLoading} />
+              <Link href={`/${language}/about`} className="block no-underline group">
+                <Card className="h-full atelier-card border-0 hover:-translate-y-0.5 transition-all">
+                  <CardContent className="p-4 sm:p-5">
+                    <div className="w-10 h-10 rounded-xl bg-[#EAF3F8] text-[#003561] flex items-center justify-center mb-3">
+                      <Hospital className="h-5 w-5" />
+                    </div>
+                    <h3 className="font-headline text-sm sm:text-base font-bold text-[#003561] leading-snug">
+                      {copy.cardAbout}
+                    </h3>
+                    <p className="text-xs text-[#4a5b6d] mt-0.5">{copy.cardAboutDesc}</p>
+                  </CardContent>
+                </Card>
+              </Link>
 
-        <HomePageCards t={tSafe} language={language} />
-      </div>
-
-      {user && (
-        <Dialog open={isGamificationDialogOpen} onOpenChange={setIsGamificationDialogOpen}>
-          <DialogContent className="max-w-md">
-            <DialogHeader>
-              <DialogTitle>{tSafe('gamification_dialog_title')}</DialogTitle>
-              <DialogDescription>
-                {tSafe('gamification_dialog_desc')}
-              </DialogDescription>
-            </DialogHeader>
-            <div className="space-y-4 py-4">
-              {allBadges.map((badge) => (
-                <div key={badge.key} className={cn("flex items-center gap-4 transition-opacity", !badge.unlocked && "opacity-40")}>
-                  <div className={cn("flex-shrink-0 rounded-full h-12 w-12 flex items-center justify-center", badge.unlocked ? `${badge.colorClass} bg-opacity-10` : 'bg-muted')}>
-                    <badge.icon className={cn("h-6 w-6", badge.unlocked ? badge.colorClass : 'text-muted-foreground')} />
-                  </div>
-                  <div>
-                    <h3 className="font-semibold">{tSafe(`badge_${badge.key}_title`)}</h3>
-                    <p className="text-sm text-muted-foreground">{tSafe(`badge_${badge.key}_desc`)}</p>
-                  </div>
-                </div>
-              ))}
+              <Link href={`/${language}/pricelist`} className="block no-underline group">
+                <Card className="h-full atelier-card border-0 hover:-translate-y-0.5 transition-all">
+                  <CardContent className="p-4 sm:p-5">
+                    <div className="w-10 h-10 rounded-xl bg-[#F2C94C] text-[#003561] flex items-center justify-center mb-3">
+                      <BookOpen className="h-5 w-5" />
+                    </div>
+                    <h3 className="font-headline text-sm sm:text-base font-bold text-[#003561] leading-snug">
+                      {copy.cardPricelist}
+                    </h3>
+                    <p className="text-xs text-[#4a5b6d] mt-0.5">{copy.cardPricelistDesc}</p>
+                  </CardContent>
+                </Card>
+              </Link>
             </div>
-            <DialogFooter>
-              <DialogClose asChild>
-                <Button>{tSafe('gamification_dialog_button')}</Button>
-              </DialogClose>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-      )}
+
+            <div className="grid grid-cols-2 gap-3.5">
+              <Link href={`/${language}/promotions`} className="block no-underline">
+                <Card className="h-full atelier-card border-0 hover:-translate-y-0.5 transition-all">
+                  <CardContent className="p-4 flex items-center gap-3">
+                    <div className="w-9 h-9 rounded-xl bg-[#FDF4D7] text-[#003561] flex items-center justify-center shrink-0">
+                      <Sparkles className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="font-headline text-xs sm:text-sm font-bold text-[#003561]">
+                        {copy.cardPromotions}
+                      </div>
+                      <div className="text-[11px] text-[#4a5b6d] leading-snug">{copy.cardPromotionsDesc}</div>
+                    </div>
+                  </CardContent>
+                </Card>
+              </Link>
+
+              <Link href={`/${language}/faq`} className="block no-underline">
+                <Card className="h-full atelier-card border-0 hover:-translate-y-0.5 transition-all">
+                  <CardContent className="p-4 flex items-center gap-3">
+                    <div className="w-9 h-9 rounded-xl bg-[#EAF3F8] text-[#007A82] flex items-center justify-center shrink-0">
+                      <HelpCircle className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="font-headline text-xs sm:text-sm font-bold text-[#003561]">
+                        {copy.cardFaq}
+                      </div>
+                      <div className="text-[11px] text-[#4a5b6d] leading-snug">{copy.cardFaqDesc}</div>
+                    </div>
+                  </CardContent>
+                </Card>
+              </Link>
+            </div>
+          </>
+        )}
+
+        {/* ═══ TIER 2 & 3: LOGGED-IN MEMBER (AUTHENTICATED OR VERIFIED) ═══ */}
+        {!isGuest && (
+          <>
+            {/* Signature Warm Yellow Soft (#FDF4D7) Smart Calendar Card */}
+            <Card className="atelier-card border-0 bg-[#FDF4D7]">
+              <CardContent className="p-5 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#007A82]">
+                    {copy.calTag}
+                  </span>
+                  {!cycleSummary.hasCycles ? (
+                    <>
+                      <h2 className="font-headline text-xl font-bold text-[#003561] mt-0.5">
+                        {copy.calEmptyTitle}
+                      </h2>
+                      <p className="text-xs text-[#4a5b6d] mt-0.5 leading-relaxed">
+                        {copy.calEmptyDesc}
+                      </p>
+                    </>
+                  ) : cycleSummary.isLongPause ? (
+                    <>
+                      <h2 className="font-headline text-xl font-bold text-[#003561] mt-0.5">
+                        {copy.calOverduePrompt}
+                      </h2>
+                      <p className="text-xs text-[#4a5b6d] mt-0.5 leading-relaxed">
+                        {copy.calOverdueDesc}
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <h2 className="font-headline text-xl font-bold text-[#003561] mt-0.5">
+                        {cycleSummary.currentDay ? copy.calDayLabel(cycleSummary.currentDay) : copy.calTag}
+                      </h2>
+                      <p className="text-xs text-[#4a5b6d] mt-0.5">
+                        {cycleSummary.daysUntilNext !== null
+                          ? copy.calNextIn(cycleSummary.daysUntilNext)
+                          : copy.calEmptyDesc}
+                      </p>
+                    </>
+                  )}
+                </div>
+                <Button asChild size="sm" className="shrink-0 h-10 px-4 rounded-xl">
+                  <Link href={`/${language}/menstrual-calendar`} className="no-underline">
+                    {copy.calEnterBtn}
+                  </Link>
+                </Button>
+              </CardContent>
+            </Card>
+
+            {/* Tier 2 ONLY: Verification Request Banner */}
+            {isAuthUnverified && (
+              <Card className="atelier-card border-0 bg-white overflow-hidden">
+                <CardContent className="p-5 border-l-4 border-[#00A3AD] space-y-3">
+                  <div>
+                    <span className="text-xs font-semibold text-[#007A82]">{copy.verifyTag}</span>
+                    <h2 className="font-headline text-base font-bold text-[#003561] mt-0.5">
+                      {verificationPending ? copy.verifyPendingTitle : copy.verifyTitle}
+                    </h2>
+                    <p className="text-xs text-[#4a5b6d] mt-1 leading-relaxed">
+                      {verificationPending ? copy.verifyPendingDesc : copy.verifyDesc}
+                    </p>
+                  </div>
+                  {!verificationPending && (
+                    <Button
+                      onClick={handleRequestVerification}
+                      disabled={isVerifying}
+                      variant="secondary"
+                      className="w-full h-10 text-xs sm:text-sm"
+                    >
+                      {isVerifying && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+                      {copy.verifyBtn}
+                      <ArrowRight className="h-4 w-4 ml-1.5" />
+                    </Button>
+                  )}
+                </CardContent>
+              </Card>
+            )}
+
+            {/* 2x2 Core Mobile Actions */}
+            <div className="grid grid-cols-2 gap-3.5">
+              <Link href={`/${language}/appointments`} className="block no-underline">
+                <Card className="h-full atelier-card border-0 hover:-translate-y-0.5 transition-all">
+                  <CardContent className="p-4 sm:p-5">
+                    <div className="w-10 h-10 rounded-xl bg-[#003561] text-white flex items-center justify-center mb-3">
+                      <CalendarPlus className="h-5 w-5" />
+                    </div>
+                    <h3 className="font-headline text-sm sm:text-base font-bold text-[#003561]">
+                      {copy.cardBook}
+                    </h3>
+                    <p className="text-xs text-[#4a5b6d] mt-0.5">{copy.cardBookDesc}</p>
+                  </CardContent>
+                </Card>
+              </Link>
+
+              {isVerified ? (
+                <Link href={`/${language}/my-profile/results`} className="block no-underline">
+                  <Card className="h-full atelier-card border-0 hover:-translate-y-0.5 transition-all relative">
+                    {unreadCount > 0 && (
+                      <span className="absolute top-3.5 right-3.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#00A3AD] text-white">
+                        {unreadCount} NOVO
+                      </span>
+                    )}
+                    <CardContent className="p-4 sm:p-5">
+                      <div className="w-10 h-10 rounded-xl bg-[#F2C94C] text-[#003561] flex items-center justify-center mb-3">
+                        <FileText className="h-5 w-5" />
+                      </div>
+                      <h3 className="font-headline text-sm sm:text-base font-bold text-[#003561]">
+                        {copy.cardResults}
+                      </h3>
+                      <p className="text-xs text-[#4a5b6d] mt-0.5">{copy.cardResultsDesc}</p>
+                    </CardContent>
+                  </Card>
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleRequestVerification}
+                  className="text-left block w-full"
+                >
+                  <Card className="h-full atelier-card border-0 bg-white/75 opacity-75 relative">
+                    <Lock className="h-4 w-4 text-[#5a6b7c] absolute top-4 right-4" />
+                    <CardContent className="p-4 sm:p-5">
+                      <div className="w-10 h-10 rounded-xl bg-[#EAF3F8] text-[#5a6b7c] flex items-center justify-center mb-3">
+                        <FileText className="h-5 w-5" />
+                      </div>
+                      <h3 className="font-headline text-sm sm:text-base font-bold text-[#4a5b6d]">
+                        {copy.cardResults}
+                      </h3>
+                      <p className="text-xs text-[#6c7d8e] mt-0.5">{copy.cardResultsLockedDesc}</p>
+                    </CardContent>
+                  </Card>
+                </button>
+              )}
+
+              <Link href={`/${language}/pricelist`} className="block no-underline">
+                <Card className="h-full atelier-card border-0 hover:-translate-y-0.5 transition-all">
+                  <CardContent className="p-4 sm:p-5">
+                    <div className="w-10 h-10 rounded-xl bg-[#EAF3F8] text-[#003561] flex items-center justify-center mb-3">
+                      <BookOpen className="h-5 w-5" />
+                    </div>
+                    <h3 className="font-headline text-sm sm:text-base font-bold text-[#003561]">
+                      {copy.cardPricelist}
+                    </h3>
+                    <p className="text-xs text-[#4a5b6d] mt-0.5">{copy.cardPricelistDesc}</p>
+                  </CardContent>
+                </Card>
+              </Link>
+
+              <Link href={`/${language}/promotions`} className="block no-underline">
+                <Card className="h-full atelier-card border-0 hover:-translate-y-0.5 transition-all">
+                  <CardContent className="p-4 sm:p-5">
+                    <div className="w-10 h-10 rounded-xl bg-[#F2C94C] text-[#003561] flex items-center justify-center mb-3">
+                      <Sparkles className="h-5 w-5" />
+                    </div>
+                    <h3 className="font-headline text-sm sm:text-base font-bold text-[#003561]">
+                      {copy.cardPromotions}
+                    </h3>
+                    <p className="text-xs text-[#4a5b6d] mt-0.5">{copy.cardPromotionsDesc}</p>
+                  </CardContent>
+                </Card>
+              </Link>
+            </div>
+
+            {/* Privileges (Share & Rate) */}
+            <Card className="atelier-card border-0 bg-white">
+              <CardContent className="p-4 sm:p-5 space-y-3">
+                <h2 className="font-headline text-sm font-bold text-[#003561] section-title">
+                  {copy.privilegesTitle}
+                </h2>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <Button variant="outline" size="sm" onClick={handleShareApp} className="h-10 text-xs">
+                    <Share2 className="h-3.5 w-3.5 mr-1.5 text-[#007A82]" />
+                    {copy.shareBtn}
+                  </Button>
+                  <Button asChild variant="outline" size="sm" className="h-10 text-xs">
+                    <a
+                      href="https://g.page/Ordinacija_Palmoticeva/review?gm"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() =>
+                        emit(UserEventType.BadgeUnlocked, { badgeKey: "golden_recommendation" })
+                      }
+                      className="no-underline"
+                    >
+                      <Star className="h-3.5 w-3.5 mr-1.5 text-[#F2C94C] fill-[#F2C94C]" />
+                      {copy.rateBtn}
+                    </a>
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          </>
+        )}
+
+        {/* Clinic Quick Navigation & Call Card (All 3 Tiers, NO WhatsApp) */}
+        <ClinicQuickCard copy={copy} />
+      </div>
     </div>
   );
 }

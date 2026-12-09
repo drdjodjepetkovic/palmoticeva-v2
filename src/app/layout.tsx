@@ -41,7 +41,7 @@ const pressStart2P = Press_Start_2P({
 
 
 const YEARS_OF_EXPERIENCE = getYearsOfExperience();
-const APP_NAME = "Ginekologija Palmotićeva";
+const APP_NAME = "Palm +";
 const APP_TITLE = `Ginekologija Palmotićeva | ${YEARS_OF_EXPERIENCE} godina poverenja i savremene nege`;
 const APP_DESCRIPTION = "Ginekološka ordinacija Palmotićeva u centru Beograda: pregledi, vođenje trudnoće, histeroskopija, laparoskopija i estetska ginekologija uz savremenu tehnologiju.";
 const APP_URL = CLINIC_TRUTH.siteUrl;
@@ -149,6 +149,8 @@ function RootLayoutContent({ children }: { children: React.ReactNode }) {
 
         {/* --- FAVICONS & APPLE SPECIFIC ICONS --- */}
         <link rel="icon" type="image/x-icon" href={iconUrl} />
+        <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png" />
+        <link rel="icon" type="image/png" sizes="192x192" href="/pwa/icon-192x192.png" />
         <link rel="apple-touch-icon" href="/pwa/apple-touch-icon.png" />
         <link rel="apple-touch-icon" sizes="152x152" href="/pwa/icon-152x152.png" />
         <link rel="apple-touch-icon" sizes="167x167" href="/pwa/icon-167x167.png" />
@@ -168,7 +170,7 @@ function RootLayoutContent({ children }: { children: React.ReactNode }) {
         <link rel="apple-touch-startup-image" media="screen and (device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="/pwa/splash/apple-splash-750-1334.png" />
 
         {/* --- THEME & VIEWPORT --- */}
-        <meta name="theme-color" content="#FFFFFF" />
+        <meta name="theme-color" content="#003561" />
         <meta name="viewport" content="initial-scale=1, viewport-fit=cover, width=device-width" />
 
         {/* --- SOCIAL MEDIA & SEO (OPEN GRAPH / TWITTER CARDS) --- */}

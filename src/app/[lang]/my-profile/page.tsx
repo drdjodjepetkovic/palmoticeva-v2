@@ -7,7 +7,13 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useContent } from '@/hooks/use-content';
 import { MyProfileSidebarNav } from '@/components/layout/my-profile-sidebar-nav';
 import { Button } from '@/components/ui/button';
-import { ArrowRight, Loader2, CheckCircle } from 'lucide-react';
+import { ArrowRight, Loader2, CheckCircle, Download, Hospital, HelpCircle, Newspaper, ChevronRight, LogIn } from 'lucide-react';
+import Link from 'next/link';
+import { signInWithPopup } from 'firebase/auth';
+import { auth, googleProvider, isConfigured } from '@/lib/firebase/client';
+import { useEventBus } from '@/context/event-bus-context';
+import { UserEventType } from '@/lib/events';
+import { usePwaInstall } from '@/hooks/use-pwa-install';
 import { useLanguage } from '@/context/language-context';
 
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -239,16 +245,107 @@ export default function MyProfilePage() {
   const { content } = useContent(contentIds);
   const { language } = useLanguage();
   const { toast } = useToast();
+  const { emit } = useEventBus();
+  const { canInstall, isIOS, isStandalone } = usePwaInstall();
 
   const T = (id: string, fallback?: string) => content[id] || fallback || id;
   const [isDeleteAlertOpen, setIsDeleteAlertOpen] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
 
-  useEffect(() => {
-    if (!loading && role === 'unauthenticated') {
-      router.push('/');
+  const handleGuestSignIn = async () => {
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (error: any) {
+      if (error.code !== 'auth/popup-closed-by-user' && error.code !== 'auth/cancelled-popup-request') {
+        console.error("Error signing in:", error);
+      }
     }
-  }, [role, loading, router]);
+  };
+
+  const moreClinicCopy: Record<string, { title: string; about: string; faq: string; articles: string; installTitle: string; installBtn: string; guestTitle: string; guestDesc: string; guestBtn: string }> = {
+    'se-lat': {
+      title: 'Više o ordinaciji',
+      about: 'O ordinaciji i lekarima',
+      faq: 'Često postavljana pitanja (FAQ)',
+      articles: 'Edukativni članci',
+      installTitle: 'Instaliraj Palm + na telefon',
+      installBtn: 'Instaliraj Palm +',
+      guestTitle: 'Prijavite se na svoj profil',
+      guestDesc: 'Sačuvajte podatke za brže zakazivanje, pratite menstrualni kalendar i pristupite PDF nalazima.',
+      guestBtn: 'Prijavi se Google nalogom',
+    },
+    se: {
+      title: 'Више о ординацији',
+      about: 'О ординацији и лекарима',
+      faq: 'Често постављана питања (FAQ)',
+      articles: 'Едукативни чланци',
+      installTitle: 'Инсталирај Palm + на телефон',
+      installBtn: 'Инсталирај Palm +',
+      guestTitle: 'Пријавите се на свој профил',
+      guestDesc: 'Сачувајте податке за брже заказивање, пратите менструални календар и приступите ПДФ налазима.',
+      guestBtn: 'Пријави се Google налогом',
+    },
+    en: {
+      title: 'More about the clinic',
+      about: 'About our clinic & doctors',
+      faq: 'Frequently Asked Questions',
+      articles: 'Health Articles',
+      installTitle: 'Install Palm + on your phone',
+      installBtn: 'Install Palm +',
+      guestTitle: 'Sign in to your profile',
+      guestDesc: 'Save your details for faster booking, track your cycle calendar, and access PDF results.',
+      guestBtn: 'Sign in with Google',
+    },
+    ru: {
+      title: 'Подробнее о клинике',
+      about: 'О клинике и врачах',
+      faq: 'Частые вопросы (FAQ)',
+      articles: 'Статьи о здоровье',
+      installTitle: 'Установить Palm + на телефон',
+      installBtn: 'Установить Palm +',
+      guestTitle: 'Войдите в свой профиль',
+      guestDesc: 'Сохраните данные для быстрой записи, ведите календарь цикла и просматривайте PDF-анализы.',
+      guestBtn: 'Войти через Google',
+    },
+  };
+  const moreCopy = moreClinicCopy[language] || moreClinicCopy['se-lat'];
+
+  const MoreClinicCard = () => (
+    <Card className="atelier-card border-0">
+      <CardHeader className="pb-2">
+        <CardTitle className="font-headline text-base font-bold text-[#003561] section-title">
+          {moreCopy.title}
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="divide-y divide-[#003561]/[0.07] pt-0">
+        <Link href={`/${language}/about`} className="py-3.5 flex items-center justify-between text-sm font-medium text-[#003561] hover:text-[#007A82] no-underline">
+          <span className="flex items-center gap-3"><Hospital className="h-4 w-4 text-[#00A3AD]" />{moreCopy.about}</span>
+          <ChevronRight className="h-4 w-4 opacity-50" />
+        </Link>
+        <Link href={`/${language}/faq`} className="py-3.5 flex items-center justify-between text-sm font-medium text-[#003561] hover:text-[#007A82] no-underline">
+          <span className="flex items-center gap-3"><HelpCircle className="h-4 w-4 text-[#00A3AD]" />{moreCopy.faq}</span>
+          <ChevronRight className="h-4 w-4 opacity-50" />
+        </Link>
+        <Link href={`/${language}/articles`} className="py-3.5 flex items-center justify-between text-sm font-medium text-[#003561] hover:text-[#007A82] no-underline">
+          <span className="flex items-center gap-3"><Newspaper className="h-4 w-4 text-[#00A3AD]" />{moreCopy.articles}</span>
+          <ChevronRight className="h-4 w-4 opacity-50" />
+        </Link>
+        {!isStandalone && (canInstall || isIOS) && (
+          <div className="pt-4">
+            <Button
+              type="button"
+              variant="secondary"
+              className="w-full"
+              onClick={() => emit(UserEventType.PwaInstallPrompt)}
+            >
+              <Download className="h-4 w-4 mr-2" />
+              {moreCopy.installBtn}
+            </Button>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
 
   const handleRequestVerification = async () => {
     if (!user) return;
@@ -297,12 +394,39 @@ export default function MyProfilePage() {
     }
   };
 
-  if (loading || role === 'unauthenticated') {
+  if (loading) {
     return (
       <div className="container mx-auto px-4 py-8">
         <div className="flex flex-col space-y-8 lg:flex-row lg:space-x-12 lg:space-y-0">
           <aside className="lg:w-1/5"><MyProfileSidebarNav /></aside>
           <ProfilePageSkeleton />
+        </div>
+      </div>
+    );
+  }
+
+  if (role === 'unauthenticated') {
+    return (
+      <div className="pb-24">
+        <section className="atelier-hero py-6 md:py-8">
+          <div className="container mx-auto px-4 max-w-2xl relative z-10">
+            <h1 className="text-[clamp(1.5rem,3vw,2.2rem)] font-headline font-normal text-white tracking-tight">
+              {T('profile_title') || 'Moj profil'}
+            </h1>
+          </div>
+        </section>
+        <div className="container mx-auto px-4 max-w-2xl py-6 space-y-5">
+          <Card className="atelier-card border-0 bg-[#FDF4D7]">
+            <CardContent className="p-6 space-y-3">
+              <h2 className="font-headline text-lg font-bold text-[#003561]">{moreCopy.guestTitle}</h2>
+              <p className="text-sm text-[#42474f] leading-relaxed">{moreCopy.guestDesc}</p>
+              <Button onClick={handleGuestSignIn} disabled={!isConfigured} className="w-full">
+                <LogIn className="h-4 w-4 mr-2" />
+                {moreCopy.guestBtn}
+              </Button>
+            </CardContent>
+          </Card>
+          <MoreClinicCard />
         </div>
       </div>
     );
@@ -363,6 +487,9 @@ export default function MyProfilePage() {
               </CardContent>
             </Card>
           )}
+
+          {/* Option A: Više o ordinaciji (O nama, FAQ, Članci + Instaliraj Palm +) */}
+          <MoreClinicCard />
 
           {/* Upravljanje podacima */}
           <Card className="bg-destructive/5">

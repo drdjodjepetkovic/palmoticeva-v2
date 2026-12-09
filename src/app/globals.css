@@ -5,38 +5,41 @@
 @layer base {
   :root,
   .theme-london {
-    /* Clinical Atelier System Tokens (PalmLondon single source of truth) */
-    --color-lc-navy: #002C51;
-    --color-lc-navy-dark: #001F3D;
+    /* Palm + Clinical Atelier System Tokens (London Navy + Warm Yellow #F2C94C) */
+    --color-lc-navy: #003561;
+    --color-lc-navy-dark: #002344;
     --color-lc-teal: #00A3AD;
     --color-lc-teal-accessible: #007A82;
-    --color-lc-green: #99CCCF;
-    --color-lc-blue-light: #deeaf5;
-    --color-lc-gold: #C9A96E;
+    --color-palm-gold: #F2C94C;
+    --color-palm-gold-soft: #FDF4D7;
+    --color-ice-mist: #EAF3F8;
+    --color-lc-green: #F2C94C;
+    --color-lc-blue-light: #EAF3F8;
+    --color-lc-gold: #F2C94C;
     --color-lc-text: #1a2b3c;
     --color-lc-text-mid: #4a5b6d;
 
-    --color-primary: #00284a;
-    --color-primary-container: #003e6e;
+    --color-primary: #003561;
+    --color-primary-container: #004980;
     --color-tertiary-container: #004443;
     --color-surface-container-lowest: #ffffff;
-    --color-surface-container-low: #f3f3f8;
-    --color-surface-container: #edeef2;
+    --color-surface-container-low: #f2f6fa;
+    --color-surface-container: #eaf3f8;
     --color-on-surface: #191c1f;
     --color-on-surface-variant: #42474f;
     --shadow-atelier: 0 8px 24px rgba(0, 40, 74, 0.06);
     --shadow-atelier-hover: 0 12px 32px rgba(0, 40, 74, 0.10);
 
-    --background: 240 24% 96%;           /* surface-container-low #f3f3f8 (Clinical Atelier) */
+    --background: 210 38% 96%;           /* Cool London canvas #F2F6FA */
     --foreground: 208 47% 12%;           /* lc-text #1a2b3c */
-    --card: 0 0% 100%;                   /* Pure white cards over #f3f3f8 */
+    --card: 0 0% 100%;                   /* Pure white cards over #F2F6FA */
     --card-foreground: 208 47% 12%;
     --popover: 0 0% 100%;
     --popover-foreground: 208 47% 12%;
-    --primary: 208 100% 16%;             /* lc-navy #002C51 */
+    --primary: 207 100% 19%;             /* London Navy #003561 */
     --primary-foreground: 0 0% 100%;
-    --secondary: 183 36% 85%;            /* Light mint derived from lc-green #99CCCF */
-    --secondary-foreground: 208 100% 16%;
+    --secondary: 45 87% 62%;             /* Warm Yellow #F2C94C */
+    --secondary-foreground: 207 100% 19%;
     --muted: 210 30% 96%;
     --muted-foreground: 208 25% 35%;
     --accent: 184 100% 34%;              /* lc-teal #00A3AD */
@@ -90,8 +93,9 @@
   }
 }
 
-@layer utilities {
-  /* Clinical Atelier Cards — No-Line Rule + ambient blue-tinted shadow */
+@layer components {
+  /* Clinical Atelier Cards — No-Line Rule + ambient blue-tinted shadow.
+     Placed in @layer components so Tailwind bg-* utilities (e.g. bg-[#FDF4D7], bg-[#003561]) always override cleanly. */
   .atelier-card {
     background: var(--color-surface-container-lowest);
     box-shadow: var(--shadow-atelier);
@@ -102,6 +106,9 @@
   .atelier-card:hover {
     box-shadow: var(--shadow-atelier-hover);
   }
+}
+
+@layer utilities {
 
   /* Clinical Atelier Compact Navy Gradient Hero */
   .atelier-hero {
