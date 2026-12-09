@@ -44,7 +44,6 @@ const googleProvider = new GoogleAuthProvider();
 
 let analytics: Analytics | null = null;
 let messaging: Messaging | null = null;
-let foregroundListenerAttached = false;
 
 // Function to check if the browser supports service workers and Notification API
 function isSupported() {
@@ -56,36 +55,6 @@ function isSupported() {
   );
 }
 
-async function showForegroundNotification(title: string, body: string, link?: string) {
-  if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
-  const options: NotificationOptions = {
-    body,
-    icon: '/pwa/icon-192x192.png',
-    badge: '/pwa/icon-72x72.png',
-    data: { link: link || '/se-lat/my-profile/notifications' },
-  };
-  // Android Chrome REQUIRES ServiceWorkerRegistration.showNotification() (new Notification throws Illegal constructor)
-  try {
-    if ('serviceWorker' in navigator) {
-      const swReg =
-        (await navigator.serviceWorker.getRegistration('/firebase-cloud-messaging-push-scope')) ||
-        (await navigator.serviceWorker.getRegistration('/')) ||
-        (await navigator.serviceWorker.ready);
-      if (swReg && typeof swReg.showNotification === 'function') {
-        await swReg.showNotification(title, options);
-        return;
-      }
-    }
-  } catch (err) {
-    console.warn('SW showNotification fallback:', err);
-  }
-  try {
-    new Notification(title, options);
-  } catch {
-    // Browser blocked direct Notification constructor
-  }
-}
-
 // Lazily obtain Firebase Messaging instance when needed
 async function ensureMessaging(): Promise<Messaging | null> {
   if (messaging) return messaging;
@@ -93,29 +62,15 @@ async function ensureMessaging(): Promise<Messaging | null> {
     return null;
   }
   try {
-    const { getMessaging, isSupported: isMessagingSupported, onMessage } = await import('firebase/messaging');
+    const { getMessaging, isSupported: isMessagingSupported } = await import('firebase/messaging');
     const supported = await isMessagingSupported();
     if (!supported) return null;
     messaging = getMessaging(app);
-    if (!foregroundListenerAttached) {
-      foregroundListenerAttached = true;
-      onMessage(messaging, (payload) => {
-        const title = payload.notification?.title || payload.data?.title || 'Palm + · Palmotićeva';
-        const body = payload.notification?.body || payload.data?.body || 'Imate novo obaveštenje.';
-        const link = payload.fcmOptions?.link || payload.data?.link;
-        void showForegroundNotification(title, body, link);
-      });
-    }
     return messaging;
   } catch (error) {
     console.error('Firebase Messaging not supported or offline:', error);
     return null;
   }
-}
-
-// Auto-attach foreground push listener on page load whenever permission is already granted
-if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
-  void ensureMessaging();
 }
 
 // Use a function to dynamically initialize analytics
@@ -141,7 +96,9 @@ const VAPID_KEY =
 async function waitForServiceWorkerActive(
   registration: ServiceWorkerRegistration
 ): Promise<ServiceWorkerRegistration> {
-  if (registration.active) return registration;
+  if (registration.active && !registration.installing && !registration.waiting) {
+    return registration;
+  }
   const sw = registration.installing || registration.waiting;
   if (!sw) return registration;
   await new Promise<void>((resolve) => {
@@ -152,23 +109,48 @@ async function waitForServiceWorkerActive(
       }
     };
     sw.addEventListener('statechange', onStateChange);
-    // Safety timeout so we never hang indefinitely
     setTimeout(resolve, 6000);
   });
   return registration;
 }
 
-const getFCMTokenDetailed = async (): Promise<{ token: string | null; error?: string }> => {
+const getFCMTokenDetailed = async (
+  forceRefresh: boolean = false
+): Promise<{ token: string | null; error?: string }> => {
   const messagingInstance = await ensureMessaging();
   if (!messagingInstance) return { token: null, error: 'Firebase Messaging nije podržan.' };
   if (Notification.permission !== 'granted') return { token: null, error: 'Dozvola za notifikacije nije odobrena.' };
 
   try {
-    const { getToken } = await import('firebase/messaging');
+    const { getToken, deleteToken } = await import('firebase/messaging');
     const rawRegistration = await navigator.serviceWorker.register('/firebase-messaging-sw.js', {
       scope: '/firebase-cloud-messaging-push-scope',
+      updateViaCache: 'none',
     });
+    try {
+      await rawRegistration.update();
+    } catch {
+      // ignore update errors if offline/cached
+    }
     const swRegistration = await waitForServiceWorkerActive(rawRegistration);
+
+    if (forceRefresh) {
+      // Clear any stale/revoked IndexedDB token & PushSubscription so getToken() mints a fresh one
+      try {
+        await deleteToken(messagingInstance);
+      } catch {
+        // ignore if no prior token existed
+      }
+      try {
+        const oldSub = await swRegistration.pushManager.getSubscription();
+        if (oldSub) {
+          await oldSub.unsubscribe();
+        }
+      } catch {
+        // ignore unsubscribe error
+      }
+    }
+
     const token = await getToken(messagingInstance, {
       vapidKey: VAPID_KEY,
       serviceWorkerRegistration: swRegistration,
@@ -181,7 +163,7 @@ const getFCMTokenDetailed = async (): Promise<{ token: string | null; error?: st
 };
 
 const getFCMToken = async (): Promise<string | null> => {
-  const res = await getFCMTokenDetailed();
+  const res = await getFCMTokenDetailed(false);
   return res.token;
 };
 
@@ -219,7 +201,8 @@ export const setupNotifications = async (user: User): Promise<NotificationSetupR
       return { success: false, reason: 'denied' };
     }
 
-    const { token, error: tokenError } = await getFCMTokenDetailed();
+    // Always force a fresh PushSubscription + FCM token when the user explicitly clicks register
+    const { token, error: tokenError } = await getFCMTokenDetailed(true);
     if (!token) {
       return { success: false, reason: 'no-token', error: tokenError };
     }

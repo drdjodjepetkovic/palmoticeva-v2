@@ -867,20 +867,22 @@ export async function sendTestPushToSelf(
 
     const title = 'Palm + · Test obaveštenje';
     const body = `Push notifikacije uspešno rade na Vašem uređaju (${nowTime}). Nijedna pacijentkinja nije obaveštena.`;
+    const tag = `palm-test-${Date.now()}`;
 
+    // Send data-only high-urgency WebPush so our native push SW handles display identically
+    // in BOTH foreground and background on Android Chrome, installed PWA, Desktop, and iOS PWA.
     const messages = tokens.map((token) => ({
       token,
-      notification: { title, body },
+      data: {
+        title,
+        body,
+        link: '/se-lat/my-profile/notifications',
+        tag,
+      },
       webpush: {
-        headers: { Urgency: 'high' },
-        notification: {
-          title,
-          body,
-          icon: '/pwa/icon-192x192.png',
-          badge: '/pwa/icon-72x72.png',
-        },
-        fcmOptions: {
-          link: '/se-lat/my-profile/notifications',
+        headers: {
+          Urgency: 'high',
+          TTL: '3600',
         },
       },
     }));

@@ -235,21 +235,17 @@ export async function checkLateCyclesAndNotify(options?: {
       for (let i = 0; i < notificationsToCreate.length; i += FCM_CHUNK) {
         const slice = notificationsToCreate.slice(i, i + FCM_CHUNK);
         const messages = slice.map((item) => ({
-          notification: {
+          token: item.fcmToken,
+          data: {
             title: 'Podsetnik iz Palmotićeve',
             body: 'Primetili smo da Vam ciklus kasni. Da li ste zaboravili da unesete početak menstruacije?',
+            link: '/se-lat/menstrual-calendar',
+            tag: `palm-cycle-${item.cycleKey}`,
           },
-          token: item.fcmToken,
           webpush: {
-            headers: { Urgency: 'high' },
-            notification: {
-              title: 'Podsetnik iz Palmotićeve',
-              body: 'Primetili smo da Vam ciklus kasni. Da li ste zaboravili da unesete početak menstruacije?',
-              icon: '/pwa/icon-192x192.png',
-              badge: '/pwa/icon-72x72.png',
-            },
-            fcmOptions: {
-              link: '/se-lat/menstrual-calendar',
+            headers: {
+              Urgency: 'high',
+              TTL: '86400',
             },
           },
         }));

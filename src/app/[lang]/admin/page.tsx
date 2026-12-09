@@ -17,7 +17,7 @@ import { type UserProfile } from '@/types/user';
 import { Separator } from '@/components/ui/separator';
 import { useToast } from '@/hooks/use-toast';
 import { ref, uploadBytes } from 'firebase/storage';
-import { storage } from '@/lib/firebase/client';
+import { storage, setupNotifications } from '@/lib/firebase/client';
 import { MyProfileSidebarNav } from '@/components/layout/my-profile-sidebar-nav';
 import { useLanguage } from '@/context/language-context';
 import Link from 'next/link';
@@ -33,7 +33,7 @@ const contentIds = [
 ];
 
 export default function AdminPage() {
-  const { user, role, loading } = useAuth();
+  const { user, userProfile, role, loading } = useAuth();
   const router = useRouter();
   const { toast } = useToast();
   const { language } = useLanguage();
@@ -41,10 +41,35 @@ export default function AdminPage() {
   const [searchTerm, setSearchTerm] = useState('');
   const [isSearching, startSearchTransition] = useTransition();
   const [searchResults, setSearchResults] = useState<UserProfile[]>([]);
+  const [isRegisteringDevice, setIsRegisteringDevice] = useState(false);
   const [isTestingPush, setIsTestingPush] = useState(false);
   const [isTestingDelayedPush, setIsTestingDelayedPush] = useState(false);
   const [isRunningDryRun, setIsRunningDryRun] = useState(false);
   const [dryRunResult, setDryRunResult] = useState<CronCheckResult | null>(null);
+
+  const handleRegisterAdminDevice = async () => {
+    if (!user) return;
+    setIsRegisteringDevice(true);
+    try {
+      const res = await setupNotifications(user);
+      if (res.success) {
+        toast({
+          title: 'Uređaj registrovan!',
+          description: `Novi push token je sačuvan (${res.token?.slice(0, 10)}...). Sada kliknite „Pošalji test push odmah“.`,
+        });
+      } else {
+        toast({
+          variant: 'destructive',
+          title: 'Registracija nije uspela',
+          description: res.error || (res.reason === 'denied' ? 'Dozvola za obaveštenja je blokirana u pregledaču.' : 'Pregledač ne podržava Web Push.'),
+        });
+      }
+    } catch (err: any) {
+      toast({ variant: 'destructive', title: 'Greška', description: err?.message || 'Greška pri registraciji.' });
+    } finally {
+      setIsRegisteringDevice(false);
+    }
+  };
 
   const handleTestPushSelf = async (delaySeconds = 0) => {
     if (!user) return;
@@ -190,7 +215,28 @@ export default function AdminPage() {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
+              <div className="rounded-xl bg-[#EAF3F8]/60 px-3.5 py-2.5 text-xs text-[#003561] flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  Registrovanih push tokena na Vašem nalogu:{' '}
+                  <strong>
+                    {Array.isArray(userProfile?.fcmTokens) && userProfile.fcmTokens.length > 0
+                      ? userProfile.fcmTokens.length
+                      : userProfile?.fcmToken
+                      ? 1
+                      : 0}
+                  </strong>
+                </span>
+              </div>
               <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2.5">
+                <Button
+                  onClick={handleRegisterAdminDevice}
+                  disabled={isRegisteringDevice}
+                  variant="default"
+                  className="w-full sm:w-auto h-auto py-2.5 whitespace-normal text-center"
+                >
+                  {isRegisteringDevice ? <Loader2 className="mr-2 h-4 w-4 shrink-0 animate-spin" /> : <BellRing className="mr-2 h-4 w-4 shrink-0" />}
+                  1. Registruj / osveži ovaj uređaj
+                </Button>
                 <Button
                   onClick={() => handleTestPushSelf(0)}
                   disabled={isTestingPush || isTestingDelayedPush}
@@ -198,7 +244,7 @@ export default function AdminPage() {
                   className="w-full sm:w-auto h-auto py-2.5 whitespace-normal text-center"
                 >
                   {isTestingPush ? <Loader2 className="mr-2 h-4 w-4 shrink-0 animate-spin" /> : <BellRing className="mr-2 h-4 w-4 shrink-0" />}
-                  Pošalji test push odmah
+                  2. Pošalji test push odmah
                 </Button>
                 <Button
                   onClick={() => handleTestPushSelf(6)}
@@ -207,7 +253,7 @@ export default function AdminPage() {
                   className="w-full sm:w-auto h-auto py-2.5 whitespace-normal text-center"
                 >
                   {isTestingDelayedPush ? <Loader2 className="mr-2 h-4 w-4 shrink-0 animate-spin" /> : <BellRing className="mr-2 h-4 w-4 shrink-0" />}
-                  Test push za 6 sekundi (pozadina)
+                  3. Test push za 6s (spustite aplikaciju)
                 </Button>
                 <Button
                   onClick={handleDryRunCron}
