@@ -389,19 +389,22 @@ export default function MyProfilePage() {
   const handleDeleteAllData = async () => {
     if (!user) return;
     try {
-      const batch = writeBatch(db);
-
-      const cycleDocRef = doc(db, 'users', user.uid, 'cycleData', 'main');
-      batch.delete(cycleDocRef);
-
       const eventsRef = collection(db, 'users', user.uid, 'dailyEvents');
       const eventsSnapshot = await getDocs(eventsRef);
-      eventsSnapshot.forEach(d => batch.delete(d.ref));
 
-      const userDocRef = doc(db, 'users', user.uid);
-      batch.update(userDocRef, { hasCompletedOnboarding: false });
+      // Delete events in chunks of 400 to stay safely below Firestore's 500-op batch limit
+      const eventDocs = eventsSnapshot.docs;
+      const CHUNK_SIZE = 400;
+      for (let i = 0; i < eventDocs.length; i += CHUNK_SIZE) {
+        const chunkBatch = writeBatch(db);
+        eventDocs.slice(i, i + CHUNK_SIZE).forEach((d) => chunkBatch.delete(d.ref));
+        await chunkBatch.commit();
+      }
 
-      await batch.commit();
+      const finalBatch = writeBatch(db);
+      finalBatch.delete(doc(db, 'users', user.uid, 'cycleData', 'main'));
+      finalBatch.update(doc(db, 'users', user.uid), { hasCompletedOnboarding: false });
+      await finalBatch.commit();
 
       setIsDeleteAlertOpen(false);
       toast({ title: T('dataDeletedTitle'), description: T('dataDeletedDesc') });
@@ -438,7 +441,7 @@ export default function MyProfilePage() {
             <CardContent className="p-6 space-y-3">
               <h2 className="font-headline text-lg font-bold text-[#003561]">{moreCopy.guestTitle}</h2>
               <p className="text-sm text-[#42474f] leading-relaxed">{moreCopy.guestDesc}</p>
-              <Button onClick={handleGuestSignIn} disabled={!isConfigured} className="w-full">
+              <Button onClick={handleGuestSignIn} disabled={!isConfigured()} className="w-full">
                 <LogIn className="h-4 w-4 mr-2" />
                 {moreCopy.guestBtn}
               </Button>

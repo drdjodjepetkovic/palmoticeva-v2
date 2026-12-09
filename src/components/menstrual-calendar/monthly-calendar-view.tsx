@@ -28,7 +28,7 @@ import {
 } from 'lucide-react';
 import type { DailyEvent } from '@/types/user';
 import { enUS, sr, srLatn, ru, type Locale } from 'date-fns/locale';
-import { getTodayBelgrade, toBelgradeDateKey } from '@/lib/cycle-utils';
+import { fromPickerDate, getTodayBelgrade, toBelgradeDateKey } from '@/lib/cycle-utils';
 
 const localeMap: Record<string, Locale> = {
   en: enUS,
@@ -116,7 +116,7 @@ export function MonthlyCalendarView({
   onDayClick,
   language,
 }: MonthlyCalendarViewProps) {
-  const [currentMonth, setCurrentMonth] = useState(startOfMonth(getTodayBelgrade()));
+  const [currentMonth, setCurrentMonth] = useState(() => fromPickerDate(startOfMonth(getTodayBelgrade())));
   const todayKey = toBelgradeDateKey(getTodayBelgrade());
   const legend = MONTH_LEGEND[language] || MONTH_LEGEND['se-lat'];
 
@@ -125,7 +125,8 @@ export function MonthlyCalendarView({
     const end = endOfMonth(currentMonth);
     const startDate = startOfWeek(start, { weekStartsOn: 1 });
     const endDate = endOfWeek(end, { weekStartsOn: 1 });
-    return eachDayOfInterval({ start: startDate, end: endDate });
+    // Normalize every grid cell to local noon so UTC+3..+11 timezones never shift -1 day in Belgrade TZ
+    return eachDayOfInterval({ start: startDate, end: endDate }).map(fromPickerDate);
   }, [currentMonth]);
 
   const weekDays = weekDaysMap[language] || weekDaysMap['se-lat'];

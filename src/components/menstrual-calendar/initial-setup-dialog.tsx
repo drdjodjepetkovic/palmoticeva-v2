@@ -14,6 +14,7 @@ import { format } from 'date-fns';
 import { cn } from '@/lib/utils';
 import type { LanguageCode } from '@/types/content';
 import { enUS, sr, srLatn, ru, type Locale } from 'date-fns/locale';
+import { diffCalendarDays, fromPickerDate, getTodayBelgrade } from '@/lib/cycle-utils';
 
 const localeMap: Record<LanguageCode, Locale> = {
     en: enUS,
@@ -30,6 +31,7 @@ interface InitialSetupDialogProps {
 }
 
 export function InitialSetupDialog({ isOpen, onSubmit, t, language }: InitialSetupDialogProps) {
+  const today = getTodayBelgrade();
   const [cycle, setCycle] = useState(28);
   const [period, setPeriod] = useState(5);
   const [lastPeriodDate, setLastPeriodDate] = useState<Date | undefined>();
@@ -112,8 +114,8 @@ export function InitialSetupDialog({ isOpen, onSubmit, t, language }: InitialSet
                     <Calendar
                       mode="single"
                       selected={lastPeriodDate}
-                      onSelect={(d) => { if (d) setLastPeriodDate(d); setIsCalendarOpen(false); }}
-                      disabled={(date) => date > new Date()}
+                      onSelect={(d) => { if (d) setLastPeriodDate(fromPickerDate(d)); setIsCalendarOpen(false); }}
+                      disabled={(date) => diffCalendarDays(fromPickerDate(date), today) > 0}
                       initialFocus
                       locale={localeMap[language]}
                       weekStartsOn={1}

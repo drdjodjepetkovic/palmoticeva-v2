@@ -662,7 +662,7 @@ function AppointmentsPageContent() {
                     </AlertDialogHeader>
                     <AlertDialogFooter>
                         <AlertDialogCancel onClick={() => setPostSubmitState('idle')}>Ne, hvala</AlertDialogCancel>
-                        <AlertDialogAction onClick={() => handleSignIn(false)} disabled={!isConfigured}>Da, sačuvaj podatke</AlertDialogAction>
+                        <AlertDialogAction onClick={() => handleSignIn(false)} disabled={!isConfigured()}>Da, sačuvaj podatke</AlertDialogAction>
                     </AlertDialogFooter>
                 </>
             )}
@@ -674,7 +674,7 @@ function AppointmentsPageContent() {
                     </AlertDialogHeader>
                     <AlertDialogFooter>
                         <AlertDialogCancel onClick={() => setPostSubmitState('idle')}>Odustani</AlertDialogCancel>
-                        <AlertDialogAction onClick={() => handleSignIn(true)} disabled={!isConfigured}>Prijavi se i verifikuj</AlertDialogAction>
+                        <AlertDialogAction onClick={() => handleSignIn(true)} disabled={!isConfigured()}>Prijavi se i verifikuj</AlertDialogAction>
                     </AlertDialogFooter>
                 </>
             )}

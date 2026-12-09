@@ -6,11 +6,7 @@ import { Calendar, User, ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { useLanguage } from "@/context/language-context";
 import { useContent } from "@/hooks/use-content";
-import { useEffect, useState, useCallback } from 'react';
-import { doc, getDoc } from 'firebase/firestore';
-import { db } from '@/lib/firebase/client';
 import { type Article, defaultArticlesData } from '@/lib/data/content/articles';
-import { Skeleton } from '@/components/ui/skeleton';
 import { format, type Locale } from 'date-fns';
 import { sr, ru, srLatn, enUS } from 'date-fns/locale';
 import type { LanguageCode } from '@/types/content';
@@ -21,23 +17,6 @@ const localeMap: Record<LanguageCode, Locale> = {
   "ru": ru,
   "se-lat": srLatn,
 };
-
-function ArticlePageSkeleton() {
-  return (
-    <div>
-      <Skeleton className="w-full h-44" />
-      <div className="container mx-auto max-w-3xl px-4 py-10 md:py-12">
-        <div className="space-y-4">
-          <Skeleton className="h-64 w-full rounded-2xl" />
-          <Skeleton className="h-6 w-full" />
-          <Skeleton className="h-6 w-5/6" />
-          <Skeleton className="h-6 w-full" />
-          <Skeleton className="h-6 w-4/6" />
-        </div>
-      </div>
-    </div>
-  );
-}
 
 function FirestoreArticleView({
   article,
@@ -117,36 +96,9 @@ export default function ArticlePage() {
   const { content: t, loading: tLoading } = useContent(['article_back_button']);
 
   const slug = params.slug as string;
-  const [article, setArticle] = useState<Article | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  const fetchFirestoreArticle = useCallback(async () => {
-    setLoading(true);
-    try {
-      const docRef = doc(db, 'articles', slug);
-      const docSnap = await getDoc(docRef);
-      if (docSnap.exists()) {
-        setArticle(docSnap.data() as Article);
-      } else {
-        const foundArticle = defaultArticlesData.articles.find((a) => a.slug === slug);
-        setArticle(foundArticle || null);
-      }
-    } catch (error) {
-      console.warn("Falling back to bundled article:", error);
-      const foundArticle = defaultArticlesData.articles.find((a) => a.slug === slug);
-      setArticle(foundArticle || null);
-    } finally {
-      setLoading(false);
-    }
-  }, [slug]);
-
-  useEffect(() => {
-    fetchFirestoreArticle();
-  }, [fetchFirestoreArticle]);
-
+  const article = defaultArticlesData.articles.find((a) => a.slug === slug) || null;
   const backLabel = tLoading ? '...' : (t['article_back_button'] || 'Nazad na članke');
 
-  if (loading) return <ArticlePageSkeleton />;
   if (!article) notFound();
 
   return <FirestoreArticleView article={article} language={language} backLabel={backLabel} />;

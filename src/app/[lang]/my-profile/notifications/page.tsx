@@ -82,11 +82,14 @@ export default function MyNotificationsPage() {
   const [notifications, setNotifications] = useState<NotificationWithId[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [notificationPermission, setNotificationPermission] = useState('default');
+  const [notificationPermission, setNotificationPermission] = useState<string>('default');
+  const [isEnablingPush, setIsEnablingPush] = useState(false);
 
   useEffect(() => {
     if (typeof window !== 'undefined' && 'Notification' in window) {
       setNotificationPermission(Notification.permission);
+    } else {
+      setNotificationPermission('unsupported');
     }
   }, []);
 
@@ -149,21 +152,46 @@ export default function MyNotificationsPage() {
 
   const handleEnableNotifications = async () => {
     if (!user) return;
+    setIsEnablingPush(true);
     try {
-      await setupNotifications(user);
+      const result = await setupNotifications(user);
       if (typeof Notification !== 'undefined') {
         setNotificationPermission(Notification.permission);
       }
-      toast({
-        title: 'Uspeh!',
-        description: 'Uspešno ste se prijavili za obaveštenja.',
-      });
+      if (result.success) {
+        toast({
+          title: 'Obaveštenja su uključena!',
+          description: 'Uspešno ste registrovali ovaj uređaj za push obaveštenja.',
+        });
+      } else if (result.reason === 'denied') {
+        toast({
+          variant: 'destructive',
+          title: 'Dozvola je odbijena',
+          description:
+            'Obaveštenja su blokirana u podešavanjima pregledača. Omogućite ih pored adrese sajta pa pokušajte ponovo.',
+        });
+      } else if (result.reason === 'unsupported') {
+        toast({
+          variant: 'destructive',
+          title: 'Nije podržano u ovom pregledaču',
+          description:
+            'Na iPhone uređajima prvo dodajte Palm + na početni ekran („Share → Add to Home Screen“), pa uključite obaveštenja iz instalirane aplikacije.',
+        });
+      } else {
+        toast({
+          variant: 'destructive',
+          title: 'Greška',
+          description: result.error || 'Nije uspelo preuzimanje push tokena. Pokušajte ponovo.',
+        });
+      }
     } catch {
       toast({
         variant: 'destructive',
         title: 'Greška',
         description: 'Nije uspelo omogućavanje obaveštenja.',
       });
+    } finally {
+      setIsEnablingPush(false);
     }
   };
 
@@ -205,7 +233,8 @@ export default function MyNotificationsPage() {
                 <CardTitle>Sva Obaveštenja</CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
-                {notificationPermission === 'default' && (
+                {(notificationPermission === 'default' ||
+                  (notificationPermission === 'granted' && !userProfile?.fcmToken)) && (
                   <Alert className="mb-2 border-0 bg-[#f0f7fa]">
                     <BellRing className="h-4 w-4 text-[#00A3AD]" />
                     <AlertTitle>Uključite notifikacije</AlertTitle>
@@ -215,11 +244,33 @@ export default function MyNotificationsPage() {
                       </span>
                       <Button
                         onClick={handleEnableNotifications}
+                        disabled={isEnablingPush}
                         size="sm"
                         className="w-full sm:w-auto shrink-0"
                       >
+                        {isEnablingPush && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                         Uključi obaveštenja
                       </Button>
+                    </AlertDescription>
+                  </Alert>
+                )}
+
+                {notificationPermission === 'granted' && Boolean(userProfile?.fcmToken) && (
+                  <Alert className="mb-2 border-0 bg-emerald-50 text-emerald-900">
+                    <BellRing className="h-4 w-4 text-emerald-600" />
+                    <AlertTitle>Push obaveštenja su aktivna</AlertTitle>
+                    <AlertDescription className="text-xs text-emerald-800">
+                      Ovaj uređaj je spreman za prijem obaveštenja iz ordinacije Palmotićeva.
+                    </AlertDescription>
+                  </Alert>
+                )}
+
+                {notificationPermission === 'denied' && (
+                  <Alert className="mb-2 border-0 bg-amber-50 text-amber-950">
+                    <Bell className="h-4 w-4 text-amber-600" />
+                    <AlertTitle>Obaveštenja su blokirana u pregledaču</AlertTitle>
+                    <AlertDescription className="text-xs text-amber-900">
+                      Ako želite podsetnike, dozvolite obaveštenja za ovaj sajt u podešavanjima pregledača.
                     </AlertDescription>
                   </Alert>
                 )}

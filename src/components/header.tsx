@@ -180,7 +180,7 @@ export default function Header() {
           ) : (
             <Button
               onClick={handleSignIn}
-              disabled={!isConfigured}
+              disabled={!isConfigured()}
               variant="secondary"
               size="sm"
               className="h-9 rounded-full px-3.5 text-xs font-semibold gap-1.5"

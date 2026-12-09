@@ -1,8 +1,9 @@
 'use server';
 
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
-import { dbAdmin } from '@/lib/firebase/admin';
+import { dbAdmin, messagingAdmin } from '@/lib/firebase/admin';
 import { requireAdmin, requireAuth } from '@/lib/auth/server-auth';
+import { checkLateCyclesAndNotify, type CronCheckResult } from '@/lib/actions/cron-actions';
 import type { UserProfile, Cycle, DailyEvent, Notification } from '@/types/user';
 import type { LanguageCode } from '@/types/content';
 import { type Article, type ArticlesContent } from '@/lib/data/content/articles';
@@ -809,5 +810,92 @@ export async function getUserDetails(
   } catch (error: any) {
     console.error('Error fetching user details:', error);
     return { error: `Greška na serveru: ${error.message}` };
+  }
+}
+
+// +------------------------------------------+
+// |   SAFE ADMIN NOTIFICATION SELF-TEST      |
+// +------------------------------------------+
+
+/**
+ * Sends a single test Web Push + in-app notification STRICTLY to the calling admin's
+ * OWN account/device. Physically cannot target any patient account.
+ */
+export async function sendTestPushToSelf(
+  idToken: string
+): Promise<{ success: boolean; message?: string; error?: string }> {
+  try {
+    const { uid } = await requireAdmin(idToken);
+    const adminRef = dbAdmin.collection('users').doc(uid);
+    const adminSnap = await adminRef.get();
+    if (!adminSnap.exists) {
+      return { success: false, error: 'Admin profil nije pronađen.' };
+    }
+
+    const fcmToken = adminSnap.data()?.fcmToken;
+    if (!fcmToken || typeof fcmToken !== 'string') {
+      return {
+        success: false,
+        error:
+          'Vaš uređaj još nema sačuvan push token. Prvo otvorite „Moja obaveštenja“ i kliknite „Uključi obaveštenja“.',
+      };
+    }
+
+    const nowTime = new Date().toLocaleTimeString('sr-RS', {
+      timeZone: 'Europe/Belgrade',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+
+    await messagingAdmin.send({
+      token: fcmToken,
+      notification: {
+        title: 'Palm + · Test obaveštenje',
+        body: `Push notifikacije uspešno rade na Vašem uređaju (${nowTime}). Nijedna pacijentkinja nije obaveštena.`,
+      },
+      webpush: {
+        fcmOptions: {
+          link: '/se-lat/my-profile/notifications',
+        },
+      },
+    });
+
+    const batch = dbAdmin.batch();
+    const notifRef = adminRef.collection('notifications').doc();
+    batch.set(notifRef, {
+      userId: uid,
+      type: 'welcome',
+      text: `Test push obaveštenje uspešno poslato samo na Vaš admin nalog (${nowTime}).`,
+      link: '/my-profile/notifications',
+      createdAt: new Date().toISOString(),
+      read: false,
+    });
+    batch.update(adminRef, { unreadNotifications: FieldValue.increment(1) });
+    await batch.commit();
+
+    return {
+      success: true,
+      message: `Test push je uspešno poslat isključivo na Vaš uređaj (${nowTime}).`,
+    };
+  } catch (error: any) {
+    console.error('Error sending self-test push:', error);
+    return {
+      success: false,
+      error: `Slanje nije uspelo: ${error?.message || 'Nepoznata greška.'}`,
+    };
+  }
+}
+
+/**
+ * Runs the cycle notification cron logic in strict READ-ONLY dry-run mode.
+ * Writes ZERO documents and sends ZERO push messages to patients.
+ */
+export async function dryRunCycleNotifications(idToken: string): Promise<CronCheckResult> {
+  try {
+    await requireAdmin(idToken);
+    return await checkLateCyclesAndNotify({ dryRun: true });
+  } catch (error: any) {
+    console.error('Error running dry-run cycle check:', error);
+    return { success: false, dryRun: true, error: `Greška: ${error?.message || 'Nepoznata greška.'}` };
   }
 }

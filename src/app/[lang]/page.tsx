@@ -634,7 +634,7 @@ function HomePageInternal() {
                 <p className="text-xs sm:text-sm text-[#42474f] leading-relaxed">
                   {copy.guestCardDesc}
                 </p>
-                <Button onClick={handleSignIn} disabled={!isConfigured} className="w-full h-11">
+                <Button onClick={handleSignIn} disabled={!isConfigured()} className="w-full h-11">
                   {copy.guestSignInBtn}
                   <ArrowRight className="h-4 w-4 ml-2" />
                 </Button>
@@ -879,7 +879,7 @@ function HomePageInternal() {
                   <Card className="h-full atelier-card border-0 hover:-translate-y-0.5 transition-all relative">
                     {unreadCount > 0 && (
                       <span className="absolute top-3.5 right-3.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#00A3AD] text-white">
-                        {unreadCount} NOVO
+                        {unreadCount} {language === "en" ? "NEW" : language === "ru" ? "НОВОЕ" : language === "se" ? "НОВО" : "NOVO"}
                       </span>
                     )}
                     <CardContent className="p-4 sm:p-5">

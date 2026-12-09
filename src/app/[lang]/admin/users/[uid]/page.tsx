@@ -347,7 +347,11 @@ export default function UserDetailsPage() {
                                         <div className="space-y-2">
                                             {userDetails.events.map(event => (
                                                 <div key={event.id} className="flex justify-between items-center p-2 rounded-md border">
-                                                    <span className="font-semibold">{format(new Date(event.date), 'dd.MM.yyyy')}</span>
+                                                    <span className="font-semibold">
+                                                        {event.date && !Number.isNaN(new Date(event.date).getTime())
+                                                          ? format(new Date(event.date), 'dd.MM.yyyy')
+                                                          : event.date || 'N/A'}
+                                                    </span>
                                                     <div className="flex gap-2">
                                                         {renderEventBadges(event)}
                                                     </div>

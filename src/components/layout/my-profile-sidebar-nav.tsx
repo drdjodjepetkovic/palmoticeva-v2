@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import { buttonVariants } from "@/components/ui/button";
 import { useContent } from "@/hooks/use-content";
 import { useLanguage } from "@/context/language-context";
-import { User, FileText, BarChart3, BrainCircuit, FolderKanban, FlaskConical, PieChart, Bell, Newspaper, Users } from 'lucide-react';
+import { User, FileText, BarChart3, BrainCircuit, FolderKanban, FlaskConical, PieChart, Bell, Users } from 'lucide-react';
 import { Skeleton } from "../ui/skeleton";
 import { useAuth } from "@/hooks/use-auth";
 
@@ -31,7 +31,6 @@ export function MyProfileSidebarNav() {
     { titleKey: 'profile_nav_notifications', href: `/${language}/my-profile/notifications`, icon: Bell, disabled: false, isExternal: false, roles: ['authenticated', 'verified', 'admin'], badge: userProfile?.unreadNotifications },
     { titleKey: 'profile_nav_results', href: `/${language}/my-profile/results`, icon: FileText, disabled: false, isExternal: false, roles: ['verified', 'admin'] },
     { titleKey: 'profile_nav_admin_users', title: 'Korisnici', href: `/${language}/admin`, icon: Users, disabled: false, isExternal: false, roles: ['admin'] },
-    { titleKey: 'admin_nav_articles', title: 'Članci', href: `/${language}/admin/articles`, icon: Newspaper, disabled: false, isExternal: false, roles: ['admin'] },
     { titleKey: 'profile_nav_analytics', href: `/${language}/admin/analytics`, title: 'Analitika', icon: BarChart3, disabled: false, isExternal: false, roles: ['admin'] },
     { titleKey: 'profile_nav_reports', href: `/${language}/admin/reports`, title: 'Izveštaji', icon: PieChart, disabled: false, isExternal: false, roles: ['admin'] },
     { titleKey: 'profile_nav_ai_feedback', href: `/${language}/admin/ai-feedback`, icon: BrainCircuit, disabled: false, isExternal: false, roles: ['admin'] },

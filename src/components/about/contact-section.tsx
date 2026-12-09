@@ -34,7 +34,10 @@ export function ContactSection({ contact }: ContactProps) {
 
   const formatPhoneLink = (phone: string | undefined) => {
     if (!phone) return '#';
-    return `tel:${phone.replace(/\s/g, '')}`;
+    const compact = phone.replace(/[\s()-]/g, '');
+    if (compact.startsWith('+')) return `tel:${compact}`;
+    if (compact.startsWith('0')) return `tel:+381${compact.slice(1)}`;
+    return `tel:${compact}`;
   };
 
   return (

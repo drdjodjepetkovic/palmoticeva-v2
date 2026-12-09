@@ -1,9 +1,9 @@
 // src/components/menstrual-calendar/settings-dialogs.tsx
 "use client";
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogClose, DialogTrigger } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogTrigger } from '@/components/ui/dialog';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Calendar } from '@/components/ui/calendar';
 import { Label } from '@/components/ui/label';
@@ -36,9 +36,17 @@ export function TrackingModeDialog({ t, language, onUpdate }: { t: (key: string)
     const { toast } = useToast();
     const today = getTodayBelgrade();
     
+    const [isOpen, setIsOpen] = useState(false);
     const [mode, setMode] = useState<TrackingMode>(userProfile?.trackingMode || 'cycling');
     const [lastPeriod, setLastPeriod] = useState<Date | undefined>(() => safeToDate(userProfile?.lastPeriodDate) ?? undefined);
     const [isCalendarOpen, setIsCalendarOpen] = useState(false);
+
+    useEffect(() => {
+        if (userProfile) {
+            setMode(userProfile.trackingMode || 'cycling');
+            setLastPeriod(safeToDate(userProfile.lastPeriodDate) ?? undefined);
+        }
+    }, [userProfile]);
 
     const handleSaveChanges = async () => {
         if (!user) return;
@@ -66,6 +74,7 @@ export function TrackingModeDialog({ t, language, onUpdate }: { t: (key: string)
             const userDocRef = doc(db, 'users', user.uid);
             await updateDoc(userDocRef, updates);
             toast({ title: t('modeUpdated') });
+            setIsOpen(false);
             onUpdate();
         } catch (error) {
             console.error("Error updating settings:", error);
@@ -74,7 +83,7 @@ export function TrackingModeDialog({ t, language, onUpdate }: { t: (key: string)
     };
     
     return (
-        <Dialog>
+        <Dialog open={isOpen} onOpenChange={setIsOpen}>
             <DialogTrigger asChild>
                 <Button variant="outline" className="w-full justify-start gap-2">
                     <Settings className="h-4 w-4"/> {t('trackingMode')}
@@ -107,7 +116,7 @@ export function TrackingModeDialog({ t, language, onUpdate }: { t: (key: string)
                     )}
                 </div>
                 <DialogFooter>
-                    <DialogClose asChild><Button onClick={handleSaveChanges} className="w-full">{t('saveChanges')}</Button></DialogClose>
+                    <Button onClick={handleSaveChanges} className="w-full">{t('saveChanges')}</Button>
                 </DialogFooter>
             </DialogContent>
         </Dialog>
