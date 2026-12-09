@@ -508,13 +508,14 @@ export default function AiAssistant({
                   message.role === 'user' && "justify-end"
                 )}
               >
-                {message.role === 'model' && renderMascotAvatar()}
+                {message.role === 'model' && !embedded && renderMascotAvatar()}
 
                 <div className={cn(
-                  "rounded-2xl px-4 py-3 max-w-[85%]",
+                  "rounded-2xl px-4 py-3",
+                  embedded && message.role === 'model' ? "max-w-[92%]" : "max-w-[85%]",
                   message.role === 'user'
                     ? "bg-[#003561] text-white rounded-tr-sm"
-                    : "bg-[#EAF3F8]/75 text-[#191c1f] rounded-tl-sm"
+                    : "bg-[#EAF3F8]/80 text-[#191c1f] rounded-tl-sm"
                 )}
                 >
                   <div
@@ -566,10 +567,12 @@ export default function AiAssistant({
             ))}
             {isLoading && (
               <div className="flex items-start gap-2.5">
-                <div className="w-8 h-8 rounded-full bg-[#003561] p-0.5 flex items-center justify-center flex-shrink-0 ring-1 ring-[#F2C94C]/70 overflow-hidden shadow-sm">
-                  <MascotAvatar mood="thinking" animated alt={assistantHeaderLabel[language] || assistantHeaderLabel['se-lat']} />
-                </div>
-                <div className="rounded-2xl rounded-tl-sm px-4 py-3 max-w-[85%] bg-[#EAF3F8]/75">
+                {!embedded && (
+                  <div className="w-8 h-8 rounded-full bg-[#003561] p-0.5 flex items-center justify-center flex-shrink-0 ring-1 ring-[#F2C94C]/70 overflow-hidden shadow-sm">
+                    <MascotAvatar mood="thinking" animated alt={assistantHeaderLabel[language] || assistantHeaderLabel['se-lat']} />
+                  </div>
+                )}
+                <div className="rounded-2xl rounded-tl-sm px-4 py-3 max-w-[85%] bg-[#EAF3F8]/80">
                   <div className="flex items-center space-x-1">
                     <span className="h-2 w-2 bg-[#003561]/50 rounded-full animate-bounce [animation-delay:-0.3s]"></span>
                     <span className="h-2 w-2 bg-[#003561]/50 rounded-full animate-bounce [animation-delay:-0.15s]"></span>
@@ -580,8 +583,11 @@ export default function AiAssistant({
             )}
             {messages.length === 0 && !isLoading && (
               <div className="flex items-start gap-2.5">
-                {renderMascotAvatar()}
-                <div className="rounded-2xl rounded-tl-sm px-4 py-3.5 max-w-[88%] bg-[#EAF3F8]/75">
+                {!embedded && renderMascotAvatar()}
+                <div className={cn(
+                  "rounded-2xl rounded-tl-sm px-4 py-3.5 bg-[#EAF3F8]/80",
+                  embedded ? "max-w-[94%]" : "max-w-[88%]"
+                )}>
                   <p className="text-sm text-[#191c1f] leading-relaxed">{getPersonalizedGreeting()}</p>
                   <div className="mt-3 flex flex-wrap gap-2">
                     {initialFollowUps.map((q, i) => (

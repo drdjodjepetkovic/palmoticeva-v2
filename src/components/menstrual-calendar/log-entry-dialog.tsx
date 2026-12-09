@@ -2,17 +2,37 @@
 
 import { useState, useEffect, useMemo } from 'react';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogClose } from '@/components/ui/dialog';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+  DialogClose,
+} from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Calendar } from '@/components/ui/calendar';
-import { Heart, Droplet, Frown, Smile, Sun, Moon, UserCheck, ShieldAlert, CalendarIcon } from 'lucide-react';
+import {
+  Heart,
+  Droplet,
+  Frown,
+  Smile,
+  Sun,
+  Moon,
+  UserCheck,
+  ShieldAlert,
+  CalendarIcon,
+  CheckCircle2,
+  Trash2,
+} from 'lucide-react';
 import { format } from 'date-fns';
 import { cn } from '@/lib/utils';
 import type { Cycle, DailyEvent, TrackingMode } from '@/types/user';
 import type { LanguageCode } from '@/types/content';
 import { enUS, sr, srLatn, ru, type Locale } from 'date-fns/locale';
 import {
+  addCalendarDays,
   diffCalendarDays,
   fromPickerDate,
   getTodayBelgrade,
@@ -28,16 +48,133 @@ const localeMap: Record<LanguageCode, Locale> = {
   ru: ru,
 };
 
+const DIALOG_COPY: Record<
+  LanguageCode,
+  {
+    activePeriodTitle: string;
+    loggedPeriodTitle: string;
+    startedOn: string;
+    endedOn: string;
+    ongoingBadge: string;
+    markEndedToday: string;
+    markEndedOnThisDay: string;
+    quickDurationLabel: string;
+    stillOngoing: string;
+    pickExactEnd: string;
+    startNewHere: string;
+    startPeriodPrimary: string;
+    optionalEndHint: string;
+    futureHint: string;
+    daysShort: string;
+    endDateLabel: string;
+    startDateLabel: string;
+    clearEnd: string;
+    removeEntry: string;
+    dayPrefix: string;
+  }
+> = {
+  'se-lat': {
+    activePeriodTitle: 'Menstruacija u toku',
+    loggedPeriodTitle: 'Zabeležena menstruacija',
+    startedOn: 'Početak',
+    endedOn: 'Kraj',
+    ongoingBadge: 'u toku',
+    markEndedToday: 'Menstruacija se završila ovog dana',
+    markEndedOnThisDay: 'Označi ovaj dan kao kraj menstruacije',
+    quickDurationLabel: 'Brz izbor trajanja (ili tačan datum kraja):',
+    stillOngoing: 'Još traje',
+    pickExactEnd: 'Izaberi tačan datum kraja',
+    startNewHere: 'Ili zabeleži novi početak',
+    startPeriodPrimary: 'Menstruacija je počela ovog dana',
+    optionalEndHint: 'Ako je već završena, možete odmah izabrati trajanje:',
+    futureHint: 'Početak menstruacije može se zabeležiti zaključno sa današnjim danom.',
+    daysShort: 'd',
+    endDateLabel: 'Kraj menstruacije (opciono)',
+    startDateLabel: 'Početak menstruacije',
+    clearEnd: 'Još traje (ukloni kraj)',
+    removeEntry: 'Ukloni unos',
+    dayPrefix: 'dan',
+  },
+  se: {
+    activePeriodTitle: 'Менструација у току',
+    loggedPeriodTitle: 'Забележена менструација',
+    startedOn: 'Почетак',
+    endedOn: 'Крај',
+    ongoingBadge: 'у току',
+    markEndedToday: 'Менструација се завршила овог дана',
+    markEndedOnThisDay: 'Означи овај дан као крај менструације',
+    quickDurationLabel: 'Брз избор трајања (или тачан датум краја):',
+    stillOngoing: 'Још траје',
+    pickExactEnd: 'Изабери тачан датум краја',
+    startNewHere: 'Или забележи нови почетак',
+    startPeriodPrimary: 'Менструација је почела овог дана',
+    optionalEndHint: 'Ако је већ завршена, можете одмах изабрати трајање:',
+    futureHint: 'Почетак менструације може се забележити закључно са данашњим даном.',
+    daysShort: 'д',
+    endDateLabel: 'Крај менструације (опционо)',
+    startDateLabel: 'Почетак менструације',
+    clearEnd: 'Још траје (уклони крај)',
+    removeEntry: 'Уклони унос',
+    dayPrefix: 'дан',
+  },
+  en: {
+    activePeriodTitle: 'Period in progress',
+    loggedPeriodTitle: 'Logged period',
+    startedOn: 'Started',
+    endedOn: 'Ended',
+    ongoingBadge: 'ongoing',
+    markEndedToday: 'Period ended on this day',
+    markEndedOnThisDay: 'Mark this day as period end',
+    quickDurationLabel: 'Quick duration (or pick exact end date):',
+    stillOngoing: 'Still ongoing',
+    pickExactEnd: 'Pick exact end date',
+    startNewHere: 'Or log a separate new start',
+    startPeriodPrimary: 'Period started on this day',
+    optionalEndHint: 'If it already ended, pick duration right away:',
+    futureHint: 'Period start can only be logged up to today.',
+    daysShort: 'd',
+    endDateLabel: 'Period end (optional)',
+    startDateLabel: 'Period start',
+    clearEnd: 'Still ongoing (clear end)',
+    removeEntry: 'Remove entry',
+    dayPrefix: 'day',
+  },
+  ru: {
+    activePeriodTitle: 'Менструация идет',
+    loggedPeriodTitle: 'Отмеченная менструация',
+    startedOn: 'Начало',
+    endedOn: 'Конец',
+    ongoingBadge: 'идет',
+    markEndedToday: 'Менструация закончилась в этот день',
+    markEndedOnThisDay: 'Отметить этот день как окончание',
+    quickDurationLabel: 'Быстрый выбор длительности (или точная дата):',
+    stillOngoing: 'Еще идет',
+    pickExactEnd: 'Выбрать точную дату окончания',
+    startNewHere: 'Или отметить новое начало',
+    startPeriodPrimary: 'Менструация началась в этот день',
+    optionalEndHint: 'Если уже закончилась, выберите длительность:',
+    futureHint: 'Начало менструации можно отметить не позднее сегодняшнего дня.',
+    daysShort: 'д',
+    endDateLabel: 'Конец менструации (необязательно)',
+    startDateLabel: 'Начало менструации',
+    clearEnd: 'Еще идет (сбросить конец)',
+    removeEntry: 'Удалить запись',
+    dayPrefix: 'день',
+  },
+};
+
 interface LogEntryDialogProps {
   isOpen: boolean;
   onOpenChange: (isOpen: boolean) => void;
   day: Date | null;
   suggestedDate?: Date | null;
   cycles: Cycle[];
+  avgPeriodLength?: number;
   event?: DailyEvent;
   onSaveEvent: (event: DailyEvent) => void;
   onPeriodLog: (startDate: Date, endDate?: Date | null) => void;
   onPeriodEndToggle: (endDate: Date, cycleId: string) => void;
+  onUpdateCycleEnd?: (cycleId: string, endDate: Date | null) => void;
   t: (key: string) => string;
   language: LanguageCode;
   trackingMode: TrackingMode;
@@ -49,10 +186,12 @@ export function LogEntryDialog({
   day,
   suggestedDate,
   cycles,
+  avgPeriodLength = 5,
   event,
   onSaveEvent,
   onPeriodLog,
   onPeriodEndToggle,
+  onUpdateCycleEnd,
   t,
   language,
   trackingMode,
@@ -60,11 +199,15 @@ export function LogEntryDialog({
   const [currentEvent, setCurrentEvent] = useState<Omit<DailyEvent, 'date' | 'id'>>({});
   const [startDate, setStartDate] = useState<Date | undefined>();
   const [endDate, setEndDate] = useState<Date | undefined>();
+  const [newStartDuration, setNewStartDuration] = useState<number | null>(null);
   const [isStartCalendarOpen, setIsStartCalendarOpen] = useState(false);
   const [isEndCalendarOpen, setIsEndCalendarOpen] = useState(false);
+  const [isInlineEndPickerOpen, setIsInlineEndPickerOpen] = useState(false);
 
-  const locale = localeMap[language] || srLatn;
-  const today = getTodayBelgrade();
+  const langKey: LanguageCode = language in DIALOG_COPY ? language : 'se-lat';
+  const copy = DIALOG_COPY[langKey];
+  const locale = localeMap[langKey] || srLatn;
+  const today = useMemo(() => getTodayBelgrade(), []);
 
   useEffect(() => {
     if (event) {
@@ -84,7 +227,8 @@ export function LogEntryDialog({
       setStartDate(undefined);
     }
     setEndDate(undefined);
-  }, [event, isOpen, day, suggestedDate]);
+    setNewStartDuration(null);
+  }, [event, isOpen, day, suggestedDate, today]);
 
   const handleSave = () => {
     if (!day) return;
@@ -103,38 +247,40 @@ export function LogEntryDialog({
     setCurrentEvent((prev) => ({ ...prev, [symptom]: !prev[symptom] }));
   };
 
-  const generalSymptoms: { key: keyof Omit<DailyEvent, 'date' | 'id'>; icon: React.ElementType; label: string }[] = [
-    { key: 'routineCheckup', icon: UserCheck, label: t('symptomRoutineCheckup') },
-    { key: 'problemCheckup', icon: ShieldAlert, label: t('symptomProblemCheckup') },
-  ];
-
-  const cycleSymptoms: { key: keyof Omit<DailyEvent, 'date' | 'id'>; icon: React.ElementType; label: string }[] = [
-    { key: 'intercourse', icon: Heart, label: t('symptomIntercourse') },
-    { key: 'pain', icon: Frown, label: t('symptomPain') },
-    { key: 'spotting', icon: Droplet, label: t('symptomSpotting') },
-    { key: 'mood', icon: Smile, label: t('symptomMood') },
-  ];
-
-  const menopauseSymptoms: { key: keyof Omit<DailyEvent, 'date' | 'id'>; icon: React.ElementType; label: string }[] = [
-    { key: 'hotFlashes', icon: Sun, label: t('symptomHotFlashes') },
-    { key: 'insomnia', icon: Moon, label: t('symptomInsomnia') },
-    { key: 'mood', icon: Smile, label: t('symptomMood') },
-    { key: 'spotting', icon: Droplet, label: t('symptomSpotting') },
-  ];
-
   const symptomConfig = useMemo(() => {
-    let modeSymptoms: { key: keyof Omit<DailyEvent, 'date' | 'id'>; icon: React.ElementType; label: string }[] = [];
-    if (trackingMode === 'cycling') modeSymptoms = cycleSymptoms;
-    else if (trackingMode === 'menopause') modeSymptoms = menopauseSymptoms;
-    return [...generalSymptoms, ...modeSymptoms];
+    const general: {
+      key: keyof Omit<DailyEvent, 'date' | 'id'>;
+      icon: React.ElementType;
+      label: string;
+    }[] = [
+      { key: 'routineCheckup', icon: UserCheck, label: t('symptomRoutineCheckup') },
+      { key: 'problemCheckup', icon: ShieldAlert, label: t('symptomProblemCheckup') },
+    ];
+    if (trackingMode === 'cycling') {
+      return [
+        ...general,
+        { key: 'intercourse' as const, icon: Heart, label: t('symptomIntercourse') },
+        { key: 'pain' as const, icon: Frown, label: t('symptomPain') },
+        { key: 'spotting' as const, icon: Droplet, label: t('symptomSpotting') },
+        { key: 'mood' as const, icon: Smile, label: t('symptomMood') },
+      ];
+    }
+    if (trackingMode === 'menopause') {
+      return [
+        ...general,
+        { key: 'hotFlashes' as const, icon: Sun, label: t('symptomHotFlashes') },
+        { key: 'insomnia' as const, icon: Moon, label: t('symptomInsomnia') },
+        { key: 'mood' as const, icon: Smile, label: t('symptomMood') },
+        { key: 'spotting' as const, icon: Droplet, label: t('symptomSpotting') },
+      ];
+    }
+    return general;
   }, [trackingMode, t]);
 
   if (day) {
     const dayStart = toCalendarDate(day);
     const isFutureDay = diffCalendarDays(dayStart, today) > 0;
 
-    // Sort newest first so we only ever attach an end date to the immediately preceding cycle
-    // and never reach back into an unrelated 90-day-old cycle.
     const sortedRegularCycles = cycles
       .filter((c) => c.type === 'regular')
       .slice()
@@ -145,65 +291,268 @@ export function LogEntryDialog({
       (c) => diffCalendarDays(dayStart, c.startDate) > 0
     );
 
+    const activeWindow = Math.max(10, (avgPeriodLength || 5) + 4);
     const cycleContainingDay =
-      latestPrecedingCycle &&
+      cycleOnDay ||
+      (latestPrecedingCycle &&
       ((latestPrecedingCycle.endDate &&
         diffCalendarDays(latestPrecedingCycle.endDate, dayStart) >= 0) ||
-        diffCalendarDays(dayStart, latestPrecedingCycle.startDate) <= 14)
+        (!latestPrecedingCycle.endDate &&
+          diffCalendarDays(dayStart, latestPrecedingCycle.startDate) <= activeWindow))
         ? latestPrecedingCycle
-        : undefined;
+        : undefined);
 
-    const handlePeriodButtonClick = () => {
-      onPeriodLog(dayStart);
+    const currentDuration = cycleContainingDay
+      ? cycleContainingDay.endDate
+        ? diffCalendarDays(cycleContainingDay.endDate, cycleContainingDay.startDate) + 1
+        : diffCalendarDays(dayStart, cycleContainingDay.startDate) + 1
+      : null;
+
+    const handleStartNewPeriod = () => {
+      let computedEnd: Date | null = null;
+      if (newStartDuration && newStartDuration >= 1) {
+        const candidateEnd = addCalendarDays(dayStart, newStartDuration - 1);
+        computedEnd = diffCalendarDays(candidateEnd, today) > 0 ? today : candidateEnd;
+      }
+      onPeriodLog(dayStart, computedEnd);
       onOpenChange(false);
     };
 
-    const handlePeriodEndClick = () => {
-      if (!cycleContainingDay) return;
-      onPeriodEndToggle(dayStart, cycleContainingDay.id);
-      onOpenChange(false);
+    const handleApplyEndDate = (targetCycle: Cycle, nextEnd: Date | null) => {
+      if (onUpdateCycleEnd) {
+        onUpdateCycleEnd(targetCycle.id, nextEnd);
+        onOpenChange(false);
+        return;
+      }
+      if (nextEnd) {
+        onPeriodEndToggle(nextEnd, targetCycle.id);
+        onOpenChange(false);
+      }
+    };
+
+    const handleQuickDurationForActive = (targetCycle: Cycle, daysCount: number) => {
+      const candidateEnd = addCalendarDays(targetCycle.startDate, daysCount - 1);
+      if (diffCalendarDays(candidateEnd, today) > 0) {
+        // Cannot end in the future — cap to today
+        handleApplyEndDate(targetCycle, today);
+      } else {
+        handleApplyEndDate(targetCycle, candidateEnd);
+      }
     };
 
     return (
       <Dialog open={isOpen} onOpenChange={onOpenChange}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>
-              {t('logForDate')} {format(dayStart, 'PPP', { locale })}
+        <DialogContent className="max-w-md w-[calc(100vw-1.5rem)] max-h-[88vh] overflow-y-auto rounded-2xl border-0 p-5 sm:p-6">
+          <DialogHeader className="text-left">
+            <DialogTitle className="font-headline text-lg sm:text-xl font-normal text-[#003561]">
+              {t('logForDate')} {format(dayStart, 'd. MMM yyyy.', { locale })}
             </DialogTitle>
           </DialogHeader>
-          <div className="py-4 space-y-6">
+
+          <div className="py-2 space-y-5">
             {trackingMode === 'cycling' && (
               <div className="space-y-3">
-                <Button
-                  onClick={handlePeriodButtonClick}
-                  disabled={isFutureDay && !cycleOnDay}
-                  variant={cycleOnDay ? 'destructive' : 'default'}
-                  className="w-full"
-                >
-                  {cycleOnDay ? t('removePeriodLog') : t('logPeriodStart')}
-                </Button>
-                {cycleContainingDay && !cycleOnDay && !isFutureDay && (
-                  <Button onClick={handlePeriodEndClick} variant="outline" className="w-full">
-                    {t(
-                      cycleContainingDay.endDate &&
-                        isSameCalendarDay(cycleContainingDay.endDate, dayStart)
-                        ? 'changePeriodEnd'
-                        : 'logPeriodEnd'
+                {cycleContainingDay ? (
+                  <div className="rounded-2xl bg-[#FDF4D7]/80 p-4 space-y-3 border border-[#F2C94C]/50">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-semibold uppercase tracking-wider text-[#003561]">
+                          {cycleContainingDay.endDate
+                            ? copy.loggedPeriodTitle
+                            : copy.activePeriodTitle}
+                        </p>
+                        <p className="text-sm font-semibold text-[#003561] mt-0.5">
+                          {copy.startedOn}: {format(cycleContainingDay.startDate, 'dd.MM.yyyy.')}
+                          {' · '}
+                          {cycleContainingDay.endDate
+                            ? `${copy.endedOn}: ${format(cycleContainingDay.endDate, 'dd.MM.yyyy.')}`
+                            : `${currentDuration}. ${copy.dayPrefix} (${copy.ongoingBadge})`}
+                        </p>
+                      </div>
+                      {cycleOnDay && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onPeriodLog(dayStart);
+                            onOpenChange(false);
+                          }}
+                          title={copy.removeEntry}
+                          className="text-[#C86D6D] hover:text-[#a64b4b] p-1.5 rounded-lg hover:bg-white/60 transition-colors"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      )}
+                    </div>
+
+                    {!isFutureDay && (
+                      <>
+                        {/* Primary 1-tap End Period CTA (Flo / Clue style) */}
+                        <Button
+                          type="button"
+                          onClick={() => handleApplyEndDate(cycleContainingDay, dayStart)}
+                          className="w-full h-10 rounded-xl bg-[#003561] hover:bg-[#004175] text-white font-semibold text-xs sm:text-sm"
+                        >
+                          <CheckCircle2 className="h-4 w-4 mr-2 text-[#F2C94C]" />
+                          {isSameCalendarDay(dayStart, today)
+                            ? copy.markEndedToday
+                            : copy.markEndedOnThisDay}
+                        </Button>
+
+                        {/* Quick duration chips + exact end date picker */}
+                        <div className="space-y-2 pt-1">
+                          <p className="text-[11px] font-medium text-[#42474f]">
+                            {copy.quickDurationLabel}
+                          </p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {[3, 4, 5, 6, 7].map((d) => {
+                              const targetEnd = addCalendarDays(cycleContainingDay.startDate, d - 1);
+                              const disabledFuture = diffCalendarDays(targetEnd, today) > 0;
+                              const isSelected =
+                                cycleContainingDay.endDate &&
+                                diffCalendarDays(
+                                  cycleContainingDay.endDate,
+                                  cycleContainingDay.startDate
+                                ) +
+                                  1 ===
+                                  d;
+                              return (
+                                <button
+                                  key={d}
+                                  type="button"
+                                  disabled={disabledFuture}
+                                  onClick={() => handleQuickDurationForActive(cycleContainingDay, d)}
+                                  className={cn(
+                                    'px-3 py-1.5 rounded-full text-xs font-semibold transition-colors',
+                                    isSelected
+                                      ? 'bg-[#003561] text-white'
+                                      : 'bg-white text-[#003561] hover:bg-[#003561]/10',
+                                    disabledFuture && 'opacity-40 cursor-not-allowed'
+                                  )}
+                                >
+                                  {d}
+                                  {copy.daysShort}
+                                </button>
+                              );
+                            })}
+
+                            <Popover
+                              open={isInlineEndPickerOpen}
+                              onOpenChange={setIsInlineEndPickerOpen}
+                            >
+                              <PopoverTrigger asChild>
+                                <button
+                                  type="button"
+                                  className="px-3 py-1.5 rounded-full text-xs font-semibold bg-white text-[#003561] hover:bg-[#003561]/10 inline-flex items-center gap-1"
+                                >
+                                  <CalendarIcon className="h-3.5 w-3.5" />
+                                  {copy.pickExactEnd}
+                                </button>
+                              </PopoverTrigger>
+                              <PopoverContent className="w-auto p-0" align="start">
+                                <Calendar
+                                  mode="single"
+                                  selected={cycleContainingDay.endDate || undefined}
+                                  onSelect={(picked) => {
+                                    if (picked) {
+                                      handleApplyEndDate(cycleContainingDay, fromPickerDate(picked));
+                                    }
+                                    setIsInlineEndPickerOpen(false);
+                                  }}
+                                  disabled={(date) => {
+                                    const d = fromPickerDate(date);
+                                    return (
+                                      diffCalendarDays(d, cycleContainingDay.startDate) < 0 ||
+                                      diffCalendarDays(d, today) > 0
+                                    );
+                                  }}
+                                  initialFocus
+                                  locale={locale}
+                                  weekStartsOn={1}
+                                />
+                              </PopoverContent>
+                            </Popover>
+                          </div>
+
+                          {cycleContainingDay.endDate && (
+                            <button
+                              type="button"
+                              onClick={() => handleApplyEndDate(cycleContainingDay, null)}
+                              className="text-[11px] font-medium text-[#007A82] hover:underline"
+                            >
+                              {copy.clearEnd}
+                            </button>
+                          )}
+                        </div>
+                      </>
                     )}
-                  </Button>
-                )}
-                {isFutureDay && !cycleOnDay && (
-                  <p className="text-xs text-muted-foreground text-center">
-                    Početak menstruacije može se zabeležiti zaključno sa današnjim danom.
-                  </p>
+                  </div>
+                ) : (
+                  <div className="rounded-2xl bg-[#EAF3F8]/75 p-4 space-y-3">
+                    <Button
+                      type="button"
+                      onClick={handleStartNewPeriod}
+                      disabled={isFutureDay}
+                      className="w-full h-11 rounded-xl bg-[#C86D6D] hover:bg-[#b55c5c] text-white font-semibold"
+                    >
+                      <Droplet className="h-4 w-4 mr-2" />
+                      {copy.startPeriodPrimary}
+                    </Button>
+
+                    {!isFutureDay && diffCalendarDays(today, dayStart) >= 2 && (
+                      <div className="space-y-1.5">
+                        <p className="text-[11px] text-[#42474f]">{copy.optionalEndHint}</p>
+                        <div className="flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setNewStartDuration(null)}
+                            className={cn(
+                              'px-2.5 py-1 rounded-full text-xs font-semibold transition-colors',
+                              newStartDuration === null
+                                ? 'bg-[#003561] text-white'
+                                : 'bg-white text-[#003561]'
+                            )}
+                          >
+                            {copy.stillOngoing}
+                          </button>
+                          {[3, 4, 5, 6, 7].map((d) => {
+                            const disabledFuture =
+                              diffCalendarDays(addCalendarDays(dayStart, d - 1), today) > 0;
+                            return (
+                              <button
+                                key={d}
+                                type="button"
+                                disabled={disabledFuture}
+                                onClick={() => setNewStartDuration(d)}
+                                className={cn(
+                                  'px-2.5 py-1 rounded-full text-xs font-semibold transition-colors',
+                                  newStartDuration === d
+                                    ? 'bg-[#003561] text-white'
+                                    : 'bg-white text-[#003561]',
+                                  disabledFuture && 'opacity-40 cursor-not-allowed'
+                                )}
+                              >
+                                {d}
+                                {copy.daysShort}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {isFutureDay && (
+                      <p className="text-xs text-[#42474f] text-center">{copy.futureHint}</p>
+                    )}
+                  </div>
                 )}
               </div>
             )}
 
             {symptomConfig.length > 0 && (
               <div>
-                <Label>{t('logSymptoms')}</Label>
+                <Label className="text-xs font-semibold uppercase tracking-wider text-[#003561]">
+                  {t('logSymptoms')}
+                </Label>
                 <div className="grid grid-cols-2 gap-2 mt-2">
                   {symptomConfig.map(({ key, icon: Icon, label }) => (
                     <Button
@@ -212,8 +561,8 @@ export function LogEntryDialog({
                       variant="outline"
                       onClick={() => handleSymptomToggle(key)}
                       className={cn(
-                        'h-16 flex-col gap-1',
-                        currentEvent[key] && 'bg-primary/20 border-primary'
+                        'h-14 flex-col gap-1 rounded-xl border-[#003561]/12 text-[#003561]',
+                        currentEvent[key] && 'bg-[#FDF4D7] border-[#F2C94C] font-semibold'
                       )}
                     >
                       <Icon className="h-4 w-4" />
@@ -224,11 +573,16 @@ export function LogEntryDialog({
               </div>
             )}
           </div>
-          <DialogFooter className="sm:justify-end">
+
+          <DialogFooter className="gap-2 sm:justify-end">
             <DialogClose asChild>
-              <Button variant="outline">{t('cancel')}</Button>
+              <Button variant="outline" className="rounded-xl">
+                {t('cancel')}
+              </Button>
             </DialogClose>
-            <Button onClick={handleSave}>{t('save')}</Button>
+            <Button onClick={handleSave} className="rounded-xl">
+              {t('save')}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -237,19 +591,21 @@ export function LogEntryDialog({
 
   return (
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{t('log_new_cycle_title') || 'Unos Novog Ciklusa'}</DialogTitle>
+      <DialogContent className="max-w-md w-[calc(100vw-1.5rem)] rounded-2xl border-0 p-5 sm:p-6">
+        <DialogHeader className="text-left">
+          <DialogTitle className="font-headline text-xl font-normal text-[#003561]">
+            {t('log_new_cycle_title') || 'Unos Novog Ciklusa'}
+          </DialogTitle>
         </DialogHeader>
-        <div className="py-4 space-y-4">
+        <div className="py-3 space-y-4">
           <div className="space-y-2">
-            <Label>{t('period_start_date_label') || 'Početak menstruacije'}</Label>
+            <Label>{t('period_start_date_label') || copy.startDateLabel}</Label>
             <Popover open={isStartCalendarOpen} onOpenChange={setIsStartCalendarOpen}>
               <PopoverTrigger asChild>
                 <Button
                   variant="outline"
                   className={cn(
-                    'w-full justify-start text-left font-normal',
+                    'w-full justify-start text-left font-normal rounded-xl',
                     !startDate && 'text-muted-foreground'
                   )}
                 >
@@ -278,13 +634,13 @@ export function LogEntryDialog({
             </Popover>
           </div>
           <div className="space-y-2">
-            <Label>Kraj menstruacije (opciono)</Label>
+            <Label>{copy.endDateLabel}</Label>
             <Popover open={isEndCalendarOpen} onOpenChange={setIsEndCalendarOpen}>
               <PopoverTrigger asChild>
                 <Button
                   variant="outline"
                   className={cn(
-                    'w-full justify-start text-left font-normal',
+                    'w-full justify-start text-left font-normal rounded-xl',
                     !endDate && 'text-muted-foreground'
                   )}
                 >
@@ -320,11 +676,13 @@ export function LogEntryDialog({
             </Popover>
           </div>
         </div>
-        <DialogFooter className="sm:justify-end">
+        <DialogFooter className="gap-2 sm:justify-end">
           <DialogClose asChild>
-            <Button variant="outline">{t('cancel')}</Button>
+            <Button variant="outline" className="rounded-xl">
+              {t('cancel')}
+            </Button>
           </DialogClose>
-          <Button onClick={handleSaveNewCycle} disabled={!startDate}>
+          <Button onClick={handleSaveNewCycle} disabled={!startDate} className="rounded-xl">
             {t('save')}
           </Button>
         </DialogFooter>

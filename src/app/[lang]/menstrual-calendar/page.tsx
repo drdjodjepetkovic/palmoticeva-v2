@@ -371,6 +371,39 @@ function MenstrualCalendarClient() {
     emit(UserEventType.MascotReact, { mood: 'wink', durationMs: 3500 });
   };
 
+  const handleUpdateCycleEnd = async (cycleIdToUpdate: string, nextEnd: Date | null) => {
+    const normalizedEnd = nextEnd ? toCalendarDate(nextEnd) : null;
+    if (normalizedEnd && diffCalendarDays(normalizedEnd, today) > 0) {
+      toast({
+        variant: 'destructive',
+        title: 'Nevažeći datum',
+        description: 'Kraj menstruacije ne može biti u budućnosti.',
+      });
+      return;
+    }
+
+    const newCycles = cycles.map((c) =>
+      c.id === cycleIdToUpdate ? { ...c, endDate: normalizedEnd } : c
+    );
+
+    const { newAvgCycleLength, newAvgPeriodLength } = recalculateAverages(
+      newCycles,
+      avgCycleLength,
+      avgPeriodLength
+    );
+
+    setCycles(newCycles);
+    setAvgCycleLength(newAvgCycleLength);
+    setAvgPeriodLength(newAvgPeriodLength);
+    await saveCycleData({
+      cycles: newCycles,
+      avgCycleLength: newAvgCycleLength,
+      avgPeriodLength: newAvgPeriodLength,
+    });
+    setIsLogDialogOpen(false);
+    emit(UserEventType.MascotReact, { mood: 'wink', durationMs: 3500 });
+  };
+
   const periodDays = useMemo(() => {
     const days = new Set<string>();
     if (avgPeriodLength === 0 && cycles.length === 0) return days;
@@ -737,10 +770,12 @@ function MenstrualCalendarClient() {
         day={selectedDay}
         suggestedDate={suggestedNewCycleDate}
         cycles={cycles}
+        avgPeriodLength={avgPeriodLength}
         event={selectedDay ? dailyEvents[toBelgradeDateKey(selectedDay)] : undefined}
         onSaveEvent={saveEventData}
         onPeriodLog={handlePeriodLog}
         onPeriodEndToggle={handlePeriodEndToggle}
+        onUpdateCycleEnd={handleUpdateCycleEnd}
         t={t}
         language={language}
         trackingMode={userProfile?.trackingMode || 'cycling'}

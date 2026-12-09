@@ -106,7 +106,7 @@ export function CycleStats({
     const intervals: { id: string; label: string; length: number; isOutlier: boolean }[] = [];
     for (let i = 1; i < regular.length; i++) {
       const len = diffCalendarDays(regular[i].startDate, regular[i - 1].startDate);
-      if (len >= 12 && len <= 90) {
+      if (len >= 15 && len <= 60) {
         intervals.push({
           id: regular[i - 1].id,
           label: format(regular[i - 1].startDate, 'MMM', { locale }),

@@ -88,6 +88,97 @@ export function isSameCalendarDay(a: Date, b: Date): boolean {
   return toBelgradeDateKey(a) === toBelgradeDateKey(b);
 }
 
+export type CycleIntervalStatus =
+  | 'ongoing'
+  | 'normal'
+  | 'short_cycle'
+  | 'long_cycle'
+  | 'short_gap'
+  | 'tracking_gap';
+
+export interface CycleDisplayMeta {
+  isActuallyOngoing: boolean;
+  effectiveEndDate: Date | null;
+  isEstimatedEnd: boolean;
+  bleedingDays: number;
+  intervalDays: number | null;
+  intervalStatus: CycleIntervalStatus;
+}
+
+/**
+ * Industry-standard (Flo / Clue / Apple Health) display and clinical metadata for a regular cycle:
+ * - Only the most recent cycle with endDate=null AND started within <= max(10, avgPeriod+4) days
+ *   is treated as truly "ongoing" ("u toku").
+ * - Older cycles with endDate=null auto-close to an estimated end date (start + avgPeriod - 1,
+ *   clamped before nextCycle - 1 and today) so 2024/2025 entries never display as "u toku".
+ * - Intervals > 60 days are classified as tracking gaps (not 464-day cycles); intervals < 14 days
+ *   are flagged as short gaps (possible accidental end-date entry or intermenstrual bleeding).
+ */
+export function getCycleDisplayMeta(
+  cycle: Cycle,
+  nextCycle: Cycle | undefined,
+  avgPeriodLength: number,
+  today: Date = getTodayBelgrade()
+): CycleDisplayMeta {
+  const safeAvgPeriod = Math.max(1, Math.min(10, avgPeriodLength || 5));
+  const daysSinceStart = diffCalendarDays(today, cycle.startDate);
+  const ongoingWindow = Math.max(10, safeAvgPeriod + 4);
+
+  const isActuallyOngoing =
+    !nextCycle &&
+    !cycle.endDate &&
+    daysSinceStart >= 0 &&
+    daysSinceStart <= ongoingWindow;
+
+  let effectiveEndDate: Date | null = null;
+  let isEstimatedEnd = false;
+  let bleedingDays = safeAvgPeriod;
+
+  if (cycle.endDate) {
+    effectiveEndDate = cycle.endDate;
+    isEstimatedEnd = false;
+    bleedingDays = Math.max(1, diffCalendarDays(cycle.endDate, cycle.startDate) + 1);
+  } else if (isActuallyOngoing) {
+    effectiveEndDate = null;
+    isEstimatedEnd = false;
+    bleedingDays = Math.max(1, daysSinceStart + 1);
+  } else {
+    let estEnd = addCalendarDays(cycle.startDate, safeAvgPeriod - 1);
+    if (nextCycle) {
+      const dayBeforeNext = addCalendarDays(nextCycle.startDate, -1);
+      if (diffCalendarDays(estEnd, dayBeforeNext) > 0) {
+        estEnd = diffCalendarDays(dayBeforeNext, cycle.startDate) >= 0 ? dayBeforeNext : cycle.startDate;
+      }
+    }
+    if (diffCalendarDays(estEnd, today) > 0) {
+      estEnd = today;
+    }
+    effectiveEndDate = estEnd;
+    isEstimatedEnd = true;
+    bleedingDays = Math.max(1, diffCalendarDays(estEnd, cycle.startDate) + 1);
+  }
+
+  const intervalDays = nextCycle ? Math.max(1, diffCalendarDays(nextCycle.startDate, cycle.startDate)) : null;
+
+  let intervalStatus: CycleIntervalStatus = 'ongoing';
+  if (intervalDays !== null) {
+    if (intervalDays > 60) intervalStatus = 'tracking_gap';
+    else if (intervalDays < 14) intervalStatus = 'short_gap';
+    else if (intervalDays < 21) intervalStatus = 'short_cycle';
+    else if (intervalDays > 35) intervalStatus = 'long_cycle';
+    else intervalStatus = 'normal';
+  }
+
+  return {
+    isActuallyOngoing,
+    effectiveEndDate,
+    isEstimatedEnd,
+    bleedingDays,
+    intervalDays,
+    intervalStatus,
+  };
+}
+
 export const recalculateAverages = (
   allCycles: Cycle[],
   currentAvgCycleLength: number,

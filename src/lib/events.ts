@@ -29,6 +29,7 @@ export enum UserEventType {
   // Mascot Assistant
   MascotOpenWithPrompt = 'mascot:open_with_prompt',
   MascotReact = 'mascot:react',
+  MascotDocked = 'mascot:docked',
 }
 
 // Defines the data structure for each event's payload.
@@ -56,4 +57,5 @@ export type UserEventPayload = {
     tip?: string;
     durationMs?: number;
   };
+  [UserEventType.MascotDocked]: { docked: boolean };
 };

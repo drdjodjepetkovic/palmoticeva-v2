@@ -74,6 +74,7 @@ export function MascotAssistant() {
   const [chatLoading, setChatLoading] = useState(false);
   const [bubbleTip, setBubbleTip] = useState<string | null>(null);
   const [queuedPrompt, setQueuedPrompt] = useState<string | null>(null);
+  const [isDocked, setIsDocked] = useState(false);
 
   const moodTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const headerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -98,6 +99,10 @@ export function MascotAssistant() {
   };
 
   useEffect(() => {
+    setIsDocked(false);
+  }, [pathname]);
+
+  useEffect(() => {
     const unsubCycle = on(UserEventType.CycleLogged, () => {
       triggerReaction('wink', copy.cycleSavedTip, 4200);
     });
@@ -118,6 +123,9 @@ export function MascotAssistant() {
       setOpen(true);
       logAnalyticsEvent('mascot_opened_with_prompt', { language });
     });
+    const unsubDocked = on(UserEventType.MascotDocked, (payload) => {
+      setIsDocked(Boolean(payload?.docked));
+    });
 
     return () => {
       unsubCycle();
@@ -125,6 +133,7 @@ export function MascotAssistant() {
       unsubBooking();
       unsubReact();
       unsubOpenPrompt();
+      unsubDocked();
       if (moodTimerRef.current) clearTimeout(moodTimerRef.current);
     };
   }, [on, copy.cycleSavedTip, copy.bookingSentTip, language]);
@@ -155,7 +164,13 @@ export function MascotAssistant() {
 
   return (
     <>
-      <div className="fixed right-4 bottom-20 md:bottom-6 z-40 flex flex-col items-end gap-2 print:hidden">
+      <div
+        className={`fixed right-4 bottom-20 md:bottom-6 z-40 flex flex-col items-end gap-2 print:hidden transition-all duration-300 ease-out ${
+          isDocked && !bubbleTip
+            ? 'opacity-0 scale-50 translate-y-3 pointer-events-none'
+            : 'opacity-100 scale-100 translate-y-0'
+        }`}
+      >
         {bubbleTip && !open && (
           <div className="max-w-[230px] rounded-2xl rounded-br-sm bg-white px-3.5 py-2 text-xs font-medium text-[#003561] shadow-[0_10px_28px_rgba(0,53,97,0.18)] ring-1 ring-[#003561]/10 flex items-center gap-2 animate-in fade-in slide-in-from-bottom-2 duration-200">
             <span className="leading-snug">{bubbleTip}</span>

@@ -6,7 +6,12 @@ import { format } from 'date-fns';
 import type { Cycle } from '@/types/user';
 import type { LanguageCode } from '@/types/content';
 import { enUS, sr, srLatn, ru, type Locale } from 'date-fns/locale';
-import { addCalendarDays, diffCalendarDays, getTodayBelgrade } from '@/lib/cycle-utils';
+import {
+  addCalendarDays,
+  diffCalendarDays,
+  getCycleDisplayMeta,
+  getTodayBelgrade,
+} from '@/lib/cycle-utils';
 
 const localeMap: Record<LanguageCode, Locale> = {
   en: enUS,
@@ -103,25 +108,20 @@ function CycleHistoryItem({
     return null;
   }
 
-  const periodLength = cycle.endDate
-    ? Math.max(1, diffCalendarDays(cycle.endDate, cycle.startDate) + 1)
-    : Math.max(1, avgPeriodLength || 5);
+  const meta = getCycleDisplayMeta(cycle, nextCycle, avgPeriodLength, today);
+  const periodLength = meta.bleedingDays;
+  const rawIntervalLength = meta.intervalDays;
+  const isGap = meta.intervalStatus === 'tracking_gap';
 
-  const rawIntervalLength = nextCycle
-    ? diffCalendarDays(nextCycle.startDate, cycle.startDate)
-    : null;
+  const cycleLength =
+    rawIntervalLength !== null
+      ? Math.max(1, rawIntervalLength)
+      : Math.max(1, diffCalendarDays(today, cycle.startDate) + 1);
 
-  const isGap =
-    rawIntervalLength !== null &&
-    rawIntervalLength > Math.max(45, (avgCycleLength || 28) * 1.5);
-
-  const cycleLength = rawIntervalLength !== null
-    ? Math.max(1, rawIntervalLength)
-    : Math.max(1, diffCalendarDays(today, cycle.startDate) + 1);
-
-  const barScaleLength = rawIntervalLength !== null
-    ? Math.max(15, rawIntervalLength)
-    : Math.max(avgCycleLength || 28, cycleLength);
+  const barScaleLength =
+    rawIntervalLength !== null && rawIntervalLength <= 60
+      ? Math.max(15, rawIntervalLength)
+      : Math.max(avgCycleLength || 28, Math.min(45, cycleLength));
 
   const ovulationDay = Math.max(1, barScaleLength - 14);
   const periodWidth = Math.min(100, Math.max(4, (periodLength / barScaleLength) * 100));
@@ -129,15 +129,36 @@ function CycleHistoryItem({
   const fertileWindowWidth = Math.min(100 - fertileWindowStart, (6 / barScaleLength) * 100);
   const ovulationPosition = Math.max(4, Math.min(96, (ovulationDay / barScaleLength) * 100));
 
-  const rightLabel = rawIntervalLength !== null
-    ? `${cycleLength} ${t('days') || 'dana'}`
-    : langKey === 'en'
-    ? `Day ${cycleLength}`
-    : langKey === 'ru'
-    ? `День ${cycleLength}`
-    : langKey === 'se'
-    ? `Дан ${cycleLength}`
-    : `Dan ${cycleLength}`;
+  const rightLabel =
+    meta.intervalStatus === 'tracking_gap'
+      ? langKey === 'en'
+        ? 'Tracking gap'
+        : langKey === 'ru'
+        ? 'Пауза'
+        : langKey === 'se'
+        ? 'Пауза у уносу'
+        : 'Pauza u unosu'
+      : rawIntervalLength !== null
+      ? `${cycleLength} ${t('days') || 'dana'}`
+      : langKey === 'en'
+      ? `Day ${cycleLength}`
+      : langKey === 'ru'
+      ? `День ${cycleLength}`
+      : langKey === 'se'
+      ? `Дан ${cycleLength}`
+      : `Dan ${cycleLength}`;
+
+  const endDisplayLabel = meta.isActuallyOngoing
+    ? langKey === 'en'
+      ? 'ongoing'
+      : langKey === 'ru'
+      ? 'идёт'
+      : langKey === 'se'
+      ? 'у току'
+      : 'u toku'
+    : meta.effectiveEndDate
+    ? `${meta.isEstimatedEnd ? '~' : ''}${format(meta.effectiveEndDate, 'd. MMM', { locale })}`
+    : '';
 
   const gapSuggestedDate = addCalendarDays(cycle.startDate, Math.round(avgCycleLength || 28));
   const monthDateForQuestion = addCalendarDays(cycle.startDate, Math.round((avgCycleLength || 28) / 2));
@@ -146,18 +167,10 @@ function CycleHistoryItem({
     <div className="space-y-2">
       <div>
         <div className="flex justify-between items-baseline mb-2 gap-2">
-          <div className="font-semibold text-sm">
+          <div className="font-semibold text-sm text-[#003561]">
             {format(cycle.startDate, 'd. MMM yyyy.', { locale })}
             {' – '}
-            {cycle.endDate
-              ? format(cycle.endDate, 'd. MMM', { locale })
-              : langKey === 'en'
-              ? 'ongoing'
-              : langKey === 'ru'
-              ? 'идёт'
-              : langKey === 'se'
-              ? 'у току'
-              : 'u toku'}
+            {endDisplayLabel}
           </div>
           <span className="text-sm text-muted-foreground whitespace-nowrap">{rightLabel}</span>
         </div>

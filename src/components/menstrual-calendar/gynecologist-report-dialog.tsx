@@ -19,7 +19,7 @@ import { UserEventType } from '@/lib/events';
 import { logAnalyticsEvent } from '@/lib/firebase/client';
 import type { Cycle, DailyEvent } from '@/types/user';
 import type { LanguageCode } from '@/types/content';
-import { diffCalendarDays, getTodayBelgrade } from '@/lib/cycle-utils';
+import { diffCalendarDays, getCycleDisplayMeta, getTodayBelgrade } from '@/lib/cycle-utils';
 
 const CLINIC_WHATSAPP_NUMBER = '381693226040';
 
@@ -95,6 +95,9 @@ const REPORT_COPY: Record<
     copied: string;
     daysUnit: string;
     ongoing: string;
+    trackingGap: string;
+    shortGapNote: string;
+    estimatedNote: string;
     sentWinkTip: string;
   }
 > = {
@@ -119,6 +122,9 @@ const REPORT_COPY: Record<
     copied: 'Kopirano!',
     daysUnit: 'dana',
     ongoing: 'u toku',
+    trackingGap: 'pauza u unosu',
+    shortGapNote: 'kratak razmak',
+    estimatedNote: 'Datumi sa oznakom ~ su procena na osnovu prosečnog trajanja jer kraj nije ručno unet.',
     sentWinkTip: 'Izveštaj je spreman za doktora!',
   },
   se: {
@@ -142,6 +148,9 @@ const REPORT_COPY: Record<
     copied: 'Копирано!',
     daysUnit: 'дана',
     ongoing: 'у току',
+    trackingGap: 'пауза у уносу',
+    shortGapNote: 'кратак размак',
+    estimatedNote: 'Датуми са ознаком ~ су процена на основу просечног трајања јер крај није ручно унет.',
     sentWinkTip: 'Извештај је спреман за доктора!',
   },
   en: {
@@ -165,6 +174,9 @@ const REPORT_COPY: Record<
     copied: 'Copied!',
     daysUnit: 'days',
     ongoing: 'ongoing',
+    trackingGap: 'tracking gap',
+    shortGapNote: 'short gap',
+    estimatedNote: 'Dates marked with ~ are estimated from your average duration where no end date was logged.',
     sentWinkTip: 'Report ready for your doctor!',
   },
   ru: {
@@ -188,6 +200,9 @@ const REPORT_COPY: Record<
     copied: 'Скопировано!',
     daysUnit: 'дн.',
     ongoing: 'идет',
+    trackingGap: 'пауза в записях',
+    shortGapNote: 'короткий интервал',
+    estimatedNote: 'Даты со знаком ~ рассчитаны по средней длительности, если окончание не отмечено вручную.',
     sentWinkTip: 'Отчет готов для врача!',
   },
 };
@@ -225,21 +240,40 @@ export function GynecologistReportDialog({
     const rows = regularAsc
       .map((cycle, idx) => {
         const next = regularAsc[idx + 1];
-        const interval = next ? diffCalendarDays(next.startDate, cycle.startDate) : null;
-        const bleed = cycle.endDate
-          ? Math.max(1, diffCalendarDays(cycle.endDate, cycle.startDate) + 1)
-          : null;
+        const meta = getCycleDisplayMeta(cycle, next, avgPeriodLength, today);
+        const endFormatted = meta.isActuallyOngoing
+          ? copy.ongoing
+          : meta.effectiveEndDate
+          ? `${meta.isEstimatedEnd ? '~' : ''}${format(meta.effectiveEndDate, 'dd.MM.yyyy.')}`
+          : copy.ongoing;
+
+        let intervalLabel = '';
+        if (meta.intervalStatus === 'tracking_gap') {
+          intervalLabel = copy.trackingGap;
+        } else if (meta.intervalStatus === 'short_gap' && meta.intervalDays !== null) {
+          intervalLabel = `${meta.intervalDays} ${copy.daysUnit} (${copy.shortGapNote})`;
+        } else if (meta.intervalDays !== null) {
+          intervalLabel = `${meta.intervalDays} ${copy.daysUnit}`;
+        }
+
+        const bleedLabel = meta.isActuallyOngoing
+          ? `${meta.bleedingDays}. ${copy.daysUnit === 'days' ? 'day' : 'dan'}`
+          : `${meta.isEstimatedEnd ? '~' : ''}${meta.bleedingDays}d`;
+
         return {
           id: cycle.id,
           startFormatted: format(cycle.startDate, 'dd.MM.yyyy.'),
-          endFormatted: cycle.endDate ? format(cycle.endDate, 'dd.MM.yyyy.') : copy.ongoing,
-          bleed,
-          interval,
+          endFormatted,
+          bleedLabel,
+          intervalLabel,
+          isEstimatedEnd: meta.isEstimatedEnd,
+          isWarning: meta.intervalStatus === 'short_gap',
         };
       })
       .reverse()
       .slice(0, 6);
 
+    const hasAnyEstimated = rows.some((r) => r.isEstimatedEnd);
     const lastPeriodDateStr = rows[0]?.startFormatted || '—';
 
     // Aggregate symptoms logged in last 90 days
@@ -261,8 +295,8 @@ export function GynecologistReportDialog({
       ([label, count]) => `${label} (${count}×)`
     );
 
-    return { rows, lastPeriodDateStr, symptomSummary };
-  }, [cycles, dailyEvents, langKey, today, copy.ongoing]);
+    return { rows, lastPeriodDateStr, symptomSummary, hasAnyEstimated };
+  }, [cycles, dailyEvents, avgPeriodLength, langKey, today, copy]);
 
   const plainTextReport = useMemo(() => {
     const lines = [
@@ -277,9 +311,9 @@ export function GynecologistReportDialog({
       `${copy.lastCyclesHeading}:`,
       ...summary.rows.map(
         (r) =>
-          `• ${r.startFormatted} – ${r.endFormatted}${
-            r.bleed ? ` (${r.bleed}d)` : ''
-          }${r.interval ? ` | ciklus: ${r.interval}d` : ''}`
+          `• ${r.startFormatted} – ${r.endFormatted} (${r.bleedLabel})${
+            r.intervalLabel ? ` | ${r.intervalLabel}` : ''
+          }`
       ),
       ``,
       `${copy.symptomsHeading}: ${
@@ -383,13 +417,22 @@ export function GynecologistReportDialog({
                   <span className="font-medium text-[#003561]">
                     {r.startFormatted} – {r.endFormatted}
                   </span>
-                  <span className="text-xs text-[#42474f] whitespace-nowrap">
-                    {r.bleed ? `${r.bleed}d` : '—'}
-                    {r.interval ? ` · ${r.interval} ${copy.daysUnit}` : ''}
+                  <span
+                    className={
+                      r.isWarning
+                        ? 'text-xs text-[#C86D6D] font-medium whitespace-nowrap'
+                        : 'text-xs text-[#42474f] whitespace-nowrap'
+                    }
+                  >
+                    {r.bleedLabel}
+                    {r.intervalLabel ? ` · ${r.intervalLabel}` : ''}
                   </span>
                 </div>
               ))}
             </div>
+            {summary.hasAnyEstimated && (
+              <p className="text-[11px] text-[#42474f] leading-snug">{copy.estimatedNote}</p>
+            )}
           </div>
 
           <div className="rounded-xl bg-[#FDF4D7]/70 p-3.5 text-xs sm:text-sm">

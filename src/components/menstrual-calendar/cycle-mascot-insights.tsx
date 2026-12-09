@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { Sparkles, CalendarPlus, Plus } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
@@ -193,8 +193,26 @@ export function CycleMascotInsights({
   onQuickLogClick,
 }: CycleMascotInsightsProps) {
   const { emit } = useEventBus();
+  const cardRef = useRef<HTMLDivElement | null>(null);
   const langKey: LanguageCode = language in INSIGHT_COPY ? language : 'se-lat';
   const copy = INSIGHT_COPY[langKey];
+
+  // Dock the floating corner mascot whenever this inline mascot card is visible on screen
+  useEffect(() => {
+    const el = cardRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        emit(UserEventType.MascotDocked, { docked: entry.isIntersecting });
+      },
+      { threshold: 0.15 }
+    );
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      emit(UserEventType.MascotDocked, { docked: false });
+    };
+  }, [emit]);
 
   const today = getTodayBelgrade();
   const todayKey = toBelgradeDateKey(today);
@@ -350,20 +368,26 @@ export function CycleMascotInsights({
   };
 
   return (
-    <Card
-      className={
-        analysis.tone === 'alert'
-          ? 'atelier-card border-0 rounded-2xl bg-[#FFF4F4] ring-1 ring-[#C86D6D]/30'
-          : analysis.tone === 'warn'
-          ? 'atelier-card border-0 rounded-2xl bg-[#FDF4D7] ring-1 ring-[#F2C94C]/60'
-          : 'atelier-card border-0 rounded-2xl bg-[#EAF3F8]/80'
-      }
-    >
-      <CardContent className="p-4 sm:p-5">
-        <div className="flex items-start gap-3.5">
-          <div className="h-12 w-12 rounded-full bg-[#003561] p-0.5 ring-2 ring-[#F2C94C]/80 shrink-0 overflow-hidden shadow-sm">
-            <MascotAvatar mood={analysis.mood} animated alt={copy.badge} />
-          </div>
+    <div ref={cardRef}>
+      <Card
+        className={
+          analysis.tone === 'alert'
+            ? 'atelier-card border-0 rounded-2xl bg-[#FFF4F4] ring-1 ring-[#C86D6D]/30'
+            : analysis.tone === 'warn'
+            ? 'atelier-card border-0 rounded-2xl bg-[#FDF4D7] ring-1 ring-[#F2C94C]/60'
+            : 'atelier-card border-0 rounded-2xl bg-[#EAF3F8]/80'
+        }
+      >
+        <CardContent className="p-4 sm:p-5">
+          <div className="flex items-start gap-3.5">
+            <button
+              type="button"
+              onClick={() => emit(UserEventType.MascotOpenWithPrompt, {})}
+              aria-label={copy.badge}
+              className="h-12 w-12 rounded-full bg-[#003561] p-0.5 ring-2 ring-[#F2C94C]/80 shrink-0 overflow-hidden shadow-sm hover:scale-105 active:scale-95 transition-transform"
+            >
+              <MascotAvatar mood={analysis.mood} animated alt={copy.badge} />
+            </button>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[#007A82]">
@@ -416,5 +440,6 @@ export function CycleMascotInsights({
         </div>
       </CardContent>
     </Card>
+    </div>
   );
 }
