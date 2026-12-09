@@ -12,8 +12,6 @@ import type { ServiceCategory } from '@/lib/data/pricelist';
 import Link from 'next/link';
 import { Tooltip, TooltipProvider, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import * as LucideIcons from 'lucide-react';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
-import { db } from '@/lib/firebase/client';
 import { defaultPricelistData } from '@/lib/data/pricelist';
 
 const PDF_URL = "https://firebasestorage.googleapis.com/v0/b/beta-39fae.firebasestorage.app/o/docs%2Fcenovnik-usluga-ginekologija-palmoticeva.pdf?alt=media&token=7c90e489-ffa3-49fa-93b8-77f0b3749e5f";
@@ -30,7 +28,7 @@ const getIcon = (name: string): React.ElementType => {
   return IconComponent || LucideIcons.HelpCircle;
 };
 
-const CATEGORIES_PER_PAGE = 5;
+const CATEGORIES_PER_PAGE = 20;
 
 export default function PricelistPage() {
   const { language } = useLanguage();
@@ -59,28 +57,23 @@ export default function PricelistPage() {
   const fetchContent = useCallback(async () => {
     setIsLoading(true);
     try {
-      const docRef = doc(db, 'page_content', 'pricelist');
-      const docSnap = await getDoc(docRef);
-      let dataToSet: ServiceCategory[] = [];
-      if (docSnap.exists()) {
-        const data = docSnap.data();
-        // Force update if version mismatch
-        if (!data.version || data.version < defaultPricelistData.version) {
-          await setDoc(docRef, defaultPricelistData, { merge: true });
-          dataToSet = defaultPricelistData.categories;
-        } else {
-          dataToSet = data.categories;
-        }
-      } else {
-        await setDoc(docRef, defaultPricelistData, { merge: true });
-        dataToSet = defaultPricelistData.categories;
+      const response = await fetch('/api/pricelist');
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
       }
+      const data = await response.json();
+      const dataToSet: ServiceCategory[] =
+        Array.isArray(data?.categories) && data.categories.length > 0
+          ? data.categories
+          : defaultPricelistData.categories;
       setAllCategories(dataToSet);
-      setVisibleCategories(dataToSet.slice(0, CATEGORIES_PER_PAGE));
-      setHasMore(dataToSet.length > CATEGORIES_PER_PAGE);
+      setVisibleCategories(dataToSet);
+      setHasMore(false);
     } catch (error) {
       console.error("Error fetching pricelist content: ", error);
       setAllCategories(defaultPricelistData.categories);
+      setVisibleCategories(defaultPricelistData.categories);
+      setHasMore(false);
     } finally {
       setIsLoading(false);
     }
@@ -144,7 +137,11 @@ export default function PricelistPage() {
                               {service.slug && (
                                 <Tooltip>
                                   <TooltipTrigger asChild>
-                                    <Link href={`/${language}/articles/${service.slug}`} passHref>
+                                    <Link
+                                      href={`/${language}/articles/${service.slug}`}
+                                      aria-label={`Pročitaj više o usluzi: ${service.name[language] || service.name['se-lat']}`}
+                                      className="inline-flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
+                                    >
                                       <LucideIcons.Newspaper className="h-4 w-4 text-primary hover:text-primary/80 cursor-pointer flex-shrink-0" />
                                     </Link>
                                   </TooltipTrigger>
@@ -156,7 +153,11 @@ export default function PricelistPage() {
                               {(service.description?.[language] || service.description?.['se-lat']) && (
                                 <Tooltip>
                                   <TooltipTrigger asChild>
-                                    <button>
+                                    <button
+                                      type="button"
+                                      aria-label={`Opis usluge: ${service.name[language] || service.name['se-lat']}`}
+                                      className="inline-flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
+                                    >
                                       <LucideIcons.Info className="h-4 w-4 text-muted-foreground flex-shrink-0" />
                                     </button>
                                   </TooltipTrigger>

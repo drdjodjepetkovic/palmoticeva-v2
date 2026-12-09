@@ -8,6 +8,8 @@ import { defaultContent } from './default-content';
 import { defaultArticlesData } from './content/articles';
 import type { LanguageCode } from '@/types/content';
 import { dbAdmin } from '@/lib/firebase/admin';
+import { fetchPalmLondonPricelist } from './palmlondon-pricelist';
+import { CLINIC_TRUTH } from './clinic-truth';
 
 export async function getAgentContextData(lang: LanguageCode) {
   let pricelistDataForAgent = '';
@@ -16,33 +18,28 @@ export async function getAgentContextData(lang: LanguageCode) {
   let promotionsDataForAgent = '';
 
   try {
-    // --- FETCH FROM FIRESTORE ---
-    const [servicesSnap, faqSnap, kbSnap] = await Promise.all([
-      dbAdmin.collection('services').get(),
+    // --- FETCH LIVE PRICELIST FROM PALMOTICEVA.COM + FAQ/KB FROM FIRESTORE ---
+    const [palmPricelist, faqSnap, kbSnap] = await Promise.all([
+      fetchPalmLondonPricelist(),
       dbAdmin.collection('faq').get(),
       dbAdmin.collection('knowledge_base').get()
     ]);
 
-    // 1. PRICELIST (Services)
-    if (!servicesSnap.empty) {
-      const categories: Record<string, string[]> = {};
-
-      servicesSnap.forEach(doc => {
-        const data = doc.data();
-        const categoryKey = data.categoryKey || 'Ostalo';
-        const name = data.name?.[lang] ?? data.name?.['se-lat'] ?? data.name?.['se'] ?? 'Usluga';
-        const price = data.price;
-        const desc = data.description?.[lang] ?? data.description?.['se-lat'] ?? '';
-
-        if (name && price) {
-          if (!categories[categoryKey]) categories[categoryKey] = [];
-          categories[categoryKey].push(`- ${name}: ${price}${desc ? ` (${desc})` : ''}`);
-        }
-      });
-
-      pricelistDataForAgent = Object.entries(categories).map(([cat, items]) => {
-        return `\n### ${cat.toUpperCase()}\n${items.join('\n')}`;
-      }).join('');
+    // 1. PRICELIST (Single Source of Truth from palmoticeva.com)
+    if (palmPricelist.categories.length > 0) {
+      pricelistDataForAgent = palmPricelist.categories
+        .map((cat) => {
+          const catName = cat.category_name[lang] ?? cat.category_name['se-lat'];
+          const items = cat.services
+            .map((s) => {
+              const name = s.name[lang] ?? s.name['se-lat'];
+              const desc = s.description?.[lang] ?? s.description?.['se-lat'] ?? '';
+              return `- ${name}: ${s.price}${desc ? ` (${desc})` : ''}`;
+            })
+            .join('\n');
+          return `\n### ${catName}\n${items}`;
+        })
+        .join('');
     }
 
     // 2. FAQ
@@ -75,7 +72,7 @@ export async function getAgentContextData(lang: LanguageCode) {
 
   // --- FALLBACKS (If DB is empty or failed) ---
 
-  /* ---------- TEAM (Static for now, or fetch if added to DB) ---------- */
+  /* ---------- TEAM (Static + LKS licenses from clinic-truth) ---------- */
   if (!teamDataForAgent) {
     const teamData = defaultAboutPageContent.team.members
       .map((member) => {
@@ -86,8 +83,11 @@ export async function getAgentContextData(lang: LanguageCode) {
         const bio = (member.bio[lang] ?? member.bio['se-lat'])
           .replace(/\n/g, ' ')
           .replace(/\*/g, '-');
+        const licenseMatch = CLINIC_TRUTH.doctors.find((d) =>
+          name.toLowerCase().includes(d.id === 'slobodanka' ? 'slobodanka' : 'đorđe')
+        );
 
-        return `Ime: ${name}
+        return `Ime: ${name}${licenseMatch ? ` (Licenca LKS: ${licenseMatch.licenseNumber})` : ''}
 Specijalizacija: ${spec}
 Biografija: ${bio}`;
       })

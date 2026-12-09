@@ -15,6 +15,7 @@ import SplashScreen from '@/components/layout/splash-screen';
 import { EventBusProvider } from '@/context/event-bus-context';
 import { UserInteractionHub } from '@/components/user-interaction-hub';
 import { PwaInstallToast } from '@/components/pwa-install-toast';
+import { CLINIC_TRUTH, getYearsOfExperience } from '@/lib/data/clinic-truth';
 
 
 // 2026-04-18 — fontovi usaglašeni sa palmoticeva.com (PalmLondon repo): Outfit za body, Roboto Slab za naslove.
@@ -39,31 +40,52 @@ const pressStart2P = Press_Start_2P({
 });
 
 
+const YEARS_OF_EXPERIENCE = getYearsOfExperience();
 const APP_NAME = "Ginekologija Palmotićeva";
+const APP_TITLE = `Ginekologija Palmotićeva | ${YEARS_OF_EXPERIENCE} godina poverenja i savremene nege`;
 const APP_DESCRIPTION = "Ginekološka ordinacija Palmotićeva u centru Beograda: pregledi, vođenje trudnoće, histeroskopija, laparoskopija i estetska ginekologija uz savremenu tehnologiju.";
-const APP_URL = "https://ginekologija.palmoticeva.com";
+const APP_URL = CLINIC_TRUTH.siteUrl;
 const OG_IMAGE_URL = "https://firebasestorage.googleapis.com/v0/b/palmoticeva-portal.firebasestorage.app/o/images%2Fog-image.jpg?alt=media&token=d309944a-579c-44a3-9562-b915606e3009";
 
 const jsonLd = {
   "@context": "https://schema.org",
   "@type": "MedicalClinic",
+  "@id": `${APP_URL}/#clinic`,
   "name": "Ginekološka ordinacija Palmotićeva",
   "description": APP_DESCRIPTION,
   "url": APP_URL,
-  "logo": "https://firebasestorage.googleapis.com/v0/b/palmoticeva-portal.firebasestorage.app/o/pwa%2Ficon-512x512.png?alt=media",
+  "sameAs": [CLINIC_TRUTH.mainSiteUrl],
+  "logo": "https://ginekologija.palmoticeva.com/pwa/icon-512x512.png",
   "image": OG_IMAGE_URL,
-  "telephone": "+381113226040",
+  "telephone": [
+    CLINIC_TRUTH.phones.primaryRaw,
+    CLINIC_TRUTH.phones.altRaw,
+    CLINIC_TRUTH.phones.whatsappRaw,
+  ],
+  "email": CLINIC_TRUTH.email,
+  "foundingDate": String(CLINIC_TRUTH.foundedYear),
   "address": {
     "@type": "PostalAddress",
-    "streetAddress": "Palmotićeva 33",
-    "addressLocality": "Beograd",
-    "postalCode": "11000",
-    "addressCountry": "RS"
+    "streetAddress": CLINIC_TRUTH.address.street,
+    "addressLocality": CLINIC_TRUTH.address.city,
+    "postalCode": CLINIC_TRUTH.address.postalCode,
+    "addressCountry": CLINIC_TRUTH.address.country,
+  },
+  "geo": {
+    "@type": "GeoCoordinates",
+    "latitude": CLINIC_TRUTH.address.geo.lat,
+    "longitude": CLINIC_TRUTH.address.geo.lng,
   },
   "founder": {
-    "@type": "Person",
-    "name": "Mr sci. med. Slobodanka Petković"
+    "@type": "Physician",
+    "name": CLINIC_TRUTH.doctors[0].fullName,
+    "identifier": `LKS ${CLINIC_TRUTH.doctors[0].licenseNumber}`,
   },
+  "employee": CLINIC_TRUTH.doctors.map((doc) => ({
+    "@type": "Physician",
+    "name": doc.fullName,
+    "identifier": `LKS ${doc.licenseNumber}`,
+  })),
   "openingHoursSpecification": [
     {
       "@type": "OpeningHoursSpecification",
@@ -85,7 +107,7 @@ const jsonLd = {
     }
   ],
   "priceRange": "$$$",
-  "medicalSpecialty": ["Gynecology", "Obstetrics", "Infertility"],
+  "medicalSpecialty": ["https://schema.org/Gynecologic", "https://schema.org/Obstetric"],
   "availableService": [
     { "@type": "MedicalProcedure", "name": "Histeroskopija" },
     { "@type": "MedicalProcedure", "name": "Laparoskopija" },
@@ -97,8 +119,8 @@ const jsonLd = {
     { "@type": "MedicalTest", "name": "Ultrazvučni pregled" }
   ],
   "isAcceptingNewPatients": true,
-  "paymentAccepted": ["Cash", "Credit Card"],
-  "currenciesAccepted": "RSD",
+  "paymentAccepted": ["Cash"],
+  "currenciesAccepted": CLINIC_TRUTH.currenciesAccepted,
   "knowsAbout": ["Women's Health", "Pregnancy", "Menopause", "Infertility"]
 };
 
@@ -112,7 +134,7 @@ function RootLayoutContent({ children }: { children: React.ReactNode }) {
     <html lang={language} suppressHydrationWarning>
       <head>
         {/* --- CORE METADATA --- */}
-        <title>{`Ginekologija Palmotićeva | 27 godina poverenja i savremene nege`}</title>
+        <title>{APP_TITLE}</title>
         <meta name="description" content={APP_DESCRIPTION} />
         <link rel="canonical" href={APP_URL} />
 
@@ -152,12 +174,12 @@ function RootLayoutContent({ children }: { children: React.ReactNode }) {
         {/* --- SOCIAL MEDIA & SEO (OPEN GRAPH / TWITTER CARDS) --- */}
         <meta property="og:type" content="website" />
         <meta property="og:url" content={APP_URL} />
-        <meta property="og:title" content={`Ginekologija Palmotićeva | 27 godina poverenja i savremene nege`} />
+        <meta property="og:title" content={APP_TITLE} />
         <meta property="og:description" content={APP_DESCRIPTION} />
         <meta property="og:image" content={OG_IMAGE_URL} />
 
         <meta name="twitter:card" content="summary_large_image" />
-        <meta name="twitter:title" content={`Ginekologija Palmotićeva | 27 godina poverenja i savremene nege`} />
+        <meta name="twitter:title" content={APP_TITLE} />
         <meta name="twitter:description" content={APP_DESCRIPTION} />
         <meta name="twitter:image" content={OG_IMAGE_URL} />
 
