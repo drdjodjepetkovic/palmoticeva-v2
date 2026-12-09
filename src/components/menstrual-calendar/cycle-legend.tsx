@@ -1,71 +1,201 @@
 "use client";
 
 import { useMemo } from 'react';
-import { format, addDays, differenceInDays, startOfDay } from 'date-fns';
+import { format } from 'date-fns';
 import { enUS, sr, srLatn, ru } from 'date-fns/locale';
 import type { LanguageCode } from '@/types/content';
 import type { Cycle } from '@/types/user';
 import type { Locale } from 'date-fns';
 import { Leaf } from 'lucide-react';
+import { addCalendarDays, diffCalendarDays, getTodayBelgrade } from '@/lib/cycle-utils';
 
 const localeMap: Record<LanguageCode, Locale> = {
-    en: enUS,
-    'se-lat': srLatn,
-    se: sr,
-    ru: ru,
+  en: enUS,
+  'se-lat': srLatn,
+  se: sr,
+  ru: ru,
 };
 
-export function CycleLegend({ cycles, avgCycleLength, language, t }: { cycles: Cycle[], avgCycleLength: number, language: LanguageCode, t: (key: string) => string }) {
-    const locale = localeMap[language];
-    const today = startOfDay(new Date());
+const LEGEND_COPY: Record<
+  LanguageCode,
+  {
+    today: string;
+    tomorrow: string;
+    inPrefix: string;
+    dayOne: string;
+    daysMany: string;
+    expectedPeriodWas: string;
+    latePrefix: string;
+    keyPeriod: string;
+    keyFertile: string;
+    keyOvulation: string;
+  }
+> = {
+  'se-lat': {
+    today: 'danas',
+    tomorrow: 'sutra',
+    inPrefix: 'za',
+    dayOne: 'dan',
+    daysMany: 'dana',
+    expectedPeriodWas: 'Očekivana menstruacija',
+    latePrefix: 'kasni',
+    keyPeriod: 'Menstruacija',
+    keyFertile: 'Plodni dani',
+    keyOvulation: 'Ovulacija',
+  },
+  se: {
+    today: 'данас',
+    tomorrow: 'сутра',
+    inPrefix: 'за',
+    dayOne: 'дан',
+    daysMany: 'дана',
+    expectedPeriodWas: 'Очекивана менструација',
+    latePrefix: 'касни',
+    keyPeriod: 'Менструација',
+    keyFertile: 'Плодни дани',
+    keyOvulation: 'Овулација',
+  },
+  en: {
+    today: 'today',
+    tomorrow: 'tomorrow',
+    inPrefix: 'in',
+    dayOne: 'day',
+    daysMany: 'days',
+    expectedPeriodWas: 'Expected period',
+    latePrefix: 'late by',
+    keyPeriod: 'Period',
+    keyFertile: 'Fertile window',
+    keyOvulation: 'Ovulation',
+  },
+  ru: {
+    today: 'сегодня',
+    tomorrow: 'завтра',
+    inPrefix: 'через',
+    dayOne: 'день',
+    daysMany: 'дней',
+    expectedPeriodWas: 'Ожидаемая менструация',
+    latePrefix: 'задержка',
+    keyPeriod: 'Менструация',
+    keyFertile: 'Фертильные дни',
+    keyOvulation: 'Овуляция',
+  },
+};
 
-    const lastCycle = useMemo(() => {
-        const regularCycles = cycles.filter(c => c.type === 'regular');
-        if (regularCycles.length === 0) return null;
-        return regularCycles.sort((a,b) => b.startDate.getTime() - a.startDate.getTime())[0];
-    }, [cycles]);
+function formatCountdown(daysUntil: number, lang: LanguageCode): string {
+  const copy = LEGEND_COPY[lang] || LEGEND_COPY['se-lat'];
+  if (daysUntil === 0) return copy.today;
+  if (daysUntil === 1) return copy.tomorrow;
+  const noun = daysUntil % 10 === 1 && daysUntil % 100 !== 11 ? copy.dayOne : copy.daysMany;
+  return `${copy.inPrefix} ${daysUntil} ${noun}`;
+}
 
+export function CycleLegend({
+  cycles,
+  avgCycleLength,
+  language,
+  t,
+}: {
+  cycles: Cycle[];
+  avgCycleLength: number;
+  language: LanguageCode;
+  t: (key: string) => string;
+}) {
+  const langKey: LanguageCode = language in LEGEND_COPY ? language : 'se-lat';
+  const locale = localeMap[langKey];
+  const copy = LEGEND_COPY[langKey];
+  const today = getTodayBelgrade();
 
-    if (!lastCycle || !avgCycleLength) return null;
-    
-    const nextPredictedPeriodStart = addDays(lastCycle.startDate, avgCycleLength);
+  const lastCycle = useMemo(() => {
+    const regularCycles = cycles.filter((c) => c.type === 'regular');
+    if (regularCycles.length === 0) return null;
+    return regularCycles
+      .slice()
+      .sort((a, b) => diffCalendarDays(b.startDate, a.startDate))[0];
+  }, [cycles]);
 
-    const ovulationDate = addDays(nextPredictedPeriodStart, -14);
-    const fertileStart = addDays(ovulationDate, -4);
-    const fertileEnd = addDays(ovulationDate, 1);
-    
-    const colors = {
-        period: 'hsl(350, 90%, 70%)',
-        fertile: 'hsl(250, 80%, 80%)',
-        ovulation: 'hsl(270, 90%, 70%)',
-    };
+  if (!lastCycle || !avgCycleLength) return null;
 
-    const legendItems = [
-        { label: t('legendPeriodStart'), date: nextPredictedPeriodStart, id: 'start', color: colors.period },
-        { label: t('legendFertileStart'), date: fertileStart, id: 'fertileStart', color: colors.fertile },
-        { label: t('legendOvulation'), date: ovulationDate, id: 'ovulation', icon: Leaf },
-        { label: t('legendFertileEnd'), date: fertileEnd, id: 'fertileEnd', color: colors.fertile },
-    ];
-    
-    return (
-        <div className="p-4 border-t bg-muted/20 text-sm space-y-2 rounded-b-lg">
-            {legendItems.map(item => {
-                const daysUntil = differenceInDays(item.date, today);
-                if (daysUntil < 0) return null; // Don't show past events
+  const nextPredictedPeriodStart = addCalendarDays(lastCycle.startDate, avgCycleLength);
+  const ovulationDate = addCalendarDays(nextPredictedPeriodStart, -14);
+  const fertileStart = addCalendarDays(ovulationDate, -4);
+  const fertileEnd = addCalendarDays(ovulationDate, 1);
 
-                return (
-                    <div key={item.id} className="flex justify-between items-center">
-                        <div className="flex items-center gap-2">
-                            {item.icon ? <item.icon className="h-4 w-4 text-primary" /> : <div className="h-3 w-3 rounded-full" style={{ backgroundColor: item.color }}></div>}
-                            <span className="text-muted-foreground">{item.label}</span>
-                        </div>
-                        <div className="text-right">
-                           <span className="font-semibold">{format(item.date, 'd. MMM', { locale })}</span>
-                           <span className="text-xs text-muted-foreground ml-2">(za {daysUntil} {t('days')})</span>
-                        </div>
-                    </div>
-                );
-            })}
+  const colors = {
+    period: 'hsl(350, 90%, 70%)',
+    fertile: 'hsl(250, 80%, 80%)',
+    ovulation: 'hsl(270, 90%, 70%)',
+  };
+
+  const legendItems = [
+    { label: t('legendPeriodStart'), date: nextPredictedPeriodStart, id: 'start', color: colors.period },
+    { label: t('legendFertileStart'), date: fertileStart, id: 'fertileStart', color: colors.fertile },
+    { label: t('legendOvulation'), date: ovulationDate, id: 'ovulation', icon: Leaf },
+    { label: t('legendFertileEnd'), date: fertileEnd, id: 'fertileEnd', color: colors.fertile },
+  ];
+
+  const upcomingItems = legendItems.filter((item) => diffCalendarDays(item.date, today) >= 0);
+  const daysToExpected = diffCalendarDays(nextPredictedPeriodStart, today);
+
+  return (
+    <div className="p-3 sm:p-4 mt-4 border border-border/60 bg-muted/25 text-xs sm:text-sm space-y-2.5 rounded-lg">
+      {upcomingItems.length > 0 ? (
+        upcomingItems.map((item) => {
+          const daysUntil = diffCalendarDays(item.date, today);
+          return (
+            <div key={item.id} className="flex justify-between items-center gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                {item.icon ? (
+                  <item.icon className="h-4 w-4 text-primary shrink-0" />
+                ) : (
+                  <div className="h-3 w-3 rounded-full shrink-0" style={{ backgroundColor: item.color }} />
+                )}
+                <span className="text-muted-foreground truncate">{item.label}</span>
+              </div>
+              <div className="text-right whitespace-nowrap shrink-0">
+                <span className="font-semibold">{format(item.date, 'd. MMM', { locale })}</span>
+                <span className="text-xs text-muted-foreground ml-1.5">
+                  ({formatCountdown(daysUntil, langKey)})
+                </span>
+              </div>
+            </div>
+          );
+        })
+      ) : (
+        <div className="flex justify-between items-center gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="h-3 w-3 rounded-full shrink-0" style={{ backgroundColor: colors.period }} />
+            <span className="text-muted-foreground truncate">{copy.expectedPeriodWas}</span>
+          </div>
+          <div className="text-right whitespace-nowrap shrink-0">
+            <span className="font-semibold">
+              {format(nextPredictedPeriodStart, 'd. MMM', { locale })}
+            </span>
+            <span className="text-xs text-muted-foreground ml-1.5">
+              ({copy.latePrefix}{' '}
+              {Math.abs(daysToExpected)}{' '}
+              {Math.abs(daysToExpected) % 10 === 1 && Math.abs(daysToExpected) % 100 !== 11
+                ? copy.dayOne
+                : copy.daysMany}
+              )
+            </span>
+          </div>
         </div>
-    )
+      )}
+
+      <div className="pt-2 border-t border-border/50 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-[11px] text-muted-foreground">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: colors.period }} />
+          {copy.keyPeriod}
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: colors.fertile }} />
+          {copy.keyFertile}
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <Leaf className="h-3 w-3 text-primary" />
+          {copy.keyOvulation}
+        </span>
+      </div>
+    </div>
+  );
 }

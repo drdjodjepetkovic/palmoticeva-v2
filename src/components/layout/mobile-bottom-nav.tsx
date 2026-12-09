@@ -24,8 +24,11 @@ export function MobileBottomNav() {
   ];
 
   return (
-    <div className="fixed bottom-0 left-0 right-0 h-16 bg-primary text-primary-foreground shadow-[0_-2px_12px_rgba(0,40,74,0.2)] z-50">
-      <div className="grid h-full grid-cols-4">
+    <nav
+      aria-label="Brza navigacija"
+      className="fixed bottom-0 left-0 right-0 bg-primary text-primary-foreground shadow-[0_-2px_12px_rgba(0,40,74,0.2)] z-50 pb-[env(safe-area-inset-bottom)] print:hidden"
+    >
+      <div className="grid h-16 grid-cols-4">
         {navItems.map((item) => {
           const Icon = item.icon;
           const isExternal = item.href.startsWith("tel:");
@@ -48,6 +51,6 @@ export function MobileBottomNav() {
           );
         })}
       </div>
-    </div>
+    </nav>
   );
 }

@@ -17,7 +17,7 @@ export function CycleStats({ avgPeriodLength, avgCycleLength, t, language }: { a
                 <span className="text-sm font-semibold text-destructive/90">{t('averagePeriod')}</span>
                 <Droplet className="h-5 w-5 text-destructive/70"/>
             </div>
-            <div className="text-2xl font-headline font-bold text-foreground">{avgPeriodLength} <span className="text-base font-medium font-body">{t('days')}</span></div>
+            <div className="text-2xl font-headline font-bold text-foreground">{avgPeriodLength}{' '}<span className="text-base font-medium font-body">{t('days')}</span></div>
         </Card>
     );
 
@@ -27,7 +27,7 @@ export function CycleStats({ avgPeriodLength, avgCycleLength, t, language }: { a
                 <span className="text-sm font-semibold text-primary/90">{t('averageCycle')}</span>
                 <CalendarDays className="h-5 w-5 text-primary/70"/>
             </div>
-            <div className="text-2xl font-headline font-bold text-foreground">{avgCycleLength} <span className="text-base font-medium font-body">{t('days')}</span></div>
+            <div className="text-2xl font-headline font-bold text-foreground">{avgCycleLength}{' '}<span className="text-base font-medium font-body">{t('days')}</span></div>
         </Card>
     );
 

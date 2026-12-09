@@ -1,26 +1,30 @@
-
 "use client";
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useLanguage } from '@/context/language-context';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import { format, addDays, differenceInDays, isSameDay, startOfDay, formatISO, startOfWeek, endOfMonth, eachDayOfInterval, addMonths, subMonths, endOfWeek, isWithinInterval } from 'date-fns';
 import { Button } from '@/components/ui/button';
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
-import type { LanguageCode } from '@/types/content';
-import type { Cycle, DailyEvent, TrackingMode, ReminderSettings as ReminderSettingsType } from '@/types/user';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import type { Cycle, DailyEvent, TrackingMode } from '@/types/user';
 import { useAuth } from '@/hooks/use-auth';
-import { doc, getDoc, setDoc, collection, getDocs, writeBatch, updateDoc } from 'firebase/firestore';
-import { db, logAnalyticsEvent, setupNotifications } from '@/lib/firebase/client';
-import { cn } from '@/lib/utils';
+import { doc, getDoc, setDoc, collection, getDocs, writeBatch } from 'firebase/firestore';
+import { db, logAnalyticsEvent } from '@/lib/firebase/client';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useToast } from "@/hooks/use-toast";
-import { ChevronLeft, ChevronRight, Info, Pencil } from 'lucide-react';
+import { Info, Pencil } from 'lucide-react';
 import { useContent } from '@/hooks/use-content';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogTrigger } from '@/components/ui/dialog';
 
-// Modular Components
 import { UnauthenticatedCalendarPrompt } from '@/components/menstrual-calendar/views/unauthenticated-prompt';
 import { MenopauseModeView } from '@/components/menstrual-calendar/views/menopause-mode-view';
 import { PregnancyModeView } from '@/components/menstrual-calendar/views/pregnancy-mode-view';
@@ -36,8 +40,15 @@ import { TrackingModeDialog, ReminderDialog, ExportDialog } from '@/components/m
 import { MonthlyCalendarView } from '@/components/menstrual-calendar/monthly-calendar-view';
 import { useEventBus } from '@/context/event-bus-context';
 import { UserEventType } from '@/lib/events';
-import { recalculateAverages } from '@/lib/cycle-utils';
-
+import {
+  addCalendarDays,
+  diffCalendarDays,
+  getTodayBelgrade,
+  isSameCalendarDay,
+  recalculateAverages,
+  toBelgradeDateKey,
+  toCalendarDate,
+} from '@/lib/cycle-utils';
 
 const contentIds = [
   'calendarTitle', 'calendar_usage_instructions', 'logPeriodStart', 'removePeriodLog', 'logPeriodEnd',
@@ -89,43 +100,39 @@ function MenstrualCalendarClient() {
 
   const [isLogDialogOpen, setIsLogDialogOpen] = useState(false);
   const [selectedDay, setSelectedDay] = useState<Date | null>(null);
+  const [suggestedNewCycleDate, setSuggestedNewCycleDate] = useState<Date | null>(null);
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
-
-  const [currentDate, setCurrentDate] = useState(startOfDay(new Date()));
-  const [trackingMode, setTrackingMode] = useState<TrackingMode>('cycling');
 
   const [shortCycleWarningOpen, setShortCycleWarningOpen] = useState(false);
   const [pendingCycleStart, setPendingCycleStart] = useState<Date | null>(null);
+  const [pendingCycleEnd, setPendingCycleEnd] = useState<Date | null | undefined>(null);
   const [activeTab, setActiveTab] = useState('cycle-view');
 
-  const today = startOfDay(new Date());
+  const today = useMemo(() => getTodayBelgrade(), []);
 
   const fetchData = useCallback(async () => {
     if (!user || !userProfile) return;
 
-    // This check is now redundant because the parent handles it, but keep for safety.
     if (!userProfile.hasCompletedOnboarding) {
       setDataLoaded(true);
       return;
     }
 
-    setTrackingMode(userProfile.trackingMode || 'cycling');
-
     const dataRef = doc(db, 'users', user.uid, 'cycleData', 'main');
     const dataSnap = await getDoc(dataRef);
     if (dataSnap.exists()) {
       const data = dataSnap.data();
-      const fetchedCycles = data.cycles?.map((c: any) => ({
-        id: c.id,
-        startDate: c.startDate.toDate(),
-        endDate: c.endDate ? c.endDate.toDate() : null,
-        type: c.type || 'regular'
-      })) || [];
+      const fetchedCycles: Cycle[] =
+        data.cycles?.map((c: any) => ({
+          id: c.id,
+          startDate: toCalendarDate(c.startDate.toDate()),
+          endDate: c.endDate ? toCalendarDate(c.endDate.toDate()) : null,
+          type: c.type || 'regular',
+        })) || [];
       setCycles(fetchedCycles);
       setAvgCycleLength(data.avgCycleLength || 0);
       setAvgPeriodLength(data.avgPeriodLength || 0);
     } else {
-      // Explicitly set to empty if no data exists
       setCycles([]);
       setAvgCycleLength(0);
       setAvgPeriodLength(0);
@@ -133,8 +140,8 @@ function MenstrualCalendarClient() {
 
     const eventsSnapshot = await getDocs(collection(db, 'users', user.uid, 'dailyEvents'));
     const eventsData: Record<string, DailyEvent> = {};
-    eventsSnapshot.forEach(doc => {
-      eventsData[doc.id] = doc.data() as DailyEvent;
+    eventsSnapshot.forEach((docSnap) => {
+      eventsData[docSnap.id] = docSnap.data() as DailyEvent;
     });
     setDailyEvents(eventsData);
     setDataLoaded(true);
@@ -146,34 +153,45 @@ function MenstrualCalendarClient() {
     }
   }, [user, userProfile, fetchData]);
 
-  // Listen for cycle logged events (e.g. from AI)
   useEffect(() => {
     const unsubscribe = on(UserEventType.CycleLogged, () => {
-      console.log('Cycle logged event received, refreshing data...');
       fetchData();
-      toast({ title: "Kalendar ažuriran", description: "Novi podaci su učitani." });
+      toast({ title: 'Kalendar ažuriran', description: 'Novi podaci su učitani.' });
     });
     return unsubscribe;
   }, [on, fetchData, toast]);
 
-  const saveCycleData = useCallback(async (data: Partial<CycleData>) => {
-    if (!user) return;
-    const docRef = doc(db, 'users', user.uid, 'cycleData', 'main');
-    await setDoc(docRef, data, { merge: true });
-  }, [user]);
+  const saveCycleData = useCallback(
+    async (data: Partial<CycleData>) => {
+      if (!user) return;
+      const docRef = doc(db, 'users', user.uid, 'cycleData', 'main');
+      await setDoc(docRef, data, { merge: true });
+    },
+    [user]
+  );
 
-  const saveEventData = useCallback(async (event: DailyEvent) => {
-    if (!user || !event.date) return;
-    const dateKey = event.date;
-    const newEvents = { ...dailyEvents, [dateKey]: event };
-    setDailyEvents(newEvents);
-    const activeSymptomCount = Object.keys(event).filter(k => k !== 'id' && k !== 'date' && Boolean(event[k as keyof DailyEvent])).length;
-    logAnalyticsEvent('symptom_logged', { symptom_count: activeSymptomCount });
-    const eventDocRef = doc(db, 'users', user.uid, 'dailyEvents', dateKey);
-    await setDoc(eventDocRef, event, { merge: true });
-  }, [user, dailyEvents]);
+  const saveEventData = useCallback(
+    async (event: DailyEvent) => {
+      if (!user || !event.date) return;
+      const dateKey = event.date;
+      const newEvents = { ...dailyEvents, [dateKey]: event };
+      setDailyEvents(newEvents);
+      const activeSymptomCount = Object.keys(event).filter(
+        (k) => k !== 'id' && k !== 'date' && Boolean(event[k as keyof DailyEvent])
+      ).length;
+      logAnalyticsEvent('symptom_logged', { symptom_count: activeSymptomCount });
+      const eventDocRef = doc(db, 'users', user.uid, 'dailyEvents', dateKey);
+      await setDoc(eventDocRef, event, { merge: true });
+    },
+    [user, dailyEvents]
+  );
 
-  const handleInitialSetupSubmit = async (cycleLength: number, periodLength: number, lastPeriodStartDate: Date, isIrregular: boolean) => {
+  const handleInitialSetupSubmit = async (
+    cycleLength: number,
+    periodLength: number,
+    lastPeriodStartDate: Date,
+    isIrregular: boolean
+  ) => {
     if (!user || !userProfile) return;
 
     const finalCycleLength = isIrregular ? 28 : cycleLength;
@@ -183,105 +201,155 @@ function MenstrualCalendarClient() {
 
     const firstCycle: Cycle = {
       id: doc(collection(db, 'users')).id,
-      startDate: startOfDay(lastPeriodStartDate),
+      startDate: toCalendarDate(lastPeriodStartDate),
       endDate: null,
-      type: 'regular'
+      type: 'regular',
     };
 
     const userDocRef = doc(db, 'users', user.uid);
     const cycleDataDocRef = doc(db, 'users', user.uid, 'cycleData', 'main');
 
     const batch = writeBatch(db);
-    // Ensure onboarding is marked as complete
     batch.update(userDocRef, { hasCompletedOnboarding: true });
     batch.set(cycleDataDocRef, {
       cycles: [firstCycle],
       avgCycleLength: finalCycleLength,
       avgPeriodLength: periodLength,
-      isIrregular: isIrregular
+      isIrregular,
     });
 
     await batch.commit();
 
     emit(UserEventType.FirstCycleLogged);
     sessionStorage.setItem('cycle_logged', 'true');
-
-    // Instead of reload, just fetch new data
     fetchData();
-  };
-
-  const handlePeriodLog = async (startDate: Date, endDate?: Date | null) => {
-    if (!user || !userProfile) return;
-    const dayStart = startOfDay(startDate);
-
-    const existingCycle = cycles.find(c => c.id !== 'predicted' && isSameDay(c.startDate, dayStart));
-    if (existingCycle) {
-      const newCycles = cycles.filter(c => c.id !== existingCycle.id);
-      const { newAvgCycleLength, newAvgPeriodLength } = recalculateAverages(newCycles, avgCycleLength, avgPeriodLength);
-      setCycles(newCycles);
-      setAvgCycleLength(newAvgCycleLength);
-      setAvgPeriodLength(newAvgPeriodLength);
-      await saveCycleData({ cycles: newCycles, avgCycleLength: newAvgCycleLength, avgPeriodLength: newAvgPeriodLength });
-      toast({ title: "Unos uklonjen" });
-      return;
-    }
-
-    const lastCycle = cycles.filter(c => c.type === 'regular').sort((a, b) => b.startDate.getTime() - a.startDate.getTime())[0];
-    if (lastCycle && differenceInDays(dayStart, lastCycle.startDate) < 21) {
-      setPendingCycleStart(startDate);
-      setShortCycleWarningOpen(true);
-      return;
-    }
-
-    await proceedWithPeriodLog(startDate, endDate);
   };
 
   const proceedWithPeriodLog = async (startDate: Date, endDate?: Date | null) => {
     if (!user || !userProfile) return;
 
     logAnalyticsEvent('cycle_logged');
-
-    // Contextual event for PWA install prompt
     const hadCyclesBefore = cycles.length > 0;
+
+    const normalizedStart = toCalendarDate(startDate);
+    const normalizedEnd = endDate ? toCalendarDate(endDate) : null;
 
     const newCycle: Cycle = {
       id: doc(collection(db, 'users')).id,
-      startDate: startOfDay(startDate),
-      endDate: endDate ? startOfDay(endDate) : null,
-      type: 'regular'
+      startDate: normalizedStart,
+      endDate: normalizedEnd,
+      type: 'regular',
     };
 
-    const newCycles = [...cycles, newCycle].sort((a, b) => a.startDate.getTime() - b.startDate.getTime());
+    const newCycles = [...cycles, newCycle].sort((a, b) =>
+      diffCalendarDays(a.startDate, b.startDate)
+    );
 
-    const { newAvgCycleLength, newAvgPeriodLength } = recalculateAverages(newCycles, avgCycleLength, avgPeriodLength);
+    const { newAvgCycleLength, newAvgPeriodLength } = recalculateAverages(
+      newCycles,
+      avgCycleLength,
+      avgPeriodLength
+    );
 
     if (newAvgCycleLength !== avgCycleLength || newAvgPeriodLength !== avgPeriodLength) {
       setAvgCycleLength(newAvgCycleLength);
       setAvgPeriodLength(newAvgPeriodLength);
-      if (newCycles.filter(c => c.type === 'regular' && c.endDate).length > 1) {
+      if (newCycles.filter((c) => c.type === 'regular' && c.endDate).length > 1) {
         toast({ title: t('calendarLearnsTitle'), description: t('calendarLearnsDesc') });
       }
     }
 
     setCycles(newCycles);
-    await saveCycleData({ cycles: newCycles, avgCycleLength: newAvgCycleLength, avgPeriodLength: newAvgPeriodLength });
+    await saveCycleData({
+      cycles: newCycles,
+      avgCycleLength: newAvgCycleLength,
+      avgPeriodLength: newAvgPeriodLength,
+    });
     setIsLogDialogOpen(false);
 
     if (!hadCyclesBefore && newCycles.length > 0) {
       emit(UserEventType.FirstCycleLogged);
       sessionStorage.setItem('cycle_logged', 'true');
     }
-  }
+  };
+
+  const handlePeriodLog = async (startDate: Date, endDate?: Date | null) => {
+    if (!user || !userProfile) return;
+    const dayStart = toCalendarDate(startDate);
+
+    const existingCycle = cycles.find(
+      (c) => c.id !== 'predicted' && isSameCalendarDay(c.startDate, dayStart)
+    );
+    if (existingCycle) {
+      const newCycles = cycles.filter((c) => c.id !== existingCycle.id);
+      const { newAvgCycleLength, newAvgPeriodLength } = recalculateAverages(
+        newCycles,
+        avgCycleLength,
+        avgPeriodLength
+      );
+      setCycles(newCycles);
+      setAvgCycleLength(newAvgCycleLength);
+      setAvgPeriodLength(newAvgPeriodLength);
+      await saveCycleData({
+        cycles: newCycles,
+        avgCycleLength: newAvgCycleLength,
+        avgPeriodLength: newAvgPeriodLength,
+      });
+      toast({ title: 'Unos uklonjen' });
+      return;
+    }
+
+    if (diffCalendarDays(dayStart, today) > 0) {
+      toast({
+        variant: 'destructive',
+        title: 'Nevažeći datum',
+        description: 'Početak menstruacije ne može biti u budućnosti.',
+      });
+      return;
+    }
+
+    const hasNearbyCycle = cycles.some(
+      (c) =>
+        c.type === 'regular' &&
+        !isSameCalendarDay(dayStart, c.startDate) &&
+        Math.abs(diffCalendarDays(dayStart, c.startDate)) < 21
+    );
+
+    if (hasNearbyCycle) {
+      setPendingCycleStart(dayStart);
+      setPendingCycleEnd(endDate ?? null);
+      setShortCycleWarningOpen(true);
+      return;
+    }
+
+    await proceedWithPeriodLog(dayStart, endDate);
+  };
 
   const handlePeriodEndToggle = async (date: Date, cycleIdToUpdate: string) => {
-    const dayEnd = startOfDay(date);
-    const newCycles = cycles.map(c =>
+    const dayEnd = toCalendarDate(date);
+    if (diffCalendarDays(dayEnd, today) > 0) {
+      toast({
+        variant: 'destructive',
+        title: 'Nevažeći datum',
+        description: 'Kraj menstruacije ne može biti u budućnosti.',
+      });
+      return;
+    }
+
+    const newCycles = cycles.map((c) =>
       c.id === cycleIdToUpdate
-        ? { ...c, endDate: c.endDate && isSameDay(c.endDate, dayEnd) ? null : dayEnd }
+        ? {
+            ...c,
+            endDate: c.endDate && isSameCalendarDay(c.endDate, dayEnd) ? null : dayEnd,
+          }
         : c
     );
 
-    const { newAvgCycleLength, newAvgPeriodLength } = recalculateAverages(newCycles, avgCycleLength, avgPeriodLength);
+    const { newAvgCycleLength, newAvgPeriodLength } = recalculateAverages(
+      newCycles,
+      avgCycleLength,
+      avgPeriodLength
+    );
 
     if (newAvgCycleLength !== avgCycleLength || newAvgPeriodLength !== avgPeriodLength) {
       setAvgCycleLength(newAvgCycleLength);
@@ -290,19 +358,28 @@ function MenstrualCalendarClient() {
     }
 
     setCycles(newCycles);
-    await saveCycleData({ cycles: newCycles, avgCycleLength: newAvgCycleLength, avgPeriodLength: newAvgPeriodLength });
+    await saveCycleData({
+      cycles: newCycles,
+      avgCycleLength: newAvgCycleLength,
+      avgPeriodLength: newAvgPeriodLength,
+    });
     setIsLogDialogOpen(false);
-  }
+  };
 
   const periodDays = useMemo(() => {
     const days = new Set<string>();
     if (avgPeriodLength === 0 && cycles.length === 0) return days;
-    cycles.filter(c => c.type === 'regular').forEach(cycle => {
-      const end = cycle.endDate || addDays(cycle.startDate, (avgPeriodLength || 5) - 1);
-      for (let d = startOfDay(cycle.startDate); d <= startOfDay(end); d = addDays(d, 1)) {
-        days.add(formatISO(d, { representation: 'date' }));
-      }
-    });
+    cycles
+      .filter((c) => c.type === 'regular')
+      .forEach((cycle) => {
+        const end = cycle.endDate
+          ? cycle.endDate
+          : addCalendarDays(cycle.startDate, (avgPeriodLength || 5) - 1);
+        const span = Math.max(0, Math.min(30, diffCalendarDays(end, cycle.startDate)));
+        for (let offset = 0; offset <= span; offset++) {
+          days.add(toBelgradeDateKey(addCalendarDays(cycle.startDate, offset)));
+        }
+      });
     return days;
   }, [cycles, avgPeriodLength]);
 
@@ -311,31 +388,33 @@ function MenstrualCalendarClient() {
     const ovulationDays = new Set<string>();
     const fertileDays = new Set<string>();
 
-    const regularCycles = cycles.filter(c => c.type === 'regular');
+    const regularCycles = cycles.filter((c) => c.type === 'regular');
     if (regularCycles.length === 0 || !avgCycleLength || avgCycleLength === 0) {
       return { predictedPeriodDays, ovulationDays, fertileDays };
     }
 
-    const lastActualCycle = regularCycles.sort((a, b) => b.startDate.getTime() - a.startDate.getTime())[0];
+    const lastActualCycle = regularCycles
+      .slice()
+      .sort((a, b) => diffCalendarDays(b.startDate, a.startDate))[0];
     if (!lastActualCycle) return { predictedPeriodDays, ovulationDays, fertileDays };
 
     for (let i = 1; i <= 6; i++) {
-      const nextCycleStartDate = addDays(lastActualCycle.startDate, avgCycleLength * i);
+      const nextCycleStartDate = addCalendarDays(lastActualCycle.startDate, avgCycleLength * i);
 
       if (avgPeriodLength > 0) {
         for (let j = 0; j < avgPeriodLength; j++) {
-          const dayToAdd = addDays(nextCycleStartDate, j);
-          if (!periodDays.has(formatISO(dayToAdd, { representation: 'date' }))) {
-            predictedPeriodDays.add(formatISO(dayToAdd, { representation: 'date' }));
+          const dayKey = toBelgradeDateKey(addCalendarDays(nextCycleStartDate, j));
+          if (!periodDays.has(dayKey)) {
+            predictedPeriodDays.add(dayKey);
           }
         }
       }
 
-      const ovulationDate = addDays(nextCycleStartDate, -14);
-      ovulationDays.add(formatISO(ovulationDate, { representation: 'date' }));
+      const ovulationDate = addCalendarDays(nextCycleStartDate, -14);
+      ovulationDays.add(toBelgradeDateKey(ovulationDate));
 
       for (let j = -4; j <= 1; j++) {
-        fertileDays.add(formatISO(addDays(ovulationDate, j), { representation: 'date' }));
+        fertileDays.add(toBelgradeDateKey(addCalendarDays(ovulationDate, j)));
       }
     }
     return { predictedPeriodDays, ovulationDays, fertileDays };
@@ -344,42 +423,50 @@ function MenstrualCalendarClient() {
   const { predictedPeriodDays, ovulationDays, fertileDays } = predictions;
 
   const daysUntilNextPeriod = useMemo(() => {
-    if (!dataLoaded) return null;
-    const lastCycle = cycles.filter(c => c.type === 'regular').sort((a, b) => b.startDate.getTime() - a.startDate.getTime())[0];
+    if (!dataLoaded || !avgCycleLength) return null;
+    const lastCycle = cycles
+      .filter((c) => c.type === 'regular')
+      .slice()
+      .sort((a, b) => diffCalendarDays(b.startDate, a.startDate))[0];
     if (!lastCycle) return null;
 
-    const expectedNext = addDays(lastCycle.startDate, avgCycleLength);
-    return differenceInDays(expectedNext, today);
+    const expectedNext = addCalendarDays(lastCycle.startDate, avgCycleLength);
+    return diffCalendarDays(expectedNext, today);
   }, [cycles, avgCycleLength, today, dataLoaded]);
 
   const handleDayClick = useCallback((day: Date) => {
-    setSelectedDay(day);
+    setSuggestedNewCycleDate(null);
+    setSelectedDay(toCalendarDate(day));
     setIsLogDialogOpen(true);
   }, []);
 
   const handleLogMissedPeriod = useCallback((date: Date) => {
     setSelectedDay(null);
+    setSuggestedNewCycleDate(toCalendarDate(date));
     setIsLogDialogOpen(true);
   }, []);
 
-  const handleLogIrregularPeriod = useCallback(async (date: Date) => {
-    const newCycles = [...cycles];
-    newCycles.push({
-      id: doc(collection(db, 'users')).id,
-      startDate: date,
-      endDate: null,
-      type: 'irregular'
-    });
-    newCycles.sort((a, b) => a.startDate.getTime() - b.startDate.getTime());
-    setCycles(newCycles);
-    await saveCycleData({ cycles: newCycles, avgCycleLength, avgPeriodLength });
-    toast({ title: "Zabeleženo", description: "Neregularan ciklus je zabeležen." });
-  }, [cycles, avgCycleLength, avgPeriodLength, saveCycleData, toast]);
-
+  const handleLogIrregularPeriod = useCallback(
+    async (date: Date) => {
+      const irregularEntry: Cycle = {
+        id: doc(collection(db, 'users')).id,
+        startDate: toCalendarDate(date),
+        endDate: null,
+        type: 'irregular',
+      };
+      const newCycles: Cycle[] = [...cycles, irregularEntry].sort((a, b) =>
+        diffCalendarDays(a.startDate, b.startDate)
+      );
+      setCycles(newCycles);
+      await saveCycleData({ cycles: newCycles, avgCycleLength, avgPeriodLength });
+      toast({ title: 'Zabeleženo', description: 'Neregularan ciklus je zabeležen.' });
+    },
+    [cycles, avgCycleLength, avgPeriodLength, saveCycleData, toast]
+  );
 
   if (contentLoading || !dataLoaded) {
     return (
-      <div className="container mx-auto px-4 md:px-6 max-w-4xl">
+      <div className="container mx-auto px-4 md:px-6 max-w-4xl pb-24">
         <header className="text-center mb-12 flex flex-col items-center gap-4 pt-12">
           <div>
             <Skeleton className="h-10 w-64" />
@@ -398,10 +485,20 @@ function MenstrualCalendarClient() {
   }
 
   if (!userProfile?.hasCompletedOnboarding || (dataLoaded && cycles.length === 0)) {
-    return <InitialSetupDialog isOpen={true} onSubmit={handleInitialSetupSubmit} t={t} language={language} />
+    return (
+      <InitialSetupDialog
+        isOpen={true}
+        onSubmit={handleInitialSetupSubmit}
+        t={t}
+        language={language}
+      />
+    );
   }
 
-  const activeCycle = cycles.filter(c => c.type === 'regular').sort((a, b) => b.startDate.getTime() - a.startDate.getTime())[0];
+  const activeCycle = cycles
+    .filter((c) => c.type === 'regular')
+    .slice()
+    .sort((a, b) => diffCalendarDays(b.startDate, a.startDate))[0];
 
   const MainContent = () => {
     if (userProfile?.trackingMode === 'pregnancy') {
@@ -412,9 +509,15 @@ function MenstrualCalendarClient() {
             <CardTitle>{t('lmp_prompt_title')}</CardTitle>
             <CardDescription>{t('lmp_prompt_desc')}</CardDescription>
           </Card>
-        )
+        );
       }
-      return <PregnancyModeView lmp={userProfile.lastPeriodDate.toDate()} t={t} language={language} />;
+      return (
+        <PregnancyModeView
+          lmp={toCalendarDate(userProfile.lastPeriodDate.toDate())}
+          t={t}
+          language={language}
+        />
+      );
     }
 
     if (userProfile?.trackingMode === 'menopause') {
@@ -425,9 +528,9 @@ function MenstrualCalendarClient() {
             <CardTitle>{t('lmp_prompt_title')}</CardTitle>
             <CardDescription>{t('lmp_prompt_desc')}</CardDescription>
           </Card>
-        )
+        );
       }
-      return <MenopauseModeView lmp={userProfile.lastPeriodDate.toDate()} t={t} />;
+      return <MenopauseModeView lmp={toCalendarDate(userProfile.lastPeriodDate.toDate())} t={t} />;
     }
 
     return (
@@ -437,8 +540,12 @@ function MenstrualCalendarClient() {
             <CardHeader>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <TabsList>
-                  <TabsTrigger value="cycle-view">{t('tab_current_cycle', 'Trenutni Ciklus')}</TabsTrigger>
-                  <TabsTrigger value="month-view">{t('tab_monthly_view', 'Mesečni Pregled')}</TabsTrigger>
+                  <TabsTrigger value="cycle-view">
+                    {t('tab_current_cycle', 'Trenutni Ciklus')}
+                  </TabsTrigger>
+                  <TabsTrigger value="month-view">
+                    {t('tab_monthly_view', 'Mesečni Pregled')}
+                  </TabsTrigger>
                 </TabsList>
                 <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
                   <DialogTrigger asChild>
@@ -451,15 +558,26 @@ function MenstrualCalendarClient() {
                     <DialogHeader>
                       <DialogTitle>{t('edit_cycles_sheet_title', 'Izmena Ciklusa')}</DialogTitle>
                       <DialogDescription>
-                        {t('edit_cycles_sheet_desc', 'Ovde možete ručno dodati, izmeniti ili obrisati cikluse. Promene će automatski ažurirati predikcije.')}
+                        {t(
+                          'edit_cycles_sheet_desc',
+                          'Ovde možete ručno dodati, izmeniti ili obrisati cikluse. Promene će automatski ažurirati predikcije.'
+                        )}
                       </DialogDescription>
                     </DialogHeader>
                     <EditCyclesSheet
                       cycles={cycles}
                       onCyclesUpdate={(updatedCycles) => {
                         setCycles(updatedCycles);
-                        const { newAvgCycleLength, newAvgPeriodLength } = recalculateAverages(updatedCycles, avgCycleLength, avgPeriodLength);
-                        saveCycleData({ cycles: updatedCycles, avgCycleLength: newAvgCycleLength, avgPeriodLength: newAvgPeriodLength });
+                        const { newAvgCycleLength, newAvgPeriodLength } = recalculateAverages(
+                          updatedCycles,
+                          avgCycleLength,
+                          avgPeriodLength
+                        );
+                        saveCycleData({
+                          cycles: updatedCycles,
+                          avgCycleLength: newAvgCycleLength,
+                          avgPeriodLength: newAvgPeriodLength,
+                        });
                         setAvgCycleLength(newAvgCycleLength);
                         setAvgPeriodLength(newAvgPeriodLength);
                       }}
@@ -512,7 +630,13 @@ function MenstrualCalendarClient() {
             </CardContent>
           </Tabs>
         </Card>
-        <DailyTipCard periodDays={periodDays} fertileDays={fertileDays} avgCycleLength={avgCycleLength} activeCycle={activeCycle} t={t} />
+        <DailyTipCard
+          periodDays={periodDays}
+          fertileDays={fertileDays}
+          avgCycleLength={avgCycleLength}
+          activeCycle={activeCycle}
+          t={t}
+        />
         <CycleStats avgPeriodLength={avgPeriodLength} avgCycleLength={avgCycleLength} t={t} />
         <CycleHistory
           cycles={cycles}
@@ -524,8 +648,8 @@ function MenstrualCalendarClient() {
           onLogIrregularPeriod={handleLogIrregularPeriod}
         />
       </div>
-    )
-  }
+    );
+  };
 
   return (
     <>
@@ -536,15 +660,23 @@ function MenstrualCalendarClient() {
             <AlertDialogDescription>{t('short_cycle_warning_desc')}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel onClick={() => setPendingCycleStart(null)}>
+            <AlertDialogCancel
+              onClick={() => {
+                setPendingCycleStart(null);
+                setPendingCycleEnd(null);
+              }}
+            >
               {t('cancel')}
             </AlertDialogCancel>
-            <AlertDialogAction onClick={() => {
-              if (pendingCycleStart) {
-                proceedWithPeriodLog(pendingCycleStart);
-              }
-              setPendingCycleStart(null);
-            }}>
+            <AlertDialogAction
+              onClick={() => {
+                if (pendingCycleStart) {
+                  proceedWithPeriodLog(pendingCycleStart, pendingCycleEnd);
+                }
+                setPendingCycleStart(null);
+                setPendingCycleEnd(null);
+              }}
+            >
               {t('short_cycle_warning_confirm', 'Da, sigurna sam')}
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -554,8 +686,9 @@ function MenstrualCalendarClient() {
         isOpen={isLogDialogOpen}
         onOpenChange={setIsLogDialogOpen}
         day={selectedDay}
+        suggestedDate={suggestedNewCycleDate}
         cycles={cycles}
-        event={selectedDay ? dailyEvents[formatISO(selectedDay, { representation: 'date' })] : undefined}
+        event={selectedDay ? dailyEvents[toBelgradeDateKey(selectedDay)] : undefined}
         onSaveEvent={saveEventData}
         onPeriodLog={handlePeriodLog}
         onPeriodEndToggle={handlePeriodEndToggle}
@@ -563,10 +696,10 @@ function MenstrualCalendarClient() {
         language={language}
         trackingMode={userProfile?.trackingMode || 'cycling'}
       />
-      <div className="container mx-auto px-4 md:px-6 max-w-4xl">
-        <header className="text-center mb-12 flex flex-col items-center gap-4 pt-12">
+      <div className="container mx-auto px-4 md:px-6 max-w-4xl pb-24">
+        <header className="text-center mb-8 sm:mb-12 flex flex-col items-center gap-4 pt-8 sm:pt-12">
           <div>
-            <h1 className="text-4xl font-headline font-bold">{t('calendarTitle')}</h1>
+            <h1 className="text-3xl sm:text-4xl font-headline font-bold">{t('calendarTitle')}</h1>
           </div>
         </header>
         <div className="w-full space-y-8">
@@ -574,14 +707,18 @@ function MenstrualCalendarClient() {
           <div className="space-y-2">
             <TrackingModeDialog t={t} language={language} onUpdate={fetchData} />
             <ReminderDialog t={t} />
-            <ExportDialog t={t} />
+            <ExportDialog
+              t={t}
+              cycles={cycles}
+              avgCycleLength={avgCycleLength}
+              avgPeriodLength={avgPeriodLength}
+            />
           </div>
         </div>
       </div>
     </>
   );
 }
-
 
 export default function MenstrualCalendarPage() {
   const { userProfile, loading } = useAuth();
@@ -593,7 +730,7 @@ export default function MenstrualCalendarPage() {
           <Skeleton className="w-full h-64" />
         </div>
       </div>
-    )
+    );
   }
 
   if (!userProfile) {
@@ -602,5 +739,3 @@ export default function MenstrualCalendarPage() {
 
   return <MenstrualCalendarClient />;
 }
-
-

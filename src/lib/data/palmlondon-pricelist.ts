@@ -75,8 +75,13 @@ function mapPalmLondonDoc(doc: FirestoreDocument): { order: number; category: Se
       const f = itemVal.mapValue?.fields;
       if (!f) return null;
       const itemSr = getStr(f, 'name');
-      const price = formatPriceWithCurrency(getStr(f, 'price'));
-      if (!itemSr || !price) return null;
+      const priceSr = formatPriceWithCurrency(getStr(f, 'price'));
+      if (!itemSr || !priceSr) return null;
+
+      const priceEnRaw = getStr(f, 'price_en');
+      const priceRuRaw = getStr(f, 'price_ru');
+      const priceEn = priceEnRaw ? formatPriceWithCurrency(priceEnRaw) : priceSr;
+      const priceRu = priceRuRaw ? formatPriceWithCurrency(priceRuRaw) : priceSr;
 
       const itemEn = getStr(f, 'name_en') || itemSr;
       const itemRu = getStr(f, 'name_ru') || itemSr;
@@ -91,7 +96,17 @@ function mapPalmLondonDoc(doc: FirestoreDocument): { order: number; category: Se
           en: itemEn,
           ru: itemRu,
         },
-        price,
+        price: priceSr,
+        ...(priceEnRaw || priceRuRaw
+          ? {
+              localizedPrice: {
+                'se-lat': priceSr,
+                se: priceSr,
+                en: priceEn,
+                ru: priceRu,
+              },
+            }
+          : {}),
       };
 
       if (descSr || descEn || descRu) {

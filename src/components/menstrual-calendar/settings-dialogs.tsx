@@ -15,9 +15,10 @@ import { db } from '@/lib/firebase/client';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
 import { format } from 'date-fns';
-import type { TrackingMode } from '@/types/user';
+import type { Cycle, TrackingMode } from '@/types/user';
 import type { LanguageCode } from '@/types/content';
 import { enUS, sr, srLatn, ru, type Locale } from 'date-fns/locale';
+import { diffCalendarDays, fromPickerDate, getTodayBelgrade } from '@/lib/cycle-utils';
 
 import { ReminderSettings } from './reminder-settings';
 import { CalendarExport } from './calendar-export';
@@ -33,6 +34,7 @@ const localeMap: Record<LanguageCode, Locale> = {
 export function TrackingModeDialog({ t, language, onUpdate }: { t: (key: string) => string; language: LanguageCode; onUpdate: () => void; }) {
     const { user, userProfile } = useAuth();
     const { toast } = useToast();
+    const today = getTodayBelgrade();
     
     const [mode, setMode] = useState<TrackingMode>(userProfile?.trackingMode || 'cycling');
     const [lastPeriod, setLastPeriod] = useState<Date | undefined>(userProfile?.lastPeriodDate?.toDate());
@@ -45,12 +47,17 @@ export function TrackingModeDialog({ t, language, onUpdate }: { t: (key: string)
             return;
         }
 
+        if ((mode === 'menopause' || mode === 'pregnancy') && lastPeriod && diffCalendarDays(lastPeriod, today) > 0) {
+            toast({ title: "Greška", description: "Datum poslednje menstruacije ne može biti u budućnosti.", variant: 'destructive'});
+            return;
+        }
+
         const updates: { trackingMode: TrackingMode, lastPeriodDate?: Date | null } = {
             trackingMode: mode,
         };
 
         if (mode === 'menopause' || mode === 'pregnancy') {
-            updates.lastPeriodDate = lastPeriod;
+            updates.lastPeriodDate = lastPeriod ? fromPickerDate(lastPeriod) : null;
         } else {
             updates.lastPeriodDate = null;
         }
@@ -94,7 +101,7 @@ export function TrackingModeDialog({ t, language, onUpdate }: { t: (key: string)
                                         {lastPeriod ? format(lastPeriod, "PPP", { locale: localeMap[language] }) : <span>{t('appointments_date_placeholder')}</span>}
                                     </Button>
                                 </PopoverTrigger>
-                                <PopoverContent className="w-auto p-0"><Calendar mode="single" selected={lastPeriod} onSelect={(d) => { setLastPeriod(d); setIsCalendarOpen(false); }} initialFocus locale={localeMap[language]} weekStartsOn={1}/></PopoverContent>
+                                <PopoverContent className="w-auto p-0"><Calendar mode="single" selected={lastPeriod} onSelect={(d) => { setLastPeriod(d ? fromPickerDate(d) : undefined); setIsCalendarOpen(false); }} disabled={(date) => diffCalendarDays(fromPickerDate(date), today) > 0} initialFocus locale={localeMap[language]} weekStartsOn={1}/></PopoverContent>
                             </Popover>
                         </div>
                     )}
@@ -124,19 +131,35 @@ export const ReminderDialog = React.memo(({ t }: { t: (key: string) => string })
 ));
 ReminderDialog.displayName = 'ReminderDialog';
 
-export const ExportDialog = React.memo(({ t }: { t: (key: string) => string }) => (
+export const ExportDialog = React.memo(
+  ({
+    t,
+    cycles,
+    avgCycleLength,
+    avgPeriodLength,
+  }: {
+    t: (key: string) => string;
+    cycles: Cycle[];
+    avgCycleLength: number;
+    avgPeriodLength: number;
+  }) => (
     <Dialog>
-        <DialogTrigger asChild>
-            <Button variant="outline" className="w-full justify-start gap-2">
-                <CalendarClock className="h-4 w-4"/> {t('calendar_export_title')}
-            </Button>
-        </DialogTrigger>
-        <DialogContent>
-            <DialogHeader>
-                <DialogTitle>{t('calendar_export_title')}</DialogTitle>
-            </DialogHeader>
-            <CalendarExport />
-        </DialogContent>
+      <DialogTrigger asChild>
+        <Button variant="outline" className="w-full justify-start gap-2">
+          <CalendarClock className="h-4 w-4" /> {t('calendar_export_title')}
+        </Button>
+      </DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t('calendar_export_title')}</DialogTitle>
+        </DialogHeader>
+        <CalendarExport
+          cycles={cycles}
+          avgCycleLength={avgCycleLength}
+          avgPeriodLength={avgPeriodLength}
+        />
+      </DialogContent>
     </Dialog>
-));
+  )
+);
 ExportDialog.displayName = 'ExportDialog';

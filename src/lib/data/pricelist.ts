@@ -9,6 +9,7 @@ export type LocalizedString = {
 export interface Service {
   name: LocalizedString;
   price: string;
+  localizedPrice?: LocalizedString;
   description?: LocalizedString;
   slug?: string;
 }
