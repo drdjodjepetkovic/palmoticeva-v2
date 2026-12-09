@@ -16,7 +16,6 @@ import { ScrollArea } from '../ui/scroll-area';
 import { VoiceInput } from './voice-input';
 import { Badge } from '../ui/badge';
 import { useContent } from '@/hooks/use-content';
-import Logo from '../logo';
 import { Avatar, AvatarFallback, AvatarImage } from '../ui/avatar';
 import { v4 as uuidv4 } from 'uuid';
 import { doc, getDoc, collection, getDocs, query, orderBy, limit } from 'firebase/firestore';
@@ -173,7 +172,12 @@ const getMenstrualDataForAgent = async (userId: string): Promise<MenstrualData> 
 }
 
 
-export default function AiAssistant() {
+interface AiAssistantProps {
+  embedded?: boolean;
+  onNavigate?: () => void;
+}
+
+export default function AiAssistant({ embedded = false, onNavigate }: AiAssistantProps = {}) {
   const { language } = useLanguage();
   const { content, loading: contentLoading } = useContent(contentIds);
   const { user, userProfile, role } = useAuth();
@@ -206,9 +210,19 @@ export default function AiAssistant() {
   }, [messages, scrollToBottom]);
 
   const getInitials = (name?: string | null) => {
-    if (!name) return 'U';
-    return name.split(' ').map(n => n[0]).join('');
-  }
+    if (!name) return 'P';
+    return name
+      .split(' ')
+      .filter(Boolean)
+      .slice(0, 2)
+      .map(n => n[0])
+      .join('')
+      .toUpperCase();
+  };
+
+  const isSignedIn = Boolean(user || userProfile);
+  const userAvatarUrl = userProfile?.photoURL || user?.photoURL || '';
+  const userDisplayName = userProfile?.displayName || user?.displayName || '';
 
   const handleSend = useCallback(async (prompt: string) => {
     if (!prompt.trim()) return;
@@ -259,9 +273,11 @@ export default function AiAssistant() {
         if (response.appointmentData.date) params.set('date', response.appointmentData.date);
         if (response.appointmentData.timeSlot) params.set('timeSlot', response.appointmentData.timeSlot);
         if (response.appointmentData.message) params.set('message', response.appointmentData.message);
+        onNavigate?.();
         router.push(`/${language}${response.navigation}?${params.toString()}`);
         return;
       } else if (response.navigation) {
+        onNavigate?.();
         router.push(`/${language}${response.navigation}`);
         return;
       }
@@ -278,6 +294,7 @@ export default function AiAssistant() {
           if (response.action.message) params.set('message', response.action.message);
 
           // Redirect to appointments page with pre-filled data
+          onNavigate?.();
           router.push(`/${language}/appointments?${params.toString()}`);
           // We can return here if we want to skip adding the message, but usually it's nice to show the AI's confirmation first.
           // However, the redirect happens fast, so maybe we just let it redirect.
@@ -303,7 +320,7 @@ export default function AiAssistant() {
     } finally {
       setIsLoading(false);
     }
-  }, [messages, language, user, role, T, conversationId, router]);
+  }, [messages, language, user, role, T, conversationId, router, emit, onNavigate]);
 
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -320,6 +337,7 @@ export default function AiAssistant() {
     const rawHref = anchor.getAttribute('href') || '';
     if (rawHref.startsWith('/')) {
       e.preventDefault();
+      onNavigate?.();
       router.push(rawHref);
     }
   };
@@ -404,19 +422,58 @@ export default function AiAssistant() {
     ru: 'Рекомендуем прочитать:',
   };
 
+  const renderMascotAvatar = () => (
+    <div className="w-8 h-8 rounded-full bg-[#003561] p-0.5 flex items-center justify-center flex-shrink-0 ring-1 ring-[#F2C94C]/70 overflow-hidden shadow-sm">
+      <img
+        src="/images/mascot-idle.webp"
+        alt={assistantHeaderLabel[language] || assistantHeaderLabel['se-lat']}
+        className="w-full h-full rounded-full object-cover"
+      />
+    </div>
+  );
+
+  const renderUserAvatar = () => {
+    if (isSignedIn) {
+      return (
+        <Avatar className="w-8 h-8 flex-shrink-0 ring-1 ring-[#003561]/15 shadow-sm">
+          <AvatarImage
+            src={userAvatarUrl}
+            alt={userDisplayName || 'Profil'}
+            referrerPolicy="no-referrer"
+          />
+          <AvatarFallback className="bg-[#003561] text-white text-xs font-semibold">
+            {getInitials(userDisplayName)}
+          </AvatarFallback>
+        </Avatar>
+      );
+    }
+    return (
+      <div className="w-8 h-8 rounded-full bg-[#EAF3F8] flex items-center justify-center flex-shrink-0">
+        <User className="w-4 h-4 text-[#003561]" />
+      </div>
+    );
+  };
+
   return (
-    <Card className="h-full flex flex-col atelier-card border-0 overflow-hidden">
-      <div className="px-5 py-3 bg-[#f3f3f8]/80 flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
-          <span className="inline-block h-2.5 w-2.5 rounded-full bg-[#00A3AD]" aria-hidden="true" />
-          <span className="font-headline text-sm font-semibold text-[#00284a]">
-            {assistantHeaderLabel[language] || assistantHeaderLabel['se-lat']}
+    <Card
+      className={cn(
+        "h-full flex flex-col border-0 overflow-hidden",
+        embedded ? "bg-white rounded-none shadow-none" : "atelier-card"
+      )}
+    >
+      {!embedded && (
+        <div className="px-5 py-3 bg-[#EAF3F8]/80 flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <span className="inline-block h-2.5 w-2.5 rounded-full bg-[#00A3AD]" aria-hidden="true" />
+            <span className="font-headline text-sm font-semibold text-[#003561]">
+              {assistantHeaderLabel[language] || assistantHeaderLabel['se-lat']}
+            </span>
+          </div>
+          <span className="text-[11px] font-medium text-[#42474f] hidden sm:inline">
+            24/7
           </span>
         </div>
-        <span className="text-[11px] font-medium text-[#42474f] hidden sm:inline">
-          24/7
-        </span>
-      </div>
+      )}
       <CardContent className="p-4 sm:p-5 flex-1 flex flex-col min-h-0">
         <ScrollArea className="flex-1 pr-3 -mr-3" ref={scrollAreaRef as any}>
           <div className="space-y-4">
@@ -424,21 +481,17 @@ export default function AiAssistant() {
               <div
                 key={index}
                 className={cn(
-                  "flex items-start gap-3",
+                  "flex items-start gap-2.5",
                   message.role === 'user' && "justify-end"
                 )}
               >
-                {message.role === 'model' && (
-                  <div className="w-8 h-8 rounded-full bg-[#00284a]/[0.07] flex items-center justify-center flex-shrink-0">
-                    <Logo />
-                  </div>
-                )}
+                {message.role === 'model' && renderMascotAvatar()}
 
                 <div className={cn(
                   "rounded-2xl px-4 py-3 max-w-[85%]",
                   message.role === 'user'
-                    ? "bg-[#00284a] text-white rounded-tr-sm"
-                    : "bg-[#f3f3f8] text-[#191c1f] rounded-tl-sm"
+                    ? "bg-[#003561] text-white rounded-tr-sm"
+                    : "bg-[#EAF3F8]/75 text-[#191c1f] rounded-tl-sm"
                 )}
                 >
                   <div
@@ -459,10 +512,13 @@ export default function AiAssistant() {
                           <div
                             key={i}
                             className="bg-white rounded-xl p-3 cursor-pointer shadow-sm hover:shadow-md transition-all group"
-                            onClick={() => router.push(`/${language}/articles/${rec.slug}`)}
+                            onClick={() => {
+                              onNavigate?.();
+                              router.push(`/${language}/articles/${rec.slug}`);
+                            }}
                           >
                             <div className="flex items-center justify-between">
-                              <h4 className="font-headline font-semibold text-sm text-[#00284a] group-hover:text-[#007A82] transition-colors">{rec.title}</h4>
+                              <h4 className="font-headline font-semibold text-sm text-[#003561] group-hover:text-[#007A82] transition-colors">{rec.title}</h4>
                               <Send className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity text-[#007A82] -rotate-45" />
                             </div>
                             <p className="text-xs text-[#42474f] mt-1">{rec.reason}</p>
@@ -474,7 +530,7 @@ export default function AiAssistant() {
                   {message.role === 'model' && message.followUpQuestions && message.followUpQuestions.length > 0 && (
                     <div className="mt-3 flex flex-wrap gap-2">
                       {message.followUpQuestions?.map((q, i) => (
-                        q && <Badge key={i} variant="secondary" className="cursor-pointer bg-white text-[#00284a] hover:bg-[#00284a] hover:text-white border-0 shadow-sm font-medium px-3 py-1 rounded-full transition-colors" onClick={() => handleFollowUpClick(q)}>
+                        q && <Badge key={i} variant="secondary" className="cursor-pointer bg-white text-[#003561] hover:bg-[#003561] hover:text-white border border-[#003561]/10 shadow-sm font-medium px-3 py-1 rounded-full transition-colors" onClick={() => handleFollowUpClick(q)}>
                           {q}
                         </Badge>
                       ))}
@@ -482,44 +538,29 @@ export default function AiAssistant() {
                   )}
                 </div>
 
-                {message.role === 'user' && (
-                  userProfile ? (
-                    <Avatar className="w-8 h-8 flex-shrink-0">
-                      <AvatarImage src={userProfile.photoURL || ''} alt={userProfile.displayName || ''} />
-                      <AvatarFallback>{getInitials(userProfile.displayName)}</AvatarFallback>
-                    </Avatar>
-                  ) : (
-                    <div className="w-8 h-8 rounded-full bg-[#00284a]/[0.07] flex items-center justify-center flex-shrink-0">
-                      <User className="w-4 h-4 text-[#00284a]" />
-                    </div>
-                  )
-                )}
+                {message.role === 'user' && renderUserAvatar()}
               </div>
             ))}
             {isLoading && (
-              <div className="flex items-start gap-3">
-                <div className="w-8 h-8 rounded-full bg-[#00284a]/[0.07] flex items-center justify-center flex-shrink-0">
-                  <Logo />
-                </div>
-                <div className="rounded-2xl rounded-tl-sm px-4 py-3 max-w-[85%] bg-[#f3f3f8]">
+              <div className="flex items-start gap-2.5">
+                {renderMascotAvatar()}
+                <div className="rounded-2xl rounded-tl-sm px-4 py-3 max-w-[85%] bg-[#EAF3F8]/75">
                   <div className="flex items-center space-x-1">
-                    <span className="h-2 w-2 bg-[#00284a]/50 rounded-full animate-bounce [animation-delay:-0.3s]"></span>
-                    <span className="h-2 w-2 bg-[#00284a]/50 rounded-full animate-bounce [animation-delay:-0.15s]"></span>
-                    <span className="h-2 w-2 bg-[#00284a]/50 rounded-full animate-bounce"></span>
+                    <span className="h-2 w-2 bg-[#003561]/50 rounded-full animate-bounce [animation-delay:-0.3s]"></span>
+                    <span className="h-2 w-2 bg-[#003561]/50 rounded-full animate-bounce [animation-delay:-0.15s]"></span>
+                    <span className="h-2 w-2 bg-[#003561]/50 rounded-full animate-bounce"></span>
                   </div>
                 </div>
               </div>
             )}
             {messages.length === 0 && !isLoading && (
-              <div className="flex items-start gap-3">
-                <div className="w-8 h-8 rounded-full bg-[#00284a]/[0.07] flex items-center justify-center flex-shrink-0">
-                  <Logo />
-                </div>
-                <div className="rounded-2xl rounded-tl-sm px-4 py-3.5 max-w-[88%] bg-[#f3f3f8]">
+              <div className="flex items-start gap-2.5">
+                {renderMascotAvatar()}
+                <div className="rounded-2xl rounded-tl-sm px-4 py-3.5 max-w-[88%] bg-[#EAF3F8]/75">
                   <p className="text-sm text-[#191c1f] leading-relaxed">{getPersonalizedGreeting()}</p>
                   <div className="mt-3 flex flex-wrap gap-2">
                     {initialFollowUps.map((q, i) => (
-                      q && <Badge key={i} variant="secondary" className="cursor-pointer bg-white text-[#00284a] hover:bg-[#00284a] hover:text-white border-0 shadow-sm font-medium px-3 py-1 rounded-full transition-colors" onClick={() => handleFollowUpClick(q)}>
+                      q && <Badge key={i} variant="secondary" className="cursor-pointer bg-white text-[#003561] hover:bg-[#003561] hover:text-white border border-[#003561]/10 shadow-sm font-medium px-3 py-1 rounded-full transition-colors" onClick={() => handleFollowUpClick(q)}>
                         {q}
                       </Badge>
                     ))}
@@ -536,7 +577,7 @@ export default function AiAssistant() {
             onChange={(e) => setInput(e.target.value)}
             placeholder={T('aiPlaceholder', language === 'en' ? 'Ask a question...' : language === 'ru' ? 'Задайте вопрос...' : language === 'se' ? 'Поставите питање...' : 'Postavite pitanje...')}
             disabled={isLoading}
-            className="flex-1 bg-[#f3f3f8] border-0 rounded-xl h-11 focus-visible:ring-[#00A3AD]"
+            className="flex-1 bg-[#F2F6FA] border border-[#003561]/10 rounded-xl h-11 focus-visible:ring-[#00A3AD]"
           />
           <Button type="submit" size="icon" className="h-11 w-11 shrink-0" disabled={isLoading || !input.trim()} aria-label="Pošalji pitanje">
             <Send className="h-4 w-4" />

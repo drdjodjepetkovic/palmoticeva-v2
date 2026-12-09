@@ -9,7 +9,7 @@ import { dbAdmin, FieldValue } from '@/lib/firebase/admin';
 import { verifyIdTokenOptional } from '@/lib/auth/server-auth';
 import { CLINIC_TRUTH } from '@/lib/data/clinic-truth';
 
-const MODEL_NAME = 'gemini-2.5-flash';
+const MODEL_NAME = 'gemini-3.5-flash-lite';
 
 // Renamed function to force fresh execution and avoid caching issues
 export async function runConversationalAgentV2(input: ConversationalAgentInput): Promise<ConversationalAgentOutput> {
@@ -161,8 +161,8 @@ The JSON object must have the following structure:
             model: MODEL_NAME,
             systemInstruction: systemInstructionText,
             generationConfig: {
-                temperature: 0.5,
                 maxOutputTokens: 4096,
+                responseMimeType: 'application/json',
             },
         });
 

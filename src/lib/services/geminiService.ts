@@ -40,7 +40,7 @@ export const generateCycleInsightsService = async (
   }
 
   const model = genAI.getGenerativeModel({ 
-    model: "gemini-2.5-flash",
+    model: "gemini-3.5-flash-lite",
   });
 
   const dataSummary = `
@@ -210,7 +210,7 @@ export const generateChatResponse = async (
     if (!genAI) return { answer: "AI servis trenutno nije dostupan (API Key missing)." };
 
     const model = genAI.getGenerativeModel({ 
-        model: "gemini-2.5-flash", 
+        model: "gemini-3.5-flash-lite", 
         generationConfig: { responseMimeType: "application/json" }
     });
     
@@ -290,7 +290,7 @@ export const generateArticleSummary = async (
     if (!genAI) return { summary: "Summary generation unavailable.", tags: [] };
 
     const model = genAI.getGenerativeModel({ 
-        model: "gemini-2.5-flash",
+        model: "gemini-3.5-flash-lite",
         generationConfig: { responseMimeType: "application/json" }
     });
 

@@ -127,7 +127,11 @@ export default function Header() {
                   className="relative h-9 w-9 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2C94C] transition-transform active:scale-95"
                 >
                   <Avatar className="h-9 w-9 ring-2 ring-white/25">
-                    <AvatarImage src={userProfile?.photoURL || user.photoURL || ''} alt={userProfile?.displayName || 'Profil'} />
+                    <AvatarImage
+                      src={userProfile?.photoURL || user.photoURL || ''}
+                      alt={userProfile?.displayName || 'Profil'}
+                      referrerPolicy="no-referrer"
+                    />
                     <AvatarFallback className="bg-[#004980] text-white text-xs font-semibold">
                       {getInitials(userProfile?.displayName || user.displayName)}
                     </AvatarFallback>

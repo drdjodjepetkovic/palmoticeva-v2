@@ -82,7 +82,7 @@ export function FloatingMascotButton() {
           </DialogHeader>
           <div className="h-[68vh] max-h-[540px] bg-white">
             <Suspense fallback={<Skeleton className="h-full w-full" />}>
-              <AiAssistant />
+              <AiAssistant embedded onNavigate={() => setOpen(false)} />
             </Suspense>
           </div>
         </DialogContent>
