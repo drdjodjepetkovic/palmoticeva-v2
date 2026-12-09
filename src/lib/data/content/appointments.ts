@@ -20,7 +20,7 @@ export const appointmentsContent: { [key: string]: ContentItem & { version: numb
   appointments_message_placeholder: { en: "Briefly describe the reason for your visit...", ru: "Кратко опишите причину вашего визита...", se: "Укратко опишите разлог Вашег доласка...", "se-lat": "Ukratko opišite razlog Vašeg dolaska...", version: CURRENT_CONTENT_VERSION },
   appointments_contact_message_placeholder: { 
     en: "If you have any questions, concerns, or need additional information, please write in this field. We will be happy to answer all your questions.",
-    "se-lat": "Ukoliko imate bilo kakvih pitanja, nedoumica, ili su Vam potrebne dodatne informacije, napisite u ovom polju, rado cemo Vam odgovoriti na sva pitanja.",
+    "se-lat": "Ukoliko imate bilo kakvih pitanja, nedoumica, ili su Vam potrebne dodatne informacije, napišite u ovom polju, rado ćemo Vam odgovoriti na sva pitanja.",
     se: "Уколико имате било каквих питања, недоумица, или су Вам потребне додатне информације, напишите у овом пољу, радо ћемо Вам одговорити на сва питања.",
     ru: "Если у вас есть какие-либо вопросы, сомнения или вам нужна дополнительная информация, пожалуйста, напишите в этом поле. Мы с радостью ответим на все ваши вопросы.",
     version: CURRENT_CONTENT_VERSION

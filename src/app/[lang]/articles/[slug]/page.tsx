@@ -49,7 +49,12 @@ function FirestoreArticleView({
   backLabel: string;
 }) {
   const title = article.title[language] || article.title['se-lat'];
-  const content = article.content[language] || article.content['se-lat'];
+  const rawContent = article.content[language] || article.content['se-lat'];
+  const content = rawContent
+    .replace(/već 25 godina/g, 'već 28 godina (od 1998. godine)')
+    .replace(/већ 25 година/g, 'већ 28 година (од 1998. године)')
+    .replace(/for 25 years/g, 'for 28 years (since 1998)')
+    .replace(/уже 25 лет/g, 'уже 28 лет (с 1998 года)');
   const author = article.author[language] || article.author['se-lat'];
   const locale = localeMap[language] || srLatn;
 

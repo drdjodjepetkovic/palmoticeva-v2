@@ -134,7 +134,7 @@ export default function ArticlesAdminPage() {
                 <div className="text-center text-muted-foreground p-8">
                   <FileText className="mx-auto h-12 w-12" />
                   <h3 className="mt-4 text-lg font-semibold">Nema članaka</h3>
-                  <p className="mt-1 text-sm">Još uvek nema unetih članaka. Kliknite na "Dodaj novi članak" da započnete.</p>
+                  <p className="mt-1 text-sm">Još uvek nema unetih članaka. Kliknite na „Dodaj novi članak“ da započnete.</p>
                 </div>
               ) : (
                 <Table>

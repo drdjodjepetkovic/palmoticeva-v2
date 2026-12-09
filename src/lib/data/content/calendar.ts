@@ -126,4 +126,5 @@ export const calendarContent: { [key: string]: ContentItem & { version: number }
   ai_insights_no_data: { en: 'Not enough data to generate insights. Keep tracking your cycle.', 'se-lat': 'Nema dovoljno podataka za generisanje uvida. Nastavite da pratite svoj ciklus.', se: 'Нема довољно података за генерисање увида. Наставите да пратите свој циклус.', ru: 'Недостаточно данных для генерации аналитики. Продолжайте отслеживать свой цикл.', version: CURRENT_CONTENT_VERSION },
   ai_insights_tab_insights: { en: 'AI Insights', 'se-lat': 'AI Uvidi', se: 'АИ Увиди', ru: 'ИИ-аналитика', version: CURRENT_CONTENT_VERSION },
   ai_insights_tab_symptom_analysis: { en: 'Symptom Analysis', 'se-lat': 'Analiza Simptoma', se: 'Анализа Симптома', ru: 'Анализ симптомов', version: CURRENT_CONTENT_VERSION },
+  dangerZone: { en: 'Danger Zone', 'se-lat': 'Brisanje podataka', se: 'Брисање података', ru: 'Удаление данных', version: CURRENT_CONTENT_VERSION },
 };

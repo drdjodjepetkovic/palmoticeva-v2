@@ -1,4 +1,3 @@
-
 "use client";
 
 import React, { useState, useEffect, useCallback } from 'react';
@@ -7,56 +6,32 @@ import { StorySection } from "@/components/about/story-section";
 import { ContactSection } from "@/components/about/contact-section";
 import { TeamSection } from "@/components/about/team-section";
 import { MapSection } from "@/components/about/map-section";
-import { Skeleton } from '@/components/ui/skeleton';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from "@/lib/firebase/client";
 import { type AboutPageContent, defaultAboutPageContent } from '@/lib/data/content';
-
-function AboutPageSkeleton() {
-  return (
-    <div className="container mx-auto px-4 md:px-6 py-12 md:py-16 space-y-12">
-      <header className="text-center">
-        <Skeleton className="h-10 w-3/4 mx-auto" />
-      </header>
-      <main className="grid grid-cols-1 gap-12 md:gap-16">
-        <Skeleton className="h-96 w-full" />
-        <div className="grid md:grid-cols-2 gap-8">
-            <Skeleton className="h-64 w-full" />
-            <Skeleton className="h-64 w-full" />
-        </div>
-        <Skeleton className="h-96 w-full" />
-      </main>
-    </div>
-  )
-}
+import { CLINIC_TRUTH, getYearsOfExperience } from '@/lib/data/clinic-truth';
 
 export default function AboutPage() {
   const { language } = useLanguage();
-  const [content, setContent] = useState<AboutPageContent | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const [content, setContent] = useState<AboutPageContent>(defaultAboutPageContent);
 
   const fetchContent = useCallback(async () => {
-    setIsLoading(true);
     try {
       const docRef = doc(db, 'page_content', 'about');
       const docSnap = await getDoc(docRef);
 
       if (docSnap.exists()) {
         const data = docSnap.data() as AboutPageContent;
-        if (!data.home_cards || data.home_cards.length === 0) {
-          setContent({ ...data, home_cards: defaultAboutPageContent.home_cards });
-        } else {
-          setContent(data);
+        if (typeof data.version === 'number' && data.version >= defaultAboutPageContent.version) {
+          setContent({
+            ...defaultAboutPageContent,
+            ...data,
+            home_cards: data.home_cards?.length ? data.home_cards : defaultAboutPageContent.home_cards,
+          });
         }
-      } else {
-        setContent(defaultAboutPageContent);
       }
     } catch (error) {
       console.error("Error fetching about page content: ", error);
-      // Fallback to default content on error
-      setContent(defaultAboutPageContent);
-    } finally {
-      setIsLoading(false);
     }
   }, []);
 
@@ -64,25 +39,32 @@ export default function AboutPage() {
     fetchContent();
   }, [fetchContent]);
 
-  if (isLoading || !content) {
-    return <AboutPageSkeleton />;
-  }
+  const years = getYearsOfExperience();
+  const subtitleMap: Record<string, string> = {
+    'se-lat': `Palmotićeva 33, Beograd · Više od ${years} godina tradicije (od ${CLINIC_TRUTH.foundedYear}.)`,
+    se: `Палмотићева 33, Београд · Више од ${years} година традиције (од ${CLINIC_TRUTH.foundedYear}.)`,
+    en: `Palmotićeva 33, Belgrade · Over ${years} years of excellence (since ${CLINIC_TRUTH.foundedYear})`,
+    ru: `Палмотичева 33, Белград · Более ${years} лет опыта (с ${CLINIC_TRUTH.foundedYear} года)`,
+  };
 
   return (
-    <div className="bg-muted/40 py-12 md:py-16">
-      <div className="container mx-auto px-4 md:px-6 space-y-12">
-        <header className="text-center">
-          <h1 className="text-4xl md:text-5xl font-headline font-bold tracking-tight text-primary">
-            {content.title?.[language]}
+    <div className="min-h-screen pb-24">
+      <section className="atelier-hero py-8 md:py-10">
+        <div className="container mx-auto px-4 md:px-6 max-w-5xl text-center relative z-10">
+          <h1 className="text-[clamp(1.6rem,3.6vw,2.45rem)] font-headline font-normal text-white tracking-tight leading-[1.15]">
+            {content.title?.[language] || defaultAboutPageContent.title['se-lat']}
           </h1>
-        </header>
+          <p className="mt-2 text-xs sm:text-sm text-white/80 max-w-2xl mx-auto">
+            {subtitleMap[language] || subtitleMap['se-lat']}
+          </p>
+        </div>
+      </section>
 
-        <main className="grid grid-cols-1 gap-12 md:gap-16">
-          <StorySection story={content.story} />
-          <ContactSection contact={content.contact} />
-          <TeamSection team={content.team} />
-          <MapSection map={content.map} contact={content.contact} footer={content.footer} />
-        </main>
+      <div className="container mx-auto px-4 md:px-6 max-w-5xl py-8 md:py-12 grid grid-cols-1 gap-10 md:gap-12">
+        <StorySection story={content.story} />
+        <ContactSection contact={content.contact} />
+        <TeamSection team={content.team} />
+        <MapSection map={content.map} contact={content.contact} footer={content.footer} />
       </div>
     </div>
   );

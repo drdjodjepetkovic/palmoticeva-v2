@@ -183,8 +183,8 @@ export default function Header() {
              <TooltipProvider>
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Button onClick={handleSignIn} disabled={!isConfigured} variant="default" size="icon" className="bg-accent text-accent-foreground hover:bg-accent/90">
-                    <LogIn />
+                  <Button onClick={handleSignIn} disabled={!isConfigured} variant="secondary" size="icon" aria-label={T('header_button_signin') as string}>
+                    <LogIn className="h-4 w-4" />
                     <span className="sr-only">{T('header_button_signin')}</span>
                   </Button>
                 </TooltipTrigger>

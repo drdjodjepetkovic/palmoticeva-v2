@@ -3,35 +3,36 @@
 
 import { useLanguage } from "@/context/language-context";
 import Link from "next/link";
-import React, { useState, useEffect, useCallback, useMemo, Suspense } from "react";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import React, { useState, useEffect, useMemo, Suspense } from "react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useContent } from "@/hooks/use-content";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/context/auth-context";
-import { doc, getDoc, updateDoc, arrayUnion } from 'firebase/firestore';
-import { db, logAnalyticsEvent } from '@/lib/firebase/client';
+import { doc, getDoc } from 'firebase/firestore';
+import { db } from '@/lib/firebase/client';
 import type { Cycle } from '@/types/user';
 import * as LucideIcons from "lucide-react";
-import { Award, CalendarCheck, Clock, HeartPulse, Share2, Star, Lightbulb, ClipboardCheck, Bell, Newspaper, ArrowRight, Home, BookOpen, CalendarPlus, Phone, Tag, HelpCircle, Info, Download, CalendarHeart, User } from 'lucide-react';
+import {
+  HeartPulse, Share2, Star, Lightbulb, Bell, Newspaper,
+  ArrowRight, Home, BookOpen, CalendarPlus, Phone, Tag, HelpCircle, CalendarHeart
+} from 'lucide-react';
 import { CycleStats } from '@/components/menstrual-calendar/cycle-stats';
 import { CycleLegend } from '@/components/menstrual-calendar/cycle-legend';
-import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogClose } from '@/components/ui/dialog';
 import dynamic from "next/dynamic";
 import type { HomeCard, GamificationBadge } from '@/lib/data/content';
 import { defaultAboutPageContent, getAllBadges } from '@/lib/data/content';
+import { CLINIC_TRUTH, getYearsOfExperience } from '@/lib/data/clinic-truth';
 import { useSearchParams } from "next/navigation";
 import AppWalkthrough from "@/components/onboarding/app-walkthrough";
 import { useEventBus } from "@/context/event-bus-context";
 import { UserEventType } from "@/lib/events";
 
-
 const AiAssistant = dynamic(() => import("@/components/ai/ai-assistant"), {
   ssr: false,
 });
-
 
 const contentIds = [
   'hero_main_text',
@@ -43,6 +44,8 @@ const contentIds = [
   'homepage_calendar_card_desc',
   'homepage_smart_calendar_title',
   'homepage_smart_calendar_desc',
+  'homepage_cycle_summary_title',
+  'homepage_cycle_empty_state',
   'homepage_about_card_title',
   'homepage_about_card_desc',
   'badge_our_patient_title',
@@ -94,104 +97,127 @@ const contentIds = [
   'gamification_details_button'
 ];
 
+const HERO_COPY: Record<string, { eyebrow: string; title: string; subtitle: string; bookCta: string; pricelistCta: string }> = {
+  'se-lat': {
+    eyebrow: `Palmotićeva 33 · Beograd · Od ${CLINIC_TRUTH.foundedYear}.`,
+    title: 'Ginekološka ordinacija Palmotićeva',
+    subtitle: 'Vaš lični portal za zakazivanje pregleda, pametni menstrualni kalendar, cenovnik i nalaze.',
+    bookCta: 'Zakažite pregled',
+    pricelistCta: 'Cenovnik',
+  },
+  se: {
+    eyebrow: `Палмотићева 33 · Београд · Од ${CLINIC_TRUTH.foundedYear}.`,
+    title: 'Гинеколошка ординација Палмотићева',
+    subtitle: 'Ваш лични портал за заказивање прегледа, паметни менструални календар, ценовник и налазе.',
+    bookCta: 'Закажите преглед',
+    pricelistCta: 'Ценовник',
+  },
+  en: {
+    eyebrow: `Palmotićeva 33 · Belgrade · Since ${CLINIC_TRUTH.foundedYear}`,
+    title: 'Palmotićeva Gynecology Clinic',
+    subtitle: 'Your personal patient portal for appointments, smart cycle calendar, pricelist, and medical results.',
+    bookCta: 'Book Appointment',
+    pricelistCta: 'Price List',
+  },
+  ru: {
+    eyebrow: `Палмотичева 33 · Белград · С ${CLINIC_TRUTH.foundedYear} года`,
+    title: 'Гинекологическая клиника «Палмотичева»',
+    subtitle: 'Ваш личный портал для записи на прием, умного календаря цикла, прайс-листа и результатов анализов.',
+    bookCta: 'Записаться на прием',
+    pricelistCta: 'Прайс-лист',
+  },
+};
 
-function GamificationSection({ t, onOpenDialog, badges }: { t: (id: string, fallback?: string) => React.ReactNode, onOpenDialog: () => void, badges: GamificationBadge[] }) {
-
-  return (
-    <Card className="bg-muted/50 cursor-pointer hover:bg-muted/80 transition-colors" onClick={onOpenDialog}>
-      <CardContent className="p-3">
-        <div className="grid grid-cols-7 gap-1 text-center">
-          {badges.map(badge => {
-            const BadgeIcon = badge.icon;
-            return (
-              <div key={badge.key} className={cn("flex flex-col items-center gap-1 transition-opacity", !badge.unlocked && "opacity-40")}>
-                <div className={cn("flex-shrink-0 rounded-full h-8 w-8 flex items-center justify-center", badge.unlocked ? `${badge.colorClass} bg-opacity-10` : 'bg-muted')}>
-                  <BadgeIcon className={cn("h-5 w-5", badge.unlocked ? badge.colorClass : 'text-muted-foreground')} />
-                </div>
-                <span className={cn("text-[10px] leading-tight font-semibold hidden md:block", badge.unlocked ? badge.colorClass : 'text-muted-foreground')}>
-                  {t(badge.titleKey)}
-                </span>
-              </div>
-            )
-          })}
-        </div>
-      </CardContent>
-    </Card>
-  )
-}
-
-function DashboardCards({ t, language }: { t: (id: string, fallback?: string) => React.ReactNode; language: string }) {
+function DashboardCards({ t, language }: { t: (id: string, fallback?: string) => string; language: string }) {
   const { user, userProfile } = useAuth();
   const unreadCount = userProfile?.unreadNotifications || 0;
   const linkTarget = user ? `/${language}/my-profile/notifications` : `/${language}/menstrual-calendar`;
 
-
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-      {/* Rainbow gradient wrapper replaced 2026-04-18 with London-themed accent border (Package A brand alignment). */}
-      <Link href={`/${language}/menstrual-calendar`} className="h-full block">
-        <Card className="flex flex-col h-full hover:shadow-xl transition-all duration-300 bg-card text-card-foreground border-l-4 border-accent">
-          <CardContent className="flex-grow flex items-center p-4 gap-4">
-            <CalendarHeart className="h-10 w-10 text-primary flex-shrink-0" />
-            <div>
-              <CardTitle className="text-base font-bold">{t('homepage_smart_calendar_title')}</CardTitle>
-              <div className="text-xs text-muted-foreground">{t('homepage_smart_calendar_desc')}</div>
+      <Link href={`/${language}/menstrual-calendar`} className="h-full block group no-underline">
+        <Card className="h-full atelier-card border-0 hover:-translate-y-0.5 transition-all duration-300">
+          <CardContent className="flex items-center p-5 gap-4">
+            <div className="w-12 h-12 rounded-xl bg-[#00A3AD]/10 text-[#007A82] flex items-center justify-center flex-shrink-0 group-hover:bg-[#00A3AD] group-hover:text-white transition-colors">
+              <CalendarHeart className="h-6 w-6" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="font-headline text-base font-bold text-[#00284a] leading-snug">
+                {t('homepage_smart_calendar_title')}
+              </h3>
+              <p className="text-sm text-[#42474f] mt-0.5">
+                {t('homepage_smart_calendar_desc')}
+              </p>
             </div>
           </CardContent>
         </Card>
       </Link>
 
-      <Link href={linkTarget} className="h-full block">
-        <Card className="flex flex-col h-full hover:bg-muted/50 transition-colors">
-          <CardHeader className="p-4">
-            <CardTitle className="flex items-center justify-between text-base">
-              {t('homepage_notifications_title')}
-              {user && unreadCount > 0 && <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary text-primary-foreground text-xs font-bold">{unreadCount}</span>}
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="flex-grow p-4 pt-0 flex flex-col justify-center">
-            <div className="flex items-center gap-2">
-              <Bell className="h-5 w-5 text-primary" />
-              <span className="text-sm">
-                {user && unreadCount > 0 ? (
-                  `${unreadCount} ${unreadCount === 1 ? 'novo obaveštenje' : 'novih obaveštenja'}`
-                ) : (
-                  t('homepage_notifications_none')
-                )}
-              </span>
+      <Link href={linkTarget} className="h-full block group no-underline">
+        <Card className="h-full atelier-card border-0 hover:-translate-y-0.5 transition-all duration-300">
+          <CardContent className="flex items-center p-5 gap-4">
+            <div className="relative w-12 h-12 rounded-xl bg-[#00284a]/[0.06] text-[#00284a] flex items-center justify-center flex-shrink-0 group-hover:bg-[#00284a] group-hover:text-white transition-colors">
+              <Bell className="h-6 w-6" />
+              {user && unreadCount > 0 && (
+                <span className="absolute -top-1.5 -right-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#00A3AD] text-white text-[11px] font-bold shadow-sm">
+                  {unreadCount}
+                </span>
+              )}
+            </div>
+            <div className="min-w-0">
+              <h3 className="font-headline text-base font-bold text-[#00284a] leading-snug">
+                {t('homepage_notifications_title')}
+              </h3>
+              <p className="text-sm text-[#42474f] mt-0.5">
+                {user && unreadCount > 0
+                  ? `${unreadCount} ${unreadCount === 1 ? 'novo obaveštenje' : 'novih obaveštenja'}`
+                  : t('homepage_notifications_none')}
+              </p>
             </div>
           </CardContent>
         </Card>
       </Link>
     </div>
-  )
+  );
 }
 
-function CycleSummarySection({ t, language, cycleData, loading }: { t: (id: string, fallback?: string) => string | React.ReactNode, language: string, cycleData: { cycles: Cycle[], avgCycleLength: number, avgPeriodLength: number } | null, loading: boolean }) {
+function CycleSummarySection({
+  t,
+  language,
+  cycleData,
+  loading,
+}: {
+  t: (id: string, fallback?: string) => string;
+  language: string;
+  cycleData: { cycles: Cycle[]; avgCycleLength: number; avgPeriodLength: number } | null;
+  loading: boolean;
+}) {
   const { user } = useAuth();
 
   if (!user) return null;
 
   if (loading) {
     return (
-      <Card>
-        <CardHeader className="p-4">
+      <Card className="atelier-card border-0">
+        <CardHeader className="p-5">
           <CardTitle className="text-base"><Skeleton className="h-5 w-32" /></CardTitle>
         </CardHeader>
-        <CardContent className="p-4 pt-0">
-          <Skeleton className="h-36 w-full" />
+        <CardContent className="p-5 pt-0">
+          <Skeleton className="h-36 w-full rounded-xl" />
         </CardContent>
       </Card>
-    )
+    );
   }
 
   if (!cycleData || cycleData.cycles.length === 0) {
     return (
-      <Card>
-        <CardHeader className="p-4">
-          <CardTitle className="text-base section-title">{t('homepage_cycle_summary_title', 'Pregled Ciklusa')}</CardTitle>
+      <Card className="atelier-card border-0">
+        <CardHeader className="p-5 pb-2">
+          <h2 className="text-lg font-headline font-bold text-[#00284a] section-title">
+            {t('homepage_cycle_summary_title', 'Pregled ciklusa')}
+          </h2>
         </CardHeader>
-        <CardContent className="p-4 pt-0 text-center text-sm text-muted-foreground">
+        <CardContent className="p-5 pt-2 text-sm text-[#42474f]">
           {t('homepage_cycle_empty_state', 'Unesite svoj prvi ciklus u kalendar da biste ovde videli pregled.')}
         </CardContent>
       </Card>
@@ -199,21 +225,23 @@ function CycleSummarySection({ t, language, cycleData, loading }: { t: (id: stri
   }
 
   return (
-    <Card>
-      <CardHeader className="p-4">
-        <CardTitle className="text-base section-title">{t('homepage_cycle_summary_title', 'Pregled Ciklusa')}</CardTitle>
+    <Card className="atelier-card border-0">
+      <CardHeader className="p-5 pb-3">
+        <h2 className="text-lg font-headline font-bold text-[#00284a] section-title">
+          {t('homepage_cycle_summary_title', 'Pregled ciklusa')}
+        </h2>
       </CardHeader>
-      <CardContent className="p-4 pt-0">
+      <CardContent className="p-5 pt-0">
         <CycleStats avgPeriodLength={cycleData.avgPeriodLength} avgCycleLength={cycleData.avgCycleLength} t={t} language={language} />
         <div className="mt-4">
-          <CycleLegend cycles={cycleData.cycles} avgCycleLength={cycleData.avgCycleLength} language={language as any} t={t as (key: string) => string} />
+          <CycleLegend cycles={cycleData.cycles} avgCycleLength={cycleData.avgCycleLength} language={language as any} t={t} />
         </div>
       </CardContent>
     </Card>
-  )
+  );
 }
 
-function HealthCorner({ t, language }: { t: (id: string, fallback?: string) => React.ReactNode, language: string }) {
+function HealthCorner({ t, language }: { t: (id: string, fallback?: string) => string; language: string }) {
   const facts = useMemo(() => [
     'fact_1', 'fact_2', 'fact_3', 'fact_4', 'fact_5',
     'fact_6', 'fact_7', 'fact_8', 'fact_9', 'fact_10',
@@ -222,28 +250,27 @@ function HealthCorner({ t, language }: { t: (id: string, fallback?: string) => R
     'fact_21', 'fact_22', 'fact_23', 'fact_24', 'fact_25',
     'fact_26', 'fact_27', 'fact_28', 'fact_29', 'fact_30',
   ], []);
-  const [randomFactId, setRandomFactId] = React.useState('');
+  const [randomFactId, setRandomFactId] = useState('fact_4');
 
   useEffect(() => {
     setRandomFactId(facts[Math.floor(Math.random() * facts.length)]);
   }, [facts]);
 
-  if (!randomFactId) return null;
-
-  // 2026-04-18 — Kutak Zdravlja: bela kartica (kao ostale) — iskače preko light blue page bg.
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-accent">
-          <Lightbulb className="h-6 w-6" />
-          {t('health_corner_title', 'Kutak Zdravlja')}
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="text-sm text-foreground/80">{t(randomFactId)}</div>
-        <Button asChild>
-          <Link href={`/${language}/articles`}>
-            {t('health_corner_read_more', 'Pročitajte sve članke...')} <ArrowRight className="h-4 w-4 ml-2" />
+    <Card className="atelier-card border-0">
+      <CardContent className="p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div className="space-y-2 max-w-2xl">
+          <h2 className="text-lg font-headline font-bold text-[#00284a] section-title flex items-center gap-2">
+            <span>{t('health_corner_title', 'Kutak zdravlja')}</span>
+          </h2>
+          <p className="text-sm sm:text-base text-[#42474f] leading-relaxed pl-4 flex items-start gap-2">
+            <Lightbulb className="h-4 w-4 text-[#00A3AD] shrink-0 mt-1" />
+            <span>{t(randomFactId)}</span>
+          </p>
+        </div>
+        <Button asChild className="shrink-0 w-full sm:w-auto">
+          <Link href={`/${language}/articles`} className="no-underline">
+            {t('health_corner_read_more', 'Pročitajte sve članke')} <ArrowRight className="h-4 w-4 ml-2" />
           </Link>
         </Button>
       </CardContent>
@@ -257,11 +284,11 @@ const iconMap: { [key: string]: React.ElementType } = {
   User: LucideIcons.User,
 };
 
-function HomePageCards({ t, language }: { t: (id: string, fallback?: string) => React.ReactNode; language: string }) {
+function HomePageCards({ t, language }: { t: (id: string, fallback?: string) => string; language: string }) {
   const { emit } = useEventBus();
   const [cards] = useState<HomeCard[]>(defaultAboutPageContent.home_cards);
 
-  const handleShareClick = async (e: React.MouseEvent, link: string) => {
+  const handleShareClick = async (e: React.MouseEvent) => {
     e.preventDefault();
     emit(UserEventType.BadgeUnlocked, { badgeKey: 'ambassador' });
 
@@ -272,21 +299,18 @@ function HomePageCards({ t, language }: { t: (id: string, fallback?: string) => 
           text: 'Preuzmi aplikaciju Ginekološke ordinacije Palmotićeva!',
           url: window.location.origin
         });
-      } catch (error: any) {
-        // This error is often a "AbortError" if the user closes the share dialog.
-        // We'll fall back to clipboard to be safe.
-        console.log('Share failed, falling back to clipboard:', error.name, error.message);
-        navigator.clipboard.writeText(window.location.origin);
-        emit(UserEventType.ToastShow, { title: t('share_link_copied_toast') as string });
+      } catch {
+        navigator.clipboard?.writeText(window.location.origin);
+        emit(UserEventType.ToastShow, { title: t('share_link_copied_toast') });
       }
     } else {
-      navigator.clipboard.writeText(window.location.origin);
-      emit(UserEventType.ToastShow, { title: t('share_link_copied_toast') as string });
+      navigator.clipboard?.writeText(window.location.origin);
+      emit(UserEventType.ToastShow, { title: t('share_link_copied_toast') });
     }
   };
 
   return (
-    <div className="grid grid-cols-2 gap-4">
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
       {cards.map(card => {
         const Icon = iconMap[card.icon] || HeartPulse;
         const isShare = card.key === 'share';
@@ -299,18 +323,24 @@ function HomePageCards({ t, language }: { t: (id: string, fallback?: string) => 
             target={card.external ? "_blank" : "_self"}
             rel={card.external ? "noopener noreferrer" : ""}
             onClick={(e) => {
-              if (isShare) handleShareClick(e, card.link);
+              if (isShare) handleShareClick(e);
               if (isRate) emit(UserEventType.BadgeUnlocked, { badgeKey: 'golden_recommendation' });
             }}
-            className="block"
+            className="block group no-underline h-full"
           >
-            {/* 2026-04-18 — teal top-border 3px: razlikovni signal za action/navigacione kartice (Clinical Atelier pattern, mirror .section-title left-bar). */}
-            <Card className="h-full hover:bg-muted/50 transition-colors border-t-[3px] border-t-accent">
-              <CardContent className="p-4 flex flex-col items-center text-center gap-2">
-                {/* 2026-04-18 — naslov i body matchuju "Moja Obaveštenja" karticu: text-base semibold naslov, text-sm body, oba navy (bez muted-foreground). */}
-                <Icon className="h-6 w-6 text-accent mb-1" />
-                <h3 className="text-base font-semibold leading-tight tracking-tight">{t(card.titleKey, card.titleKey)}</h3>
-                <div className="text-sm">{t(card.descKey, card.descKey)}</div>
+            <Card className="h-full atelier-card border-0 hover:-translate-y-0.5 transition-all duration-300">
+              <CardContent className="p-5 flex items-start gap-4 text-left">
+                <div className="w-11 h-11 rounded-xl bg-[#00284a]/[0.06] text-[#007A82] flex items-center justify-center flex-shrink-0 group-hover:bg-[#00284a] group-hover:text-white transition-colors">
+                  <Icon className="h-5 w-5" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="font-headline text-base font-bold text-[#00284a] leading-snug">
+                    {t(card.titleKey, card.titleKey)}
+                  </h3>
+                  <p className="text-sm text-[#42474f] mt-1 leading-relaxed">
+                    {t(card.descKey, card.descKey)}
+                  </p>
+                </div>
               </CardContent>
             </Card>
           </Link>
@@ -326,12 +356,14 @@ function HomePageInternal() {
   const searchParams = useSearchParams();
   const { emit } = useEventBus();
 
-  const { content, loading: contentLoading } = useContent(contentIds);
+  const { t } = useContent(contentIds);
   const [cycleData, setCycleData] = useState<{ cycles: Cycle[], avgCycleLength: number, avgPeriodLength: number } | null>(null);
   const [cycleLoading, setCycleLoading] = useState(true);
   const [isGamificationDialogOpen, setIsGamificationDialogOpen] = useState(false);
 
   const showTour = searchParams.get('tour') === 'true';
+  const hero = HERO_COPY[language] || HERO_COPY['se-lat'];
+  const yearsCount = getYearsOfExperience();
 
   useEffect(() => {
     if (!user) { setCycleLoading(false); return; }
@@ -352,21 +384,18 @@ function HomePageInternal() {
           avgCycleLength: data.avgCycleLength || 28,
           avgPeriodLength: data.avgPeriodLength || 5,
         });
-        // Badge logic based on cycle data
         if (cycles.length > 0) emit(UserEventType.BadgeUnlocked, { badgeKey: 'explorer' });
         if (cycles.length >= 3) emit(UserEventType.BadgeUnlocked, { badgeKey: 'routine_queen' });
       } else {
         setCycleData(null);
       }
       setCycleLoading(false);
-    }
+    };
     fetchData();
   }, [user, emit]);
 
-
-  const T_el = (id: string, fallback?: string): React.ReactNode => {
-    if (contentLoading) return <Skeleton className="h-4 w-24 inline-block" />;
-    return content[id] || fallback || `[${id}]`;
+  const tSafe = (id: string, fallback?: string): string => {
+    return t(id) || fallback || '';
   };
 
   if (showTour) {
@@ -376,40 +405,61 @@ function HomePageInternal() {
   const allBadges = getAllBadges(userProfile, cycleData?.cycles?.length || 0);
 
   return (
-    <>
-      <div className="container mx-auto px-4 md:px-6 py-4 h-full">
-        <h1 className="sr-only">Palmotićeva –– savremena medicina i iskustvo - centar za ginekologiju i hirurgiju</h1>
-        <div className="flex flex-col gap-4 h-full">
-
-          {/* 2026-04-18 — AiAssistant sedi na light blue page bg; unutrašnja Card daje beli kontrast. Wrapper bez bg. */}
-          <div className="flex-1 min-h-0 h-[500px]">
-            <Suspense fallback={<Skeleton className="h-full w-full rounded-lg" />}>
-              <AiAssistant />
-            </Suspense>
+    <div className="min-h-screen pb-24">
+      <section className="atelier-hero py-6 md:py-8">
+        <div className="container mx-auto px-4 md:px-6 max-w-5xl relative z-10">
+          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+            <div className="space-y-1.5 max-w-2xl">
+              <span className="inline-flex items-center rounded-full bg-white/10 backdrop-blur-sm px-3 py-1 text-[11px] font-medium tracking-wider uppercase text-[#99CCCF]">
+                {hero.eyebrow} · {yearsCount}+
+              </span>
+              <h1 className="text-[clamp(1.5rem,3.4vw,2.35rem)] font-headline font-normal text-white tracking-tight leading-[1.15]">
+                {hero.title}
+              </h1>
+              <p className="text-white/80 text-xs sm:text-sm leading-relaxed">
+                {hero.subtitle}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <Button asChild variant="secondary" size="default">
+                <Link href={`/${language}/appointments`} className="no-underline">
+                  {hero.bookCta} <ArrowRight className="h-4 w-4 ml-1.5" />
+                </Link>
+              </Button>
+              <Link
+                href={`/${language}/pricelist`}
+                className="inline-flex items-center justify-center h-11 px-5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-sm font-semibold backdrop-blur-sm transition-colors no-underline"
+              >
+                {hero.pricelistCta}
+              </Link>
+            </div>
           </div>
-
-          {/* GAMIFICATION UI DISABLED 2026-04-18 per Đole decision (Package C, option A).
-              Badge strip hidden from homepage; badge tracking still runs silently via UserInteractionHub.
-              Restore this line to re-enable the UI. */}
-          {/* {user && <GamificationSection t={T_el} onOpenDialog={() => setIsGamificationDialogOpen(true)} badges={allBadges} />} */}
-
-          <HealthCorner t={T_el} language={language} />
-
-          <DashboardCards t={T_el} language={language} />
-
-          <CycleSummarySection t={T_el} language={language} cycleData={cycleData} loading={cycleLoading} />
-
-          <HomePageCards t={T_el} language={language} />
-
         </div>
+      </section>
+
+      <div className="container mx-auto px-4 md:px-6 max-w-5xl py-6 md:py-8 space-y-5">
+        <div className="h-[460px] sm:h-[480px]">
+          <Suspense fallback={<Skeleton className="h-full w-full rounded-xl" />}>
+            <AiAssistant />
+          </Suspense>
+        </div>
+
+        <HealthCorner t={tSafe} language={language} />
+
+        <DashboardCards t={tSafe} language={language} />
+
+        <CycleSummarySection t={tSafe} language={language} cycleData={cycleData} loading={cycleLoading} />
+
+        <HomePageCards t={tSafe} language={language} />
       </div>
+
       {user && (
         <Dialog open={isGamificationDialogOpen} onOpenChange={setIsGamificationDialogOpen}>
           <DialogContent className="max-w-md">
             <DialogHeader>
-              <DialogTitle>{T_el('gamification_dialog_title')}</DialogTitle>
+              <DialogTitle>{tSafe('gamification_dialog_title')}</DialogTitle>
               <DialogDescription>
-                {T_el('gamification_dialog_desc')}
+                {tSafe('gamification_dialog_desc')}
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-4 py-4">
@@ -419,21 +469,21 @@ function HomePageInternal() {
                     <badge.icon className={cn("h-6 w-6", badge.unlocked ? badge.colorClass : 'text-muted-foreground')} />
                   </div>
                   <div>
-                    <h3 className="font-semibold">{T_el(`badge_${badge.key}_title`)}</h3>
-                    <p className="text-sm text-muted-foreground">{T_el(`badge_${badge.key}_desc`)}</p>
+                    <h3 className="font-semibold">{tSafe(`badge_${badge.key}_title`)}</h3>
+                    <p className="text-sm text-muted-foreground">{tSafe(`badge_${badge.key}_desc`)}</p>
                   </div>
                 </div>
               ))}
             </div>
             <DialogFooter>
               <DialogClose asChild>
-                <Button>{T_el('gamification_dialog_button')}</Button>
+                <Button>{tSafe('gamification_dialog_button')}</Button>
               </DialogClose>
             </DialogFooter>
           </DialogContent>
         </Dialog>
       )}
-    </>
+    </div>
   );
 }
 
