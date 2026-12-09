@@ -29,6 +29,17 @@ const CATEGORY_ICONS: Record<string, string> = {
   '8-estetska-ginekologija': 'Sparkles',
 };
 
+const CATEGORY_IMAGES: Record<string, string> = {
+  '1-ginekoski-pregledi': '/pricelist/cat-pregledi.webp',
+  '2-mikrobioski-brisevi': '/pricelist/cat-dijagnostika.webp',
+  '3-ultrazvucna-dijagnostika': '/pricelist/cat-ultrazvuk.webp',
+  '4-vodjenje-trudnoce': '/pricelist/cat-trudnoca.webp',
+  '5-minimalno-invazivne': '/pricelist/cat-intervencije.webp',
+  '6-operativna-ginekologija': '/pricelist/cat-intervencije-anest.webp',
+  '7-reproduktivna-medicina': '/pricelist/cat-sterilitet.webp',
+  '8-estetska-ginekologija': '/pricelist/cat-estetska.webp',
+};
+
 function getStr(fields: Record<string, FirestoreValue> | undefined, key: string): string {
   return fields?.[key]?.stringValue?.trim() ?? '';
 }
@@ -127,17 +138,33 @@ function mapPalmLondonDoc(doc: FirestoreDocument): { order: number; category: Se
 
   if (services.length === 0) return null;
 
+  const catDescSr = getStr(fields, 'description');
+  const catDescEn = getStr(fields, 'description_en') || catDescSr;
+  const catDescRu = getStr(fields, 'description_ru') || catDescSr;
+  const catImage = getStr(fields, 'image') || CATEGORY_IMAGES[docId] || '/pricelist/cat-pregledi.webp';
+
   return {
     order,
     category: {
       category_key: docId,
       icon: CATEGORY_ICONS[docId] || 'Stethoscope',
+      image: catImage,
       category_name: {
         'se-lat': nameSr,
         se: nameSr,
         en: getStr(fields, 'name_en') || nameSr,
         ru: getStr(fields, 'name_ru') || nameSr,
       },
+      ...(catDescSr
+        ? {
+            description: {
+              'se-lat': catDescSr,
+              se: catDescSr,
+              en: catDescEn,
+              ru: catDescRu,
+            },
+          }
+        : {}),
       services,
     },
   };

@@ -171,6 +171,7 @@ function AppointmentsPageContent() {
     const queryDate = searchParams.get('date');
     const queryTimeSlot = searchParams.get('timeSlot') as 'morning' | 'midday' | 'afternoon' | null;
     const queryMessage = searchParams.get('message');
+    const queryUsluga = searchParams.get('usluga');
 
     if (queryDate) {
         try {
@@ -182,6 +183,14 @@ function AppointmentsPageContent() {
     }
     if (queryMessage) {
         defaultValues.message = queryMessage;
+    } else if (queryUsluga) {
+        const prefixMap: Record<LanguageCode, string> = {
+          'se-lat': 'Zainteresovana sam za uslugu',
+          se: 'Заинтересована сам за услугу',
+          en: 'I would like to book',
+          ru: 'Меня интересует услуга',
+        };
+        defaultValues.message = `${prefixMap[language] || prefixMap['se-lat']}: ${queryUsluga}`;
     }
     
     form.reset(defaultValues);
@@ -190,7 +199,7 @@ function AppointmentsPageContent() {
         form.setValue('date', new Date());
         form.setValue('time', 'morning');
     }
-}, [userProfile, searchParams, form, formMode]);
+}, [userProfile, searchParams, form, formMode, language]);
 
 
 
@@ -325,14 +334,21 @@ function AppointmentsPageContent() {
 
   return (
     <>
-    <div className="container mx-auto py-10 px-4 md:px-6 flex justify-center">
-      <Card className="w-full max-w-lg shadow-2xl">
-        <CardHeader>
-          <CardTitle className="text-center text-2xl text-primary">
+    <section className="atelier-hero py-6 md:py-8">
+      <div className="container mx-auto px-4 md:px-6 max-w-4xl text-center relative z-10">
+        <h1 className="text-[clamp(1.6rem,3.5vw,2.4rem)] font-headline font-normal text-white tracking-tight leading-[1.15]">
+          {formMode === 'appointment' ? T('appointments_title', 'Zakazivanje termina') : T('appointments_inquiry_title', 'Kontakt i Pitanja')}
+        </h1>
+      </div>
+    </section>
+    <div className="container mx-auto py-8 pb-24 px-4 md:px-6 flex justify-center">
+      <Card className="w-full max-w-lg atelier-card">
+        <CardHeader className="sr-only">
+          <CardTitle>
             {formMode === 'appointment' ? T('appointments_title') : T('appointments_inquiry_title', 'Kontakt i Pitanja')}
           </CardTitle>
         </CardHeader>
-        <CardContent>
+        <CardContent className="pt-6">
           <Tabs value={formMode} onValueChange={handleTabChange} className="w-full mb-6">
             <TabsList className="grid w-full grid-cols-2">
               <TabsTrigger value="appointment">{T('appointments_tab_booking', 'Zakazivanje')}</TabsTrigger>

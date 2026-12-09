@@ -696,12 +696,23 @@ function MenstrualCalendarClient() {
         language={language}
         trackingMode={userProfile?.trackingMode || 'cycling'}
       />
-      <div className="container mx-auto px-4 md:px-6 max-w-4xl pb-24">
-        <header className="text-center mb-8 sm:mb-12 flex flex-col items-center gap-4 pt-8 sm:pt-12">
-          <div>
-            <h1 className="text-3xl sm:text-4xl font-headline font-bold">{t('calendarTitle')}</h1>
-          </div>
-        </header>
+      <section className="atelier-hero py-6 md:py-8">
+        <div className="container mx-auto px-4 md:px-6 max-w-4xl text-center relative z-10">
+          <h1 className="text-[clamp(1.6rem,3.5vw,2.4rem)] font-headline font-normal text-white tracking-tight leading-[1.15]">
+            {t('calendarTitle', 'Menstrualni kalendar')}
+          </h1>
+          <p className="text-white/80 text-xs sm:text-sm mt-2 max-w-xl mx-auto">
+            {language === 'en'
+              ? 'Track your cycle, fertile window, and symptoms in one private place.'
+              : language === 'ru'
+              ? 'Отслеживайте цикл, фертильные дни и симптомы в одном приватном месте.'
+              : language === 'se'
+              ? 'Пратите свој циклус, плодне дане и симптоме на једном приватном месту.'
+              : 'Pratite svoj ciklus, plodne dane i simptome na jednom privatnom mestu.'}
+          </p>
+        </div>
+      </section>
+      <div className="container mx-auto px-4 md:px-6 max-w-4xl py-6 sm:py-8 pb-24">
         <div className="w-full space-y-8">
           <MainContent />
           <div className="space-y-2">

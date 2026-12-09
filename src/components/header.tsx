@@ -2,7 +2,8 @@
 "use client";
 
 import Link from "next/link";
-import React, { useState } from "react";
+import React from "react";
+import { usePathname } from "next/navigation";
 import { signInWithPopup, signOut } from "firebase/auth";
 import { auth, googleProvider, isConfigured } from "@/lib/firebase/client";
 import { useAuth } from "@/hooks/use-auth";
@@ -27,21 +28,42 @@ import { Tooltip, TooltipProvider, TooltipContent, TooltipTrigger } from "./ui/t
 // Define the content IDs for this component
 const contentIds = [
   'header_brand',
+  'header_nav_home',
+  'header_nav_pricelist',
+  'header_nav_appointments',
+  'header_nav_articles',
   'header_nav_profile',
   'header_nav_admin',
   'header_button_signin',
   'header_menu_logout',
   'header_nav_about_us',
-  'header_nav_pricelist',
   'header_nav_calendar',
 ];
 
+const NAV_FALLBACKS: Record<string, Record<string, string>> = {
+  header_nav_home: { 'se-lat': 'Početna', se: 'Почетна', en: 'Home', ru: 'Главная' },
+  header_nav_pricelist: { 'se-lat': 'Cenovnik', se: 'Ценовник', en: 'Pricelist', ru: 'Прайс-лист' },
+  header_nav_appointments: { 'se-lat': 'Zakazivanje', se: 'Заказивање', en: 'Appointments', ru: 'Запись' },
+  header_nav_articles: { 'se-lat': 'Članci', se: 'Чланци', en: 'Articles', ru: 'Статьи' },
+};
+
 const NavLink = ({ href, children }: { href: string; children: React.ReactNode; }) => {
   const { language } = useLanguage();
-  const fullHref = `/${language}${href}`;
+  const pathname = usePathname();
+  const fullHref = href === '/' ? `/${language}` : `/${language}${href}`;
+  const isActive = href === '/'
+    ? pathname === `/${language}` || pathname === `/${language}/`
+    : pathname.startsWith(fullHref);
 
   return (
-    <Link href={fullHref} className="transition-colors hover:text-primary text-sm font-medium">
+    <Link
+      href={fullHref}
+      className={`text-sm font-medium transition-colors whitespace-nowrap py-1 border-b-2 ${
+        isActive
+          ? 'text-white border-[#00A3AD]'
+          : 'text-white/80 hover:text-white border-transparent'
+      }`}
+    >
       {children}
     </Link>
   );
@@ -53,8 +75,11 @@ export default function Header() {
   const { language } = useLanguage();
 
   const T = (id: string) => {
-    if (contentLoading) return <Skeleton className="h-4 w-20 inline-block" />;
-    return content[id] || `[${id}]`;
+    const val = content[id];
+    if (val && !val.startsWith('[')) return val;
+    if (NAV_FALLBACKS[id]?.[language]) return NAV_FALLBACKS[id][language];
+    if (contentLoading) return <Skeleton className="h-4 w-16 inline-block" />;
+    return val || `[${id}]`;
   };
 
   const handleSignIn = async () => {
@@ -92,6 +117,12 @@ export default function Header() {
             <Link href={`/${language}/`} className="flex items-center font-bold text-lg no-underline">
               <span className="font-body text-primary-foreground text-[18px] md:text-[20px] font-medium tracking-[0.1em] uppercase whitespace-nowrap">{T('header_brand')} +</span>
             </Link>
+            <nav aria-label="Glavna navigacija" className="hidden md:flex items-center gap-5">
+              <NavLink href="/">{T('header_nav_home')}</NavLink>
+              <NavLink href="/pricelist">{T('header_nav_pricelist')}</NavLink>
+              <NavLink href="/appointments">{T('header_nav_appointments')}</NavLink>
+              <NavLink href="/articles">{T('header_nav_articles')}</NavLink>
+            </nav>
         </div>
         <div className="flex items-center gap-2 md:gap-4">
           {user && (

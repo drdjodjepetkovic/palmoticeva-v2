@@ -11,7 +11,7 @@ export default {
     extend: {
       fontFamily: {
         body: ['var(--font-body)', 'sans-serif'],
-        headline: ['var(--font-headline)', 'sans-serif'],
+        headline: ['var(--font-headline)', 'Georgia', 'serif'],
         pixel: ['"Press Start 2P"', 'monospace'],
       },
       colors: {
@@ -74,6 +74,7 @@ export default {
       boxShadow: {
         // 2026-04-18 — Clinical Atelier shadow iz PalmLondon (var definisan u globals.css .theme-london)
         atelier: 'var(--shadow-atelier)',
+        'atelier-hover': 'var(--shadow-atelier-hover)',
       },
       keyframes: {
         'accordion-down': {

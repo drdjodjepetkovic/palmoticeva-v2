@@ -191,7 +191,7 @@ function RootLayoutContent({ children }: { children: React.ReactNode }) {
         />
       </head>
       <body className={cn(
-        "min-h-screen bg-background text-foreground antialiased",
+        "theme-london min-h-screen bg-background text-foreground antialiased",
         inter.variable,
         headlineFont.variable,
         pressStart2P.variable

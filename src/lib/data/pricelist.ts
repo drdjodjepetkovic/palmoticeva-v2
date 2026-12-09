@@ -17,6 +17,8 @@ export interface Service {
 export interface ServiceCategory {
   category_key: string;
   category_name: LocalizedString;
+  description?: LocalizedString;
+  image?: string;
   icon: string;
   services: Service[];
 }

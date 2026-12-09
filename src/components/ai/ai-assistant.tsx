@@ -22,7 +22,14 @@ import { v4 as uuidv4 } from 'uuid';
 import { doc, getDoc, collection, getDocs, query, orderBy, limit } from 'firebase/firestore';
 import { db, logAnalyticsEvent } from '@/lib/firebase/client';
 import { type Cycle, type DailyEvent } from '@/types/user';
-import { addDays, differenceInDays, formatISO, isSameDay, isWithinInterval, startOfDay } from 'date-fns';
+import {
+  addCalendarDays,
+  diffCalendarDays,
+  getTodayBelgrade,
+  isSameCalendarDay,
+  toBelgradeDateKey,
+  toCalendarDate,
+} from '@/lib/cycle-utils';
 
 
 interface Message {
@@ -65,8 +72,8 @@ const getMenstrualDataForAgent = async (userId: string): Promise<MenstrualData> 
     const cycleData = cycleDocSnap.data();
     const cycles: Cycle[] = cycleData.cycles?.map((c: any) => ({
       id: c.id,
-      startDate: c.startDate.toDate(),
-      endDate: c.endDate ? c.endDate.toDate() : null,
+      startDate: toCalendarDate(c.startDate.toDate()),
+      endDate: c.endDate ? toCalendarDate(c.endDate.toDate()) : null,
       type: c.type || 'regular'
     })) || [];
 
@@ -77,36 +84,45 @@ const getMenstrualDataForAgent = async (userId: string): Promise<MenstrualData> 
       return { error: "Korisnica još nije unela nijedan ciklus.", isPeriod: false, isFertile: false, isOvulation: false };
     }
 
-    const today = startOfDay(new Date());
-    const lastCycle = cycles.filter(c => c.type === 'regular').sort((a, b) => b.startDate.getTime() - a.startDate.getTime())[0];
+    const today = getTodayBelgrade();
+    const lastCycle = cycles
+      .filter(c => c.type === 'regular')
+      .slice()
+      .sort((a, b) => diffCalendarDays(b.startDate, a.startDate))[0];
 
     if (!lastCycle) {
       return { error: "Nema unetih regularnih ciklusa.", isPeriod: false, isFertile: false, isOvulation: false };
     }
 
     let isPeriod = false;
-    if (lastCycle && !lastCycle.endDate) { // Active cycle
-      const daysIn = differenceInDays(today, lastCycle.startDate);
+    if (lastCycle && !lastCycle.endDate) {
+      const daysIn = diffCalendarDays(today, lastCycle.startDate);
       if (daysIn >= 0 && daysIn < avgPeriodLength) {
         isPeriod = true;
       }
-    } else if (lastCycle && lastCycle.endDate) { // Completed cycle
-      if (isWithinInterval(today, { start: lastCycle.startDate, end: lastCycle.endDate })) {
+    } else if (lastCycle && lastCycle.endDate) {
+      if (diffCalendarDays(today, lastCycle.startDate) >= 0 && diffCalendarDays(lastCycle.endDate, today) >= 0) {
         isPeriod = true;
       }
     }
 
-    const nextPredictedPeriodStart = addDays(lastCycle.startDate, avgCycleLength);
-    const ovulationDate = addDays(nextPredictedPeriodStart, -14);
-    const fertileWindowStartDate = addDays(ovulationDate, -4);
-    const fertileWindowEndDate = addDays(ovulationDate, 1);
+    const nextPredictedPeriodStart = addCalendarDays(lastCycle.startDate, avgCycleLength);
+    const ovulationDate = addCalendarDays(nextPredictedPeriodStart, -14);
+    const fertileWindowStartDate = addCalendarDays(ovulationDate, -4);
+    const fertileWindowEndDate = addCalendarDays(ovulationDate, 1);
 
-    const isOvulation = isSameDay(today, ovulationDate);
-    const isFertile = isWithinInterval(today, { start: fertileWindowStartDate, end: fertileWindowEndDate });
-    const daysUntilNextPeriod = differenceInDays(nextPredictedPeriodStart, today);
+    const isOvulation = isSameCalendarDay(today, ovulationDate);
+    const isFertile =
+      diffCalendarDays(today, fertileWindowStartDate) >= 0 &&
+      diffCalendarDays(fertileWindowEndDate, today) >= 0;
+    const daysUntilNextPeriod = diffCalendarDays(nextPredictedPeriodStart, today);
 
-    const currentActiveCycle = cycles.filter(c => c.type === 'regular').sort((a, b) => b.startDate.getTime() - a.startDate.getTime()).find(c => today >= c.startDate);
-    const currentCycleDay = currentActiveCycle ? differenceInDays(today, currentActiveCycle.startDate) + 1 : undefined;
+    const currentActiveCycle = cycles
+      .filter(c => c.type === 'regular')
+      .slice()
+      .sort((a, b) => diffCalendarDays(b.startDate, a.startDate))
+      .find(c => diffCalendarDays(today, c.startDate) >= 0);
+    const currentCycleDay = currentActiveCycle ? diffCalendarDays(today, currentActiveCycle.startDate) + 1 : undefined;
 
     const eventsRef = collection(db, 'users', userId, 'dailyEvents');
     const eventsQuery = query(eventsRef, orderBy('date', 'desc'), limit(10));
@@ -117,17 +133,20 @@ const getMenstrualDataForAgent = async (userId: string): Promise<MenstrualData> 
       return eventEntries.map(([type]) => ({ date: data.date, type: type as any }));
     }).flat();
 
-    const completedCycles = cycles.filter(c => c.endDate && c.type === 'regular').sort((a, b) => b.startDate.getTime() - a.startDate.getTime());
+    const completedCycles = cycles
+      .filter(c => c.endDate && c.type === 'regular')
+      .slice()
+      .sort((a, b) => diffCalendarDays(b.startDate, a.startDate));
     const pastCycles = completedCycles.slice(0, 5).map((cycle, index) => {
       const previousCycle = completedCycles[index + 1];
-      const cycleLength = previousCycle ? differenceInDays(cycle.startDate, previousCycle.startDate) : avgCycleLength;
-      const periodLength = cycle.endDate ? differenceInDays(cycle.endDate, cycle.startDate) + 1 : avgPeriodLength;
+      const cycleLength = previousCycle ? diffCalendarDays(cycle.startDate, previousCycle.startDate) : avgCycleLength;
+      const periodLength = cycle.endDate ? diffCalendarDays(cycle.endDate, cycle.startDate) + 1 : avgPeriodLength;
       return {
-        startDate: formatISO(cycle.startDate, { representation: 'date' }),
-        endDate: formatISO(cycle.endDate!, { representation: 'date' }),
+        startDate: toBelgradeDateKey(cycle.startDate),
+        endDate: toBelgradeDateKey(cycle.endDate!),
         periodLength,
         cycleLength
-      }
+      };
     });
 
     return {
@@ -136,11 +155,11 @@ const getMenstrualDataForAgent = async (userId: string): Promise<MenstrualData> 
       isOvulation,
       currentCycleDay,
       daysUntilNextPeriod: daysUntilNextPeriod >= 0 ? daysUntilNextPeriod : undefined,
-      lastPeriodStartDate: lastCycle?.startDate ? formatISO(lastCycle.startDate, { representation: 'date' }) : undefined,
-      fertileWindowStartDate: formatISO(fertileWindowStartDate, { representation: 'date' }),
-      fertileWindowEndDate: formatISO(fertileWindowEndDate, { representation: 'date' }),
-      ovulationDate: formatISO(ovulationDate, { representation: 'date' }),
-      nextPredictedPeriodStartDate: formatISO(nextPredictedPeriodStart, { representation: 'date' }),
+      lastPeriodStartDate: lastCycle?.startDate ? toBelgradeDateKey(lastCycle.startDate) : undefined,
+      fertileWindowStartDate: toBelgradeDateKey(fertileWindowStartDate),
+      fertileWindowEndDate: toBelgradeDateKey(fertileWindowEndDate),
+      ovulationDate: toBelgradeDateKey(ovulationDate),
+      nextPredictedPeriodStartDate: toBelgradeDateKey(nextPredictedPeriodStart),
       avgCycleLength,
       avgPeriodLength,
       loggedEvents,
@@ -305,12 +324,25 @@ export default function AiAssistant() {
     }
   };
 
+  const extractGreetingName = (displayName: string) => {
+    const tokens = displayName.trim().split(/\s+/);
+    if (tokens.length === 0) return '';
+    const firstLower = tokens[0].toLowerCase().replace(/\.$/, '');
+    const titlePrefixes = new Set(['dr', 'prof', 'mr', 'prim', 'spec']);
+    if (titlePrefixes.has(firstLower) && tokens.length > 1) {
+      return `${tokens[0]} ${tokens[1]}`;
+    }
+    return tokens[0];
+  };
+
   const getPersonalizedGreeting = () => {
     if (contentLoading) return "";
 
     if (userProfile?.displayName) {
-      const firstName = userProfile.displayName.split(' ')[0];
-      return T('aiGreeting').replace('{name}', firstName);
+      const greetingName = extractGreetingName(userProfile.displayName);
+      if (greetingName) {
+        return T('aiGreeting').replace('{name}', greetingName);
+      }
     }
     return T('aiGreetingGeneric');
   }
@@ -470,7 +502,7 @@ export default function AiAssistant() {
           <Input
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder={T('aiPlaceholder')}
+            placeholder={T('aiPlaceholder', language === 'en' ? 'Ask a question...' : language === 'ru' ? 'Задайте вопрос...' : language === 'se' ? 'Поставите питање...' : 'Postavite pitanje...')}
             disabled={isLoading}
             className="flex-1"
           />

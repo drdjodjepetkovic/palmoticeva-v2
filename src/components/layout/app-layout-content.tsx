@@ -22,7 +22,7 @@ export default function AppLayoutContent({ children }: { children: React.ReactNo
     <div className="relative flex min-h-screen flex-col" style={{ minHeight: '100svh' }}>
       {showWalkthrough && <AppWalkthrough />}
       <Header />
-      <main className="flex-1 pb-16 flex flex-col">{children}</main>
+      <main className="flex-1 pb-16 md:pb-8 flex flex-col">{children}</main>
       <MobileBottomNav />
     </div>
   );

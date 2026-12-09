@@ -4,7 +4,6 @@ import { notFound, useParams } from 'next/navigation';
 import Image from "next/image";
 import { Calendar, User, ArrowLeft } from "lucide-react";
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
 import { useLanguage } from "@/context/language-context";
 import { useContent } from "@/hooks/use-content";
 import { useEffect, useState, useCallback } from 'react';
@@ -25,10 +24,11 @@ const localeMap: Record<LanguageCode, Locale> = {
 
 function ArticlePageSkeleton() {
   return (
-    <div className="bg-muted/30">
-      <Skeleton className="w-full min-h-[360px] lg:min-h-[480px]" />
+    <div>
+      <Skeleton className="w-full h-44" />
       <div className="container mx-auto max-w-3xl px-4 py-10 md:py-12">
         <div className="space-y-4">
+          <Skeleton className="h-64 w-full rounded-2xl" />
           <Skeleton className="h-6 w-full" />
           <Skeleton className="h-6 w-5/6" />
           <Skeleton className="h-6 w-full" />
@@ -51,36 +51,40 @@ function FirestoreArticleView({
   const title = article.title[language] || article.title['se-lat'];
   const content = article.content[language] || article.content['se-lat'];
   const author = article.author[language] || article.author['se-lat'];
+  const locale = localeMap[language] || srLatn;
 
   return (
-    <div className="bg-muted/30">
-      <div className="container mx-auto max-w-3xl px-4 py-12 md:py-16">
-        <article>
-          <div className="mb-8">
-            <Button asChild variant="outline">
-              <Link href={`/${language}/articles`}>
-                <ArrowLeft className="h-4 w-4 mr-2" />
-                {backLabel}
-              </Link>
-            </Button>
+    <div className="pb-24">
+      <section className="atelier-hero py-8 md:py-10">
+        <div className="container mx-auto max-w-3xl px-4 relative z-10">
+          <div className="mb-4">
+            <Link
+              href={`/${language}/articles`}
+              className="inline-flex items-center gap-2 rounded-full bg-white/10 hover:bg-white/20 backdrop-blur-sm px-3.5 py-1.5 text-xs font-medium text-white transition-colors no-underline"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>{backLabel}</span>
+            </Link>
           </div>
-          <header className="mb-8 text-center">
-            <h1 className="text-4xl md:text-5xl font-headline font-extrabold tracking-tight text-primary mb-4">
-              {title}
-            </h1>
-            <div className="flex items-center justify-center gap-4 text-sm text-muted-foreground">
-              <div className="flex items-center gap-2">
-                <User className="h-4 w-4" />
-                <span>{author}</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <Calendar className="h-4 w-4" />
-                <span>{format(new Date(article.date), 'd. MMMM yyyy.', { locale: localeMap[language] })}</span>
-              </div>
+          <h1 className="text-[clamp(1.6rem,3.6vw,2.5rem)] font-headline font-normal tracking-tight text-white leading-[1.2]">
+            {title}
+          </h1>
+          <div className="mt-4 flex flex-wrap items-center gap-4 text-xs sm:text-sm text-white/80">
+            <div className="flex items-center gap-1.5">
+              <User className="h-4 w-4 text-[#99CCCF]" />
+              <span>{author}</span>
             </div>
-          </header>
+            <div className="flex items-center gap-1.5">
+              <Calendar className="h-4 w-4 text-[#99CCCF]" />
+              <span>{format(new Date(article.date), 'd. MMMM yyyy.', { locale })}</span>
+            </div>
+          </div>
+        </div>
+      </section>
 
-          <div className="relative aspect-video rounded-lg overflow-hidden mb-8 shadow-xl">
+      <div className="container mx-auto max-w-3xl px-4 py-8 md:py-10">
+        <article className="space-y-8">
+          <div className="relative aspect-video rounded-2xl overflow-hidden shadow-atelier">
             <Image
               src={article.image}
               alt={title}
@@ -90,10 +94,12 @@ function FirestoreArticleView({
             />
           </div>
 
-          <div
-            className="prose prose-lg dark:prose-invert max-w-none mx-auto prose-p:leading-relaxed prose-headings:text-primary prose-a:text-primary hover:prose-a:underline"
-            dangerouslySetInnerHTML={{ __html: content }}
-          />
+          <div className="atelier-card p-6 md:p-10">
+            <div
+              className="services-prose prose prose-lg dark:prose-invert max-w-none mx-auto prose-p:leading-relaxed"
+              dangerouslySetInnerHTML={{ __html: content }}
+            />
+          </div>
         </article>
       </div>
     </div>

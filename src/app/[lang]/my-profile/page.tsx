@@ -18,10 +18,8 @@ import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
 import { doc, updateDoc, writeBatch, collection, getDocs } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
-import { Separator } from '@/components/ui/separator';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
 import { useRouter } from 'next/navigation';
-import ThemeSwitcher from '@/components/theme-switcher';
 import { requestVerification } from '@/lib/actions/admin-actions';
 
 // ⬇️ DODATO: Firebase Auth za update email-a i verifikaciju
@@ -310,13 +308,26 @@ export default function MyProfilePage() {
     );
   }
 
+  const profileSubtitleMap: Record<string, string> = {
+    'se-lat': 'Upravljajte osnovnim podacima svog naloga.',
+    se: 'Управљајте основним подацима свог налога.',
+    en: 'Manage your account details.',
+    ru: 'Управляйте основными данными вашей учётной записи.',
+  };
+
   return (
-    <div className="container mx-auto py-8 px-4">
-      <div className="space-y-0.5">
-        <h2 className="text-2xl font-bold tracking-tight">{T('profile_title') || 'My Profile'}</h2>
-        <p className="text-muted-foreground">{T('profile_description') || 'These are your profile details as they appear in our system.'}</p>
-      </div>
-      <Separator className="my-6" />
+    <div className="pb-24">
+      <section className="atelier-hero py-6 md:py-8">
+        <div className="container mx-auto px-4 relative z-10">
+          <h1 className="text-[clamp(1.5rem,3vw,2.2rem)] font-headline font-normal text-white tracking-tight">
+            {T('profile_title') || 'Moj Profil'}
+          </h1>
+          <p className="text-white/80 text-xs sm:text-sm mt-1">
+            {profileSubtitleMap[language] || profileSubtitleMap['se-lat']}
+          </p>
+        </div>
+      </section>
+      <div className="container mx-auto py-8 px-4">
       <div className="flex flex-col space-y-8 lg:flex-row lg:space-x-12 lg:space-y-0">
         <aside className="lg:w-1/5"><MyProfileSidebarNav /></aside>
         <div className="flex-1 lg:max-w-2xl space-y-6">
@@ -353,20 +364,21 @@ export default function MyProfilePage() {
             </Card>
           )}
 
-          {/* Tema */}
-          <Card>
-            <CardHeader><CardTitle>Izgled Aplikacije</CardTitle></CardHeader>
-            <CardContent><ThemeSwitcher /></CardContent>
-          </Card>
-
           {/* Upravljanje podacima */}
-          <Card className="border-destructive">
-            <CardHeader><CardTitle className="text-destructive">{T('data_management') || 'Upravljanje podacima'}</CardTitle></CardHeader>
-            <CardContent>
+          <Card className="bg-destructive/5">
+            <CardHeader>
+              <CardTitle className="text-destructive text-lg">
+                {T('data_management') || 'Upravljanje podacima'}
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+                Ova akcija trajno briše sve unete menstrualne cikluse i simptome iz kalendara. Vaš korisnički nalog ostaje aktivan.
+              </p>
               <AlertDialog open={isDeleteAlertOpen} onOpenChange={setIsDeleteAlertOpen}>
                 <AlertDialogTrigger asChild>
                   <Button className="w-full bg-destructive text-destructive-foreground hover:bg-destructive/90">
-                    {T('deleteAllData') || 'Delete All My Data'}
+                    {T('deleteAllData') || 'Obriši sve moje podatke'}
                   </Button>
                 </AlertDialogTrigger>
                 <AlertDialogContent>
@@ -383,6 +395,7 @@ export default function MyProfilePage() {
             </CardContent>
           </Card>
         </div>
+      </div>
       </div>
     </div>
   );

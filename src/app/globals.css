@@ -3,22 +3,42 @@
 @tailwind utilities;
 
 @layer base {
-  /* London Theme — Clinical Atelier (default for new users) */
-  /* 2026-04-18 — paleta usaglašena sa PalmLondon repo (palmoticeva.com):
-     lc-navy #002C51, lc-teal #00A3AD, bela pozadina (nije cream). */
+  :root,
   .theme-london {
-    --background: 208 55% 92%;           /* lc-blue-light #DEEAF5 — palmoticeva.com hero bg */
+    /* Clinical Atelier System Tokens (PalmLondon single source of truth) */
+    --color-lc-navy: #002C51;
+    --color-lc-navy-dark: #001F3D;
+    --color-lc-teal: #00A3AD;
+    --color-lc-teal-accessible: #007A82;
+    --color-lc-green: #99CCCF;
+    --color-lc-blue-light: #deeaf5;
+    --color-lc-gold: #C9A96E;
+    --color-lc-text: #1a2b3c;
+    --color-lc-text-mid: #4a5b6d;
+
+    --color-primary: #00284a;
+    --color-primary-container: #003e6e;
+    --color-tertiary-container: #004443;
+    --color-surface-container-lowest: #ffffff;
+    --color-surface-container-low: #f3f3f8;
+    --color-surface-container: #edeef2;
+    --color-on-surface: #191c1f;
+    --color-on-surface-variant: #42474f;
+    --shadow-atelier: 0 8px 24px rgba(0, 40, 74, 0.06);
+    --shadow-atelier-hover: 0 12px 32px rgba(0, 40, 74, 0.10);
+
+    --background: 208 55% 92%;           /* lc-blue-light #DEEAF5 */
     --foreground: 208 47% 12%;           /* lc-text #1a2b3c */
-    --card: 0 0% 100%;                   /* Bele kartice — iskaču preko plave pozadine */
+    --card: 0 0% 100%;                   /* Bele kartice preko plave pozadine */
     --card-foreground: 208 47% 12%;
     --popover: 0 0% 100%;
     --popover-foreground: 208 47% 12%;
     --primary: 208 100% 16%;             /* lc-navy #002C51 */
-    --primary-foreground: 0 0% 100%;     /* Bela na navy */
+    --primary-foreground: 0 0% 100%;
     --secondary: 183 36% 85%;            /* Light mint derived from lc-green #99CCCF */
     --secondary-foreground: 208 100% 16%;
-    --muted: 210 30% 96%;                /* lc-blue-light, blaga */
-    --muted-foreground: 208 25% 35%;     /* lc-text-mid */
+    --muted: 210 30% 96%;
+    --muted-foreground: 208 25% 35%;
     --accent: 184 100% 34%;              /* lc-teal #00A3AD */
     --accent-foreground: 0 0% 100%;
     --destructive: 0 70% 50%;
@@ -27,127 +47,6 @@
     --input: 210 16% 90%;
     --ring: 208 100% 16%;
     --radius: 0.75rem;
-    --shadow-atelier: 0 8px 24px rgba(0, 40, 74, 0.06);
-  }
-
-  /* Default Light Theme */
-  .theme-default {
-    --background: 210 20% 98%;
-    --foreground: 210 20% 10%;
-    --card: 210 20% 100%;
-    --card-foreground: 210 20% 10%;
-    --popover: 210 20% 100%;
-    --popover-foreground: 210 20% 10%;
-    --primary: 210 75% 50%;
-    --primary-foreground: 0 0% 100%;
-    --secondary: 210 20% 92%;
-    --secondary-foreground: 210 20% 10%;
-    --muted: 210 20% 92%;
-    --muted-foreground: 210 20% 40%;
-    --accent: 180 75% 50%;
-    --accent-foreground: 210 20% 10%;
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 210 20% 88%;
-    --input: 210 20% 88%;
-    --ring: 210 75% 50%;
-    --radius: 0.5rem;
-  }
-
-  /* Matrix Theme */
-  .theme-matrix {
-    --background: 0 0% 2%;
-    --foreground: 120 100% 75%;
-    --card: 0 0% 8%;
-    --card-foreground: 120 100% 75%;
-    --popover: 0 0% 2%;
-    --popover-foreground: 120 100% 75%;
-    --primary: 120 100% 50%;
-    --primary-foreground: 0 0% 0%;
-    --secondary: 0 0% 15%;
-    --secondary-foreground: 120 100% 85%;
-    --muted: 0 0% 10%;
-    --muted-foreground: 120 70% 60%;
-    --accent: 120 100% 60%;
-    --accent-foreground: 0 0% 0%;
-    --destructive: 0 100% 50%;
-    --destructive-foreground: 0 0% 100%;
-    --border: 120 100% 25%;
-    --input: 120 100% 15%;
-    --ring: 120 100% 50%;
-    --radius: 0rem;
-  }
-
-  /* Flower Theme */
-  .theme-flower {
-    --background: 40 50% 98%; /* Soft Cream */
-    --foreground: 340 30% 30%; /* Deep Rose */
-    --card: 350 100% 99%; /* Almost white with pink tint */
-    --card-foreground: 340 30% 30%;
-    --popover: 40 50% 98%;
-    --popover-foreground: 340 30% 30%;
-    --primary: 340 82% 60%; /* Vibrant Pink */
-    --primary-foreground: 0 0% 100%;
-    --secondary: 120 20% 95%; /* Soft green */
-    --secondary-foreground: 120 25% 25%;
-    --muted: 120 20% 95%;
-    --muted-foreground: 340 20% 50%;
-    --accent: 140 60% 70%; /* Light Sea Green */
-    --accent-foreground: 140 30% 20%;
-    --destructive: 0 70% 60%;
-    --destructive-foreground: 0 0% 100%;
-    --border: 340 30% 85%;
-    --input: 340 30% 90%;
-    --ring: 340 82% 60%;
-    --radius: 0.75rem;
-  }
-  
-  /* Lux Theme */
-  .theme-lux {
-    --background: 30 15% 5%;
-    --foreground: 40 30% 85%;
-    --card: 30 15% 10%;
-    --card-foreground: 40 30% 85%;
-    --popover: 30 15% 5%;
-    --popover-foreground: 40 30% 85%;
-    --primary: 45 90% 60%;
-    --primary-foreground: 30 15% 5%;
-    --secondary: 30 15% 20%;
-    --secondary-foreground: 40 30% 85%;
-    --muted: 30 15% 15%;
-    --muted-foreground: 40 30% 60%;
-    --accent: 45 90% 70%;
-    --accent-foreground: 30 15% 5%;
-    --destructive: 0 60% 50%;
-    --destructive-foreground: 0 0% 100%;
-    --border: 45 90% 25%;
-    --input: 45 90% 15%;
-    --ring: 45 90% 60%;
-    --radius: 0.5rem;
-  }
-
-  /* Apple Theme - Inspired by iOS */
-  .theme-apple {
-    --background: 240 5% 96%;
-    --foreground: 240 5% 10%;
-    --card: 0 0% 100% / 0.7; /* Semi-transparent white for "frosted glass" effect */
-    --card-foreground: 240 5% 10%;
-    --popover: 0 0% 100% / 0.8;
-    --popover-foreground: 240 5% 10%;
-    --primary: 217 91% 60%;
-    --primary-foreground: 0 0% 100%;
-    --secondary: 240 5% 90%;
-    --secondary-foreground: 240 5% 10%;
-    --muted: 240 5% 90% / 0.7;
-    --muted-foreground: 240 5% 45%;
-    --accent: 217 91% 65%;
-    --accent-foreground: 240 5% 10%;
-    --destructive: 0 84% 60%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 240 5% 80% / 0.5;
-    --input: 0 0% 100% / 0.5;
-    --ring: 217 91% 60%;
-    --radius: 0.8rem;
   }
 }
 
@@ -158,43 +57,147 @@
   body {
     @apply bg-background text-foreground font-body;
     min-height: 100vh;
-    min-height: -webkit-fill-available; /* Safari */
+    min-height: -webkit-fill-available;
   }
   html {
-      height: -webkit-fill-available; /* Safari */
+    height: -webkit-fill-available;
   }
   h1, h2, h3, h4, h5, h6 {
-    @apply font-headline;
+    @apply font-headline tracking-tight;
   }
 
-  /* 2026-04-18 — Clinical Atelier section header: Roboto Slab + teal left bar.
-     Opt-in — dodaje se na konkretne h2 (ili div) naslove sekcija kad se hoće PalmLondon izgled. */
+  /* WCAG 2.4.11 — Focus Appearance */
+  :focus-visible {
+    outline: 3px solid #00A3AD;
+    outline-offset: 3px;
+    border-radius: 3px;
+  }
+
   .section-title {
     @apply font-headline border-l-4 border-accent pl-3;
   }
+}
 
-  .theme-apple {
-    background: linear-gradient(-45deg, #ee7752, #e73c7e, #23a6d5, #23d5ab);
-    background-size: 400% 400%;
-    animation: gradient 15s ease infinite;
-  }
-
-  .theme-apple .bg-card, .theme-apple .bg-popover, .theme-apple .bg-muted {
-     backdrop-filter: blur(12px);
-     -webkit-backdrop-filter: blur(12px);
+/* Accessibility: respect reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 
+@layer utilities {
+  /* Clinical Atelier Cards — No-Line Rule + ambient blue-tinted shadow */
+  .atelier-card {
+    background: var(--color-surface-container-lowest);
+    box-shadow: var(--shadow-atelier);
+    border-radius: 0.75rem;
+    border: none;
+    transition: box-shadow 0.3s ease, transform 0.3s ease;
+  }
+  .atelier-card:hover {
+    box-shadow: var(--shadow-atelier-hover);
+  }
+
+  /* Clinical Atelier Compact Navy Gradient Hero */
+  .atelier-hero {
+    background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-primary-container) 100%);
+    position: relative;
+    overflow: hidden;
+  }
+  .atelier-hero::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 50%;
+    height: 100%;
+    background: radial-gradient(ellipse at top right, rgba(0, 163, 173, 0.15) 0%, transparent 60%);
+    pointer-events: none;
+  }
+
+  /* No-Line alternating rows */
+  .atelier-row-alt:nth-child(odd) {
+    background: var(--color-surface-container-lowest);
+  }
+  .atelier-row-alt:nth-child(even) {
+    background: #f4f6f9;
+  }
+}
+
+/* ═══ Clinical Atelier Article Prose (.services-prose) ═══ */
+.services-prose h2 {
+  position: relative;
+  padding-left: 1rem;
+  margin-top: 2.5rem !important;
+  margin-bottom: 1rem !important;
+  border-left: 4px solid var(--color-lc-teal);
+  font-family: var(--font-headline), Georgia, serif;
+  color: var(--color-lc-navy);
+}
+
+.services-prose ul {
+  list-style: none !important;
+  padding-left: 0 !important;
+  margin-top: 1.5rem;
+  margin-bottom: 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.services-prose ul > li {
+  background-color: #ffffff !important;
+  border-radius: 0.75rem;
+  padding: 1rem 1.25rem 1rem 2.75rem;
+  box-shadow: 0 2px 8px rgba(0, 40, 74, 0.06);
+  position: relative;
+  color: var(--color-lc-text);
+  font-weight: 500;
+  line-height: 1.625;
+  margin: 0;
+}
+
+.services-prose ul > li::before {
+  content: "✓";
+  position: absolute;
+  left: 1rem;
+  top: 1rem;
+  color: var(--color-lc-teal);
+  font-weight: 700;
+  font-size: 1rem;
+  line-height: 1.2;
+}
+
+.services-prose ul:nth-of-type(even) > li {
+  background-color: #f0f7fa !important;
+}
+
+.services-prose ul:nth-of-type(even) > li::before {
+  content: "◆";
+  color: var(--color-lc-navy);
+  opacity: 0.6;
+}
+
+.services-prose a {
+  color: var(--color-lc-teal-accessible) !important;
+  text-decoration: underline !important;
+  text-underline-offset: 3px;
+  font-weight: 600;
+}
+
+.services-prose a:hover {
+  color: var(--color-lc-navy) !important;
+}
+
 @keyframes gradient {
-	0% {
-		background-position: 0% 50%;
-	}
-	50% {
-		background-position: 100% 50%;
-	}
-	100% {
-		background-position: 0% 50%;
-	}
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
 }
 
 @keyframes splash-pulse {
