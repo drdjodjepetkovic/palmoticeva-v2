@@ -32,6 +32,7 @@ export interface UserProfile {
   trackingMode?: TrackingMode;
   lastPeriodDate?: any;
   fcmToken?: string | null;
+  fcmTokens?: string[];
   unreadNotifications?: number;
   reminderSettings?: ReminderSettings;
   verificationRequested?: boolean;

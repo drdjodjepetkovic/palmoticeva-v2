@@ -42,15 +42,24 @@ export default function AdminPage() {
   const [isSearching, startSearchTransition] = useTransition();
   const [searchResults, setSearchResults] = useState<UserProfile[]>([]);
   const [isTestingPush, setIsTestingPush] = useState(false);
+  const [isTestingDelayedPush, setIsTestingDelayedPush] = useState(false);
   const [isRunningDryRun, setIsRunningDryRun] = useState(false);
   const [dryRunResult, setDryRunResult] = useState<CronCheckResult | null>(null);
 
-  const handleTestPushSelf = async () => {
+  const handleTestPushSelf = async (delaySeconds = 0) => {
     if (!user) return;
-    setIsTestingPush(true);
+    if (delaySeconds > 0) {
+      setIsTestingDelayedPush(true);
+      toast({
+        title: `Šaljem za ${delaySeconds} sekundi...`,
+        description: 'Sada spustite pregledač (Home dugme) da biste proverili Android notifikaciju u pozadini.',
+      });
+    } else {
+      setIsTestingPush(true);
+    }
     try {
       const idToken = await user.getIdToken();
-      const res = await sendTestPushToSelf(idToken);
+      const res = await sendTestPushToSelf(idToken, delaySeconds);
       if (res.success) {
         toast({ title: 'Test push poslat!', description: res.message });
       } else {
@@ -60,6 +69,7 @@ export default function AdminPage() {
       toast({ variant: 'destructive', title: 'Greška', description: err?.message || 'Greška pri testu.' });
     } finally {
       setIsTestingPush(false);
+      setIsTestingDelayedPush(false);
     }
   };
 
@@ -180,14 +190,33 @@ export default function AdminPage() {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="flex flex-wrap gap-3">
-                <Button onClick={handleTestPushSelf} disabled={isTestingPush} variant="secondary">
-                  {isTestingPush ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <BellRing className="mr-2 h-4 w-4" />}
-                  Pošalji test push samo meni
+              <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2.5">
+                <Button
+                  onClick={() => handleTestPushSelf(0)}
+                  disabled={isTestingPush || isTestingDelayedPush}
+                  variant="secondary"
+                  className="w-full sm:w-auto h-auto py-2.5 whitespace-normal text-center"
+                >
+                  {isTestingPush ? <Loader2 className="mr-2 h-4 w-4 shrink-0 animate-spin" /> : <BellRing className="mr-2 h-4 w-4 shrink-0" />}
+                  Pošalji test push odmah
                 </Button>
-                <Button onClick={handleDryRunCron} disabled={isRunningDryRun} variant="outline">
-                  {isRunningDryRun ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <FlaskConical className="mr-2 h-4 w-4" />}
-                  Simuliraj dnevni cron (Dry-Run, 0 poslato)
+                <Button
+                  onClick={() => handleTestPushSelf(6)}
+                  disabled={isTestingPush || isTestingDelayedPush}
+                  variant="outline"
+                  className="w-full sm:w-auto h-auto py-2.5 whitespace-normal text-center"
+                >
+                  {isTestingDelayedPush ? <Loader2 className="mr-2 h-4 w-4 shrink-0 animate-spin" /> : <BellRing className="mr-2 h-4 w-4 shrink-0" />}
+                  Test push za 6 sekundi (pozadina)
+                </Button>
+                <Button
+                  onClick={handleDryRunCron}
+                  disabled={isRunningDryRun}
+                  variant="outline"
+                  className="w-full sm:w-auto h-auto py-2.5 whitespace-normal text-center"
+                >
+                  {isRunningDryRun ? <Loader2 className="mr-2 h-4 w-4 shrink-0 animate-spin" /> : <FlaskConical className="mr-2 h-4 w-4 shrink-0" />}
+                  Simuliraj dnevni cron (Dry-Run)
                 </Button>
               </div>
               {dryRunResult?.stats && (

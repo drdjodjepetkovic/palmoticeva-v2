@@ -819,10 +819,12 @@ export async function getUserDetails(
 
 /**
  * Sends a single test Web Push + in-app notification STRICTLY to the calling admin's
- * OWN account/device. Physically cannot target any patient account.
+ * OWN account/devices. Physically cannot target any patient account.
+ * Optional delaySeconds (0..10) allows locking/minimizing Android to verify background push.
  */
 export async function sendTestPushToSelf(
-  idToken: string
+  idToken: string,
+  delaySeconds: number = 0
 ): Promise<{ success: boolean; message?: string; error?: string }> {
   try {
     const { uid } = await requireAdmin(idToken);
@@ -832,13 +834,29 @@ export async function sendTestPushToSelf(
       return { success: false, error: 'Admin profil nije pronađen.' };
     }
 
-    const fcmToken = adminSnap.data()?.fcmToken;
-    if (!fcmToken || typeof fcmToken !== 'string') {
+    const data = adminSnap.data() || {};
+    const tokenSet = new Set<string>();
+    if (typeof data.fcmToken === 'string' && data.fcmToken.trim()) {
+      tokenSet.add(data.fcmToken.trim());
+    }
+    if (Array.isArray(data.fcmTokens)) {
+      for (const t of data.fcmTokens) {
+        if (typeof t === 'string' && t.trim()) tokenSet.add(t.trim());
+      }
+    }
+
+    const tokens = Array.from(tokenSet);
+    if (tokens.length === 0) {
       return {
         success: false,
         error:
           'Vaš uređaj još nema sačuvan push token. Prvo otvorite „Moja obaveštenja“ i kliknite „Uključi obaveštenja“.',
       };
+    }
+
+    const safeDelay = Math.max(0, Math.min(10, Math.round(delaySeconds || 0)));
+    if (safeDelay > 0) {
+      await new Promise((resolve) => setTimeout(resolve, safeDelay * 1000));
     }
 
     const nowTime = new Date().toLocaleTimeString('sr-RS', {
@@ -847,25 +865,65 @@ export async function sendTestPushToSelf(
       minute: '2-digit',
     });
 
-    await messagingAdmin.send({
-      token: fcmToken,
-      notification: {
-        title: 'Palm + · Test obaveštenje',
-        body: `Push notifikacije uspešno rade na Vašem uređaju (${nowTime}). Nijedna pacijentkinja nije obaveštena.`,
-      },
+    const title = 'Palm + · Test obaveštenje';
+    const body = `Push notifikacije uspešno rade na Vašem uređaju (${nowTime}). Nijedna pacijentkinja nije obaveštena.`;
+
+    const messages = tokens.map((token) => ({
+      token,
+      notification: { title, body },
       webpush: {
+        headers: { Urgency: 'high' },
+        notification: {
+          title,
+          body,
+          icon: '/pwa/icon-192x192.png',
+          badge: '/pwa/icon-72x72.png',
+        },
         fcmOptions: {
           link: '/se-lat/my-profile/notifications',
         },
       },
+    }));
+
+    const sendRes = await messagingAdmin.sendEach(messages);
+
+    // Clean any expired tokens belonging to admin
+    const deadTokens: string[] = [];
+    sendRes.responses.forEach((resp, idx) => {
+      if (!resp.success) {
+        const code = resp.error?.code || '';
+        console.error('[self-test push] Token failed:', code, resp.error?.message);
+        if (
+          code === 'messaging/registration-token-not-registered' ||
+          code === 'messaging/invalid-registration-token'
+        ) {
+          deadTokens.push(tokens[idx]);
+        }
+      }
     });
+
+    if (deadTokens.length > 0) {
+      const remaining = tokens.filter((t) => !deadTokens.includes(t));
+      await adminRef.update({
+        fcmTokens: remaining,
+        fcmToken: remaining[0] || null,
+      });
+    }
+
+    if (sendRes.successCount === 0) {
+      return {
+        success: false,
+        error:
+          'Push token za ovaj uređaj je istekao ili nevažeći. Otvorite „Moja obaveštenja“ i ponovo kliknite „Registruj ovaj uređaj“.',
+      };
+    }
 
     const batch = dbAdmin.batch();
     const notifRef = adminRef.collection('notifications').doc();
     batch.set(notifRef, {
       userId: uid,
       type: 'welcome',
-      text: `Test push obaveštenje uspešno poslato samo na Vaš admin nalog (${nowTime}).`,
+      text: `Test push obaveštenje uspešno poslato na ${sendRes.successCount} Vaš(a) uređaj(a) (${nowTime}).`,
       link: '/my-profile/notifications',
       createdAt: new Date().toISOString(),
       read: false,
@@ -875,7 +933,7 @@ export async function sendTestPushToSelf(
 
     return {
       success: true,
-      message: `Test push je uspešno poslat isključivo na Vaš uređaj (${nowTime}).`,
+      message: `Test push je uspešno poslat na ${sendRes.successCount} Vaš(a) uređaj(a) (${nowTime}).`,
     };
   } catch (error: any) {
     console.error('Error sending self-test push:', error);

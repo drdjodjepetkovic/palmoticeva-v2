@@ -2,7 +2,7 @@
 // src/lib/firebase/client.ts
 import { initializeApp, getApps, getApp, type FirebaseApp } from "firebase/app";
 import { getAuth, GoogleAuthProvider, type Auth } from "firebase/auth";
-import { getFirestore, type Firestore, doc, updateDoc } from "firebase/firestore";
+import { getFirestore, type Firestore, doc, updateDoc, arrayUnion } from "firebase/firestore";
 import { getStorage, type FirebaseStorage } from "firebase/storage";
 import { getAnalytics, logEvent, type Analytics } from "firebase/analytics";
 import type { Messaging } from "firebase/messaging";
@@ -56,6 +56,36 @@ function isSupported() {
   );
 }
 
+async function showForegroundNotification(title: string, body: string, link?: string) {
+  if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+  const options: NotificationOptions = {
+    body,
+    icon: '/pwa/icon-192x192.png',
+    badge: '/pwa/icon-72x72.png',
+    data: { link: link || '/se-lat/my-profile/notifications' },
+  };
+  // Android Chrome REQUIRES ServiceWorkerRegistration.showNotification() (new Notification throws Illegal constructor)
+  try {
+    if ('serviceWorker' in navigator) {
+      const swReg =
+        (await navigator.serviceWorker.getRegistration('/firebase-cloud-messaging-push-scope')) ||
+        (await navigator.serviceWorker.getRegistration('/')) ||
+        (await navigator.serviceWorker.ready);
+      if (swReg && typeof swReg.showNotification === 'function') {
+        await swReg.showNotification(title, options);
+        return;
+      }
+    }
+  } catch (err) {
+    console.warn('SW showNotification fallback:', err);
+  }
+  try {
+    new Notification(title, options);
+  } catch {
+    // Browser blocked direct Notification constructor
+  }
+}
+
 // Lazily obtain Firebase Messaging instance when needed
 async function ensureMessaging(): Promise<Messaging | null> {
   if (messaging) return messaging;
@@ -70,18 +100,10 @@ async function ensureMessaging(): Promise<Messaging | null> {
     if (!foregroundListenerAttached) {
       foregroundListenerAttached = true;
       onMessage(messaging, (payload) => {
-        if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-          const title = payload.notification?.title || 'Palm + · Palmotićeva';
-          const body = payload.notification?.body || 'Imate novo obaveštenje.';
-          try {
-            new Notification(title, {
-              body,
-              icon: '/pwa/icon-192x192.png',
-            });
-          } catch {
-            // Some mobile browsers require ServiceWorkerRegistration.showNotification
-          }
-        }
+        const title = payload.notification?.title || payload.data?.title || 'Palm + · Palmotićeva';
+        const body = payload.notification?.body || payload.data?.body || 'Imate novo obaveštenje.';
+        const link = payload.fcmOptions?.link || payload.data?.link;
+        void showForegroundNotification(title, body, link);
       });
     }
     return messaging;
@@ -89,6 +111,11 @@ async function ensureMessaging(): Promise<Messaging | null> {
     console.error('Firebase Messaging not supported or offline:', error);
     return null;
   }
+}
+
+// Auto-attach foreground push listener on page load whenever permission is already granted
+if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+  void ensureMessaging();
 }
 
 // Use a function to dynamically initialize analytics
@@ -198,7 +225,10 @@ export const setupNotifications = async (user: User): Promise<NotificationSetupR
     }
 
     const userDocRef = doc(db, 'users', user.uid);
-    await updateDoc(userDocRef, { fcmToken: token });
+    await updateDoc(userDocRef, {
+      fcmToken: token,
+      fcmTokens: arrayUnion(token),
+    });
     return { success: true, token };
   } catch (error: any) {
     console.error('Error during notification setup:', error);

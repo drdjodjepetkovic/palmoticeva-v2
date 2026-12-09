@@ -241,6 +241,13 @@ export async function checkLateCyclesAndNotify(options?: {
           },
           token: item.fcmToken,
           webpush: {
+            headers: { Urgency: 'high' },
+            notification: {
+              title: 'Podsetnik iz Palmotićeve',
+              body: 'Primetili smo da Vam ciklus kasni. Da li ste zaboravili da unesete početak menstruacije?',
+              icon: '/pwa/icon-192x192.png',
+              badge: '/pwa/icon-72x72.png',
+            },
             fcmOptions: {
               link: '/se-lat/menstrual-calendar',
             },

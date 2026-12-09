@@ -259,8 +259,20 @@ export default function MyNotificationsPage() {
                   <Alert className="mb-2 border-0 bg-emerald-50 text-emerald-900">
                     <BellRing className="h-4 w-4 text-emerald-600" />
                     <AlertTitle>Push obaveštenja su aktivna</AlertTitle>
-                    <AlertDescription className="text-xs text-emerald-800">
-                      Ovaj uređaj je spreman za prijem obaveštenja iz ordinacije Palmotićeva.
+                    <AlertDescription className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 text-xs text-emerald-800 mt-1">
+                      <span>
+                        Ovaj nalog ima aktivna obaveštenja. Ako koristite i drugi telefon ili računar, registrujte i ovaj uređaj.
+                      </span>
+                      <Button
+                        onClick={handleEnableNotifications}
+                        disabled={isEnablingPush}
+                        size="sm"
+                        variant="outline"
+                        className="w-full sm:w-auto shrink-0 border-emerald-600/30 text-emerald-900 hover:bg-emerald-100"
+                      >
+                        {isEnablingPush && <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />}
+                        Registruj i ovaj uređaj
+                      </Button>
                     </AlertDescription>
                   </Alert>
                 )}
