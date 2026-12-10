@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import { buttonVariants } from "@/components/ui/button";
 import { useContent } from "@/hooks/use-content";
 import { useLanguage } from "@/context/language-context";
-import { User, FileText, BarChart3, BrainCircuit, FolderKanban, PieChart, Bell, Users } from 'lucide-react';
+import { User, FileText, FileUp, BarChart3, BrainCircuit, FolderKanban, PieChart, Bell, Users } from 'lucide-react';
 import { Skeleton } from "../ui/skeleton";
 import { useAuth } from "@/hooks/use-auth";
 
@@ -27,17 +27,18 @@ export function MyProfileSidebarNav() {
   const T = (id: string, fallback?: string) => content[id] || fallback || id;
   const adminLabels =
     language === 'en'
-      ? { users: 'Users', analytics: 'Analytics', reports: 'Reports' }
+      ? { sendResult: 'Send Report', users: 'Users', analytics: 'Analytics', reports: 'Reports' }
       : language === 'ru'
-      ? { users: 'Пользователи', analytics: 'Аналитика', reports: 'Отчеты' }
+      ? { sendResult: 'Отправить анализ', users: 'Пользователи', analytics: 'Аналитика', reports: 'Отчеты' }
       : language === 'se'
-      ? { users: 'Корисници', analytics: 'Аналитика', reports: 'Извештаји' }
-      : { users: 'Korisnici', analytics: 'Analitika', reports: 'Izveštaji' };
+      ? { sendResult: 'Пошаљи налаз', users: 'Корисници', analytics: 'Аналитика', reports: 'Извештаји' }
+      : { sendResult: 'Pošalji nalaz', users: 'Korisnici', analytics: 'Analitika', reports: 'Izveštaji' };
 
   const items = [
     { titleKey: 'profile_nav_profile', href: `/${language}/my-profile`, icon: User, disabled: false, isExternal: false, roles: ['authenticated', 'verified', 'admin'] },
     { titleKey: 'profile_nav_notifications', href: `/${language}/my-profile/notifications`, icon: Bell, disabled: false, isExternal: false, roles: ['authenticated', 'verified', 'admin'], badge: userProfile?.unreadNotifications },
     { titleKey: 'profile_nav_results', href: `/${language}/my-profile/results`, icon: FileText, disabled: false, isExternal: false, roles: ['verified', 'admin'] },
+    { titleKey: 'profile_nav_admin_send_result', title: adminLabels.sendResult, href: `/${language}/admin/send-result`, icon: FileUp, disabled: false, isExternal: false, roles: ['admin'] },
     { titleKey: 'profile_nav_admin_users', title: adminLabels.users, href: `/${language}/admin`, icon: Users, disabled: false, isExternal: false, roles: ['admin'] },
     { titleKey: 'profile_nav_analytics', href: `/${language}/admin/analytics`, title: adminLabels.analytics, icon: BarChart3, disabled: false, isExternal: false, roles: ['admin'] },
     { titleKey: 'profile_nav_reports', href: `/${language}/admin/reports`, title: adminLabels.reports, icon: PieChart, disabled: false, isExternal: false, roles: ['admin'] },

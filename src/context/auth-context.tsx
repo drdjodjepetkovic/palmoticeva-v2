@@ -135,6 +135,33 @@ export const AuthProviderInternal = ({ children }: { children: ReactNode }) => {
                 localStorage.removeItem('pending_user_data');
               }
 
+              // Auto-claim any pre-uploaded PDF results & pre-verification for this verified email (Option B)
+              if (firebaseUser.email) {
+                const claimSessionKey = `palm_pending_claim_${firebaseUser.uid}`;
+                let alreadyCheckedClaim = false;
+                try {
+                  alreadyCheckedClaim = sessionStorage.getItem(claimSessionKey) === '1';
+                  if (!alreadyCheckedClaim) {
+                    sessionStorage.setItem(claimSessionKey, '1');
+                  }
+                } catch {
+                  // ignore storage errors
+                }
+                if (!alreadyCheckedClaim) {
+                  firebaseUser
+                    .getIdToken()
+                    .then((idToken) =>
+                      fetch('/api/auth/claim-pending-results', {
+                        method: 'POST',
+                        headers: { Authorization: `Bearer ${idToken}` },
+                      })
+                    )
+                    .catch((claimErr) => {
+                      console.warn('Pending results claim check skipped:', claimErr);
+                    });
+                }
+              }
+
               // Check if verification needs to be requested automatically
               const pendingVerification = localStorage.getItem('pending_verification_request');
               if (
@@ -214,6 +241,12 @@ export const AuthProviderInternal = ({ children }: { children: ReactNode }) => {
         setLoading(false);
         try {
           sessionStorage.removeItem('pwa_prompted_this_session');
+          for (let i = sessionStorage.length - 1; i >= 0; i--) {
+            const key = sessionStorage.key(i);
+            if (key && key.startsWith('palm_pending_claim_')) {
+              sessionStorage.removeItem(key);
+            }
+          }
         } catch {
           // ignore storage errors
         }

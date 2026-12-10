@@ -254,6 +254,12 @@ export default function MyResultsPage() {
   const T = (id: string, fallback?: string) => content[id] || fallback || id;
 
   const isVerified = role === 'verified' || role === 'admin';
+  const lastResultRefreshKey =
+    typeof userProfile?.lastResultUploadedAt === 'string'
+      ? userProfile.lastResultUploadedAt
+      : userProfile?.lastResultUploadedAt && typeof userProfile.lastResultUploadedAt.toMillis === 'function'
+      ? String(userProfile.lastResultUploadedAt.toMillis())
+      : '';
   const seenSet = useMemo(
     () => new Set([...(userProfile?.seenResults || []), ...localSeen]),
     [userProfile?.seenResults, localSeen]
@@ -312,7 +318,7 @@ export default function MyResultsPage() {
     return () => {
       cancelled = true;
     };
-  }, [isVerified, loading, user, lockCopy.fetchErrorPrefix]);
+  }, [isVerified, loading, user, lockCopy.fetchErrorPrefix, lastResultRefreshKey]);
 
   const handleGuestSignIn = async () => {
     try {

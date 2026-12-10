@@ -31,6 +31,12 @@ env:
     value: G-KQXYJHTF90
   - variable: NEXT_PUBLIC_VAPID_KEY
     value: BB6Y7s6GbBcj8kGizhqkVNZTTq_IEJ2UpCyuvQYuMzQd21fgJdMAejSQIGqWUjY24D7gKRA0IeZLUKMUARWS5Kk
+  - variable: RESULTS_SMTP_USER
+    value: danka@palmoticeva.com
+  # Nakon kreiranja GCP Secret Manager tajne `results-smtp-pass` (Google App Password za danka@palmoticeva.com)
+  # i dodele prava App Hosting servisnom nalogu, otkomentarišite sledeće dve linije:
+  # - variable: RESULTS_SMTP_PASS
+  #   secret: results-smtp-pass
   # ⚠️⚠️⚠️ DEV PREVIEW ONLY — NIKAKO NE SPAJATI SA matrix-v2-upgrade GRANOM ⚠️⚠️⚠️
   # Ovo usmerava testni App Hosting backend (`developmentnovi`) na `dev-cloned` Firestore bazu.
   # LIVE grana (`matrix-v2-upgrade`) mora da ima `value: palm-plus` (nikada `(default)`, koji je isključivo za V2 evidenciju).
