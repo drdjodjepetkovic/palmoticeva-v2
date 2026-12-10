@@ -1,16 +1,16 @@
 
 import type { ContentItem } from '@/types/content';
 
-const CURRENT_CONTENT_VERSION = 3;
+const CURRENT_CONTENT_VERSION = 4;
 
 export const profileContent: { [key: string]: ContentItem & { version: number } } = {
-  profile_title: { en: "My Profile", ru: "Мой профиль", se: "Мој профил", "se-lat": "Moj Profil", version: CURRENT_CONTENT_VERSION },
-  profile_description: { en: "Manage your account settings and set e-mail preferences.", ru: "Управляйте настройками своей учетной записи и настраивайте параметры электронной почты.", se: "Управљајте подешавањима свог налога и подесите преференције е-поште.", "se-lat": "Upravljajte podešavanjima svog nalogа i podesite preferencije e-pošte.", version: CURRENT_CONTENT_VERSION },
+  profile_title: { en: "My Profile", ru: "Мой профиль", se: "Мој профил", "se-lat": "Moj profil", version: CURRENT_CONTENT_VERSION },
+  profile_description: { en: "Manage your personal details and patient portal status.", ru: "Управляйте личными данными и статусом пациента.", se: "Управљајте својим личним подацима и статусом пацијента.", "se-lat": "Upravljajte svojim ličnim podacima i statusom pacijenta.", version: CURRENT_CONTENT_VERSION },
   profile_verify_cta_title: { en: "Unlock Your Patient Portal", ru: "Разблокируйте свой портал пациента", se: "Откључајте Ваш Портал за Пацијенте", "se-lat": "Otključajte Vaš Portal za Pacijente", version: CURRENT_CONTENT_VERSION },
   profile_verify_cta_desc: { 
       en: "If you are a patient of the Palmotićeva clinic, request verification to access exclusive features such as online results, appointments, and direct messages.", 
       ru: "Если вы пациент клиники «Палмотичева», запросите верификацию, чтобы получить доступ к эксклюзивным функциям, таким как онлайн-результаты, запись на прием и прямые сообщения.", 
-      se: "Уколико сте пацијент ординације Палмотићева, затражите верификацију како бисте приступили ексклузивним функцијама као што су онлине резултати, заказивања и директне поруке.", 
+      se: "Уколико сте пацијент ординације Палмотићева, затражите верификацију како бисте приступили ексклузивним функцијама као што су онлајн резултати, заказивања и директне поруке.", 
       "se-lat": "Ukoliko ste pacijent ordinacije Palmotićeva, zatražite verifikaciju kako biste pristupili ekskluzivnim funkcijama kao što su online rezultati, zakazivanja i direktne poruke.", 
       version: CURRENT_CONTENT_VERSION 
   },
@@ -27,10 +27,14 @@ export const profileContent: { [key: string]: ContentItem & { version: number } 
   toast_profile_updated_title: { en: "Profile Updated", ru: "Профиль обновлен", se: "Профил је ажуриран", "se-lat": "Profil je ažuriran", version: CURRENT_CONTENT_VERSION },
   toast_profile_updated_desc: { en: "Your information has been successfully saved.", ru: "Ваша информация была успешно сохранена.", se: "Ваши подаци су успешно сачувани.", "se-lat": "Vaši podaci su uspešno sačuvani.", version: CURRENT_CONTENT_VERSION },
   toast_profile_update_error_title: { en: "Update Error", ru: "Ошибка обновления", se: "Грешка при ажурирању", "se-lat": "Greška pri ažuriranju", version: CURRENT_CONTENT_VERSION },
-  toast_profile_update_error_desc: { en: "There was a problem updating your profile. Please try again.", ru: "Возникла проблема при обновлении вашего профиля.", se: "Дошло је до проблема приликом ажурирања Вашег профила.", "se-lat": "Došlo je do problema prilikom ажурирања Vašeg profila. Molimo pokušajte ponovo.", version: CURRENT_CONTENT_VERSION },
-  results_title: { en: "My Results", "se-lat": "Moji Nalazi", se: "Моји Налази", ru: "Мои Результаты", version: CURRENT_CONTENT_VERSION },
+  toast_profile_update_error_desc: { en: "There was a problem updating your profile. Please try again.", ru: "Возникла проблема при обновлении вашего профиля.", se: "Дошло је до проблема приликом ажурирања Вашег профила.", "se-lat": "Došlo je do problema prilikom ažuriranja Vašeg profila. Molimo pokušajte ponovo.", version: CURRENT_CONTENT_VERSION },
+  profile_toast_update_success_title: { en: "Profile Updated", ru: "Профиль обновлен", se: "Профил је ажуриран", "se-lat": "Profil je ažuriran", version: CURRENT_CONTENT_VERSION },
+  profile_toast_update_success_desc: { en: "Your information has been successfully saved.", ru: "Ваша информация была успешно сохранена.", se: "Ваши подаци су успешно сачувани.", "se-lat": "Vaši podaci su uspešno sačuvani.", version: CURRENT_CONTENT_VERSION },
+  profile_toast_update_error_title: { en: "Update Error", ru: "Ошибка обновления", se: "Грешка при ажурирању", "se-lat": "Greška pri ažuriranju", version: CURRENT_CONTENT_VERSION },
+  profile_toast_update_error_desc: { en: "There was a problem updating your profile. Please try again.", ru: "Возникла проблема при обновлении вашего профиля.", se: "Дошло је до проблема приликом ажурирања Вашег профила.", "se-lat": "Došlo je do problema prilikom ažuriranja Vašeg profila. Molimo pokušajte ponovo.", version: CURRENT_CONTENT_VERSION },
+  results_title: { en: "My Results", "se-lat": "Moji nalazi", se: "Моји налази", ru: "Мои результаты", version: CURRENT_CONTENT_VERSION },
   results_description: { en: "Here you can find all your medical results in PDF format.", "se-lat": "Ovde možete pronaći sve Vaše nalaze u PDF formatu.", se: "Овде можете пронаћи све Ваше налазе у ПДФ формату.", ru: "Здесь вы можете найти все ваши медицинские результаты в формате PDF.", version: CURRENT_CONTENT_VERSION },
-  results_no_results_title: { en: "No Results Yet", "se-lat": "Još Uvek Nema Nalaza", se: "Још Увек Нема Налаза", ru: "Результатов Пока Нет", version: CURRENT_CONTENT_VERSION },
+  results_no_results_title: { en: "No Results Yet", "se-lat": "Još uvek nema nalaza", se: "Још увек нема налаза", ru: "Результатов пока нет", version: CURRENT_CONTENT_VERSION },
   results_no_results_desc: { en: "Your medical results will appear here as soon as they are ready.", "se-lat": "Vaši nalazi će se pojaviti ovde čim budu gotovi.", se: "Ваши налази ће се појавити овде чим буду готови.", ru: "Ваши медицинские результаты появятся здесь, как только будут готовы.", version: CURRENT_CONTENT_VERSION },
   
   verification_request_sent_title: { en: "Request Sent", "se-lat": "Zahtev poslat", se: "Захтев послат", ru: "Запрос отправлен", version: CURRENT_CONTENT_VERSION },

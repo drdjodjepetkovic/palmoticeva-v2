@@ -1,6 +1,10 @@
-import { dbAdmin, FieldValue } from './admin';
-import { recalculateAverages } from '@/lib/cycle-utils';
-import { startOfDay, isSameDay } from 'date-fns';
+import { dbAdmin } from './admin';
+import {
+  diffCalendarDays,
+  isSameCalendarDay,
+  parseCyclesSafe,
+  recalculateAverages,
+} from '@/lib/cycle-utils';
 import type { Cycle } from '@/types/user';
 import { Timestamp } from 'firebase-admin/firestore';
 
@@ -15,24 +19,21 @@ export async function logPeriodToFirestoreServer(userId: string, date: Date) {
     if (dataSnap.exists) {
         const data = dataSnap.data();
         if (data) {
-            cycles = data.cycles?.map((c: any) => ({
-                id: c.id,
-                // Handle both Firestore Timestamp and regular Date objects
-                startDate: c.startDate instanceof Timestamp ? c.startDate.toDate() : new Date(c.startDate),
-                endDate: c.endDate ? (c.endDate instanceof Timestamp ? c.endDate.toDate() : new Date(c.endDate)) : null,
-                type: c.type || 'regular'
-            })) || [];
+            cycles = parseCyclesSafe(data.cycles);
             avgCycleLength = data.avgCycleLength || 28;
             avgPeriodLength = data.avgPeriodLength || 5;
         }
     }
 
-    // Set time to noon UTC to avoid timezone issues
-    // This ensures that when converted to local time (e.g. CET or EST), it stays on the same day
-    const dayStart = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate(), 12, 0, 0, 0));
+    // Use UTC getters to preserve canonical YYYY-MM-DD at noon UTC without server-TZ drift
+    const dayStart = new Date(
+        Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(), 12, 0, 0, 0)
+    );
 
-    // Check if cycle already exists on this day
-    const existingCycle = cycles.find(c => c.id !== 'predicted' && isSameDay(c.startDate, dayStart));
+    // Check if cycle already exists on this Belgrade calendar day
+    const existingCycle = cycles.find(
+        (c) => c.id !== 'predicted' && isSameCalendarDay(c.startDate, dayStart)
+    );
     if (existingCycle) {
         return { success: true, message: 'Cycle already logged for this date.' };
     }
@@ -41,24 +42,38 @@ export async function logPeriodToFirestoreServer(userId: string, date: Date) {
         id: dbAdmin.collection('users').doc().id,
         startDate: dayStart,
         endDate: null,
-        type: 'regular'
+        type: 'regular',
     };
 
-    const newCycles = [...cycles, newCycle].sort((a, b) => a.startDate.getTime() - b.startDate.getTime());
-    const { newAvgCycleLength, newAvgPeriodLength } = recalculateAverages(newCycles, avgCycleLength, avgPeriodLength);
+    const newCycles = [...cycles, newCycle].sort((a, b) =>
+        diffCalendarDays(a.startDate, b.startDate)
+    );
+    const { newAvgCycleLength, newAvgPeriodLength } = recalculateAverages(
+        newCycles,
+        avgCycleLength,
+        avgPeriodLength
+    );
 
-    // Convert dates back to Timestamps for storage
-    const cyclesForStorage = newCycles.map(c => ({
+    // Convert dates back to Timestamps (UTC noon for each Belgrade date)
+    const cyclesForStorage = newCycles.map((c) => ({
         ...c,
         startDate: Timestamp.fromDate(c.startDate),
-        endDate: c.endDate ? Timestamp.fromDate(c.endDate) : null
+        endDate: c.endDate ? Timestamp.fromDate(c.endDate) : null,
     }));
 
-    await dataRef.set({
-        cycles: cyclesForStorage,
-        avgCycleLength: newAvgCycleLength,
-        avgPeriodLength: newAvgPeriodLength
-    }, { merge: true });
+    await dataRef.set(
+        {
+            cycles: cyclesForStorage,
+            avgCycleLength: newAvgCycleLength,
+            avgPeriodLength: newAvgPeriodLength,
+        },
+        { merge: true }
+    );
 
-    return { success: true, message: 'Period logged successfully.', newAvgCycleLength, newAvgPeriodLength };
+    return {
+        success: true,
+        message: 'Period logged successfully.',
+        newAvgCycleLength,
+        newAvgPeriodLength,
+    };
 }

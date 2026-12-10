@@ -1,27 +1,27 @@
 
 import type { ContentItem } from '@/types/content';
 
-const CURRENT_CONTENT_VERSION = 16;
+const CURRENT_CONTENT_VERSION = 17;
 
 export const homepageContent: { [key: string]: ContentItem & { version: number } } = {
-  hero_main_text: { en: "27 years of trust.", "se-lat": "27 godina poverenja.", se: "27 година поверења.", ru: "27 лет доверия.", version: CURRENT_CONTENT_VERSION },
+  hero_main_text: { en: "28 years of trust.", "se-lat": "28 godina poverenja.", se: "28 година поверења.", ru: "28 лет доверия.", version: CURRENT_CONTENT_VERSION },
   hero_button_text: { en: "All about us", "se-lat": "Sve o nama", se: "Све о нама", ru: "Все о нас", version: CURRENT_CONTENT_VERSION },
-  homepage_notifications_title: { en: "My Notifications", "se-lat": "Moja Obaveštenja", se: "Моја Обавештења", ru: "Мои уведомления", version: CURRENT_CONTENT_VERSION },
+  homepage_notifications_title: { en: "My Notifications", "se-lat": "Moja obaveštenja", se: "Моја обавештења", ru: "Мои уведомления", version: CURRENT_CONTENT_VERSION },
   homepage_notifications_view_all: { en: "View all notifications", "se-lat": "Pogledaj sva obaveštenja", se: "Погледај сва обавештења", ru: "Посмотреть все уведомления", version: CURRENT_CONTENT_VERSION },
   homepage_notifications_none: { en: "No new notifications.", "se-lat": "Trenutno nema novih obaveštenja.", se: "Тренутно нема нових обавештења.", ru: "Новых уведомлений нет.", version: CURRENT_CONTENT_VERSION },
-  homepage_calendar_card_title: { en: "My Calendar", "se-lat": "Moj Kalendar", se: "Мој Календар", ru: "Мой календарь", version: CURRENT_CONTENT_VERSION },
+  homepage_calendar_card_title: { en: "My Calendar", "se-lat": "Moj kalendar", se: "Мој календар", ru: "Мой календарь", version: CURRENT_CONTENT_VERSION },
   homepage_calendar_card_desc: { en: "Track your cycle, symptoms, and fertile days.", "se-lat": "Pratite ciklus, simptome i plodne dane.", se: "Пратите циклус, симптоме и плодне дане.", ru: "Отслеживайте цикл, симптомы и фертильные дни.", version: CURRENT_CONTENT_VERSION },
-  homepage_smart_calendar_title: { en: "Smart Calendar", "se-lat": "Smart Kalendar", se: "Смарт Календар", ru: "Умный Календарь", version: CURRENT_CONTENT_VERSION },
-  homepage_smart_calendar_desc: { en: "Tailored to you...", "se-lat": "Prilagođen Vama...", se: "Прилагођен Вама...", ru: "Адаптирован для вас...", version: CURRENT_CONTENT_VERSION },
-  homepage_cycle_summary_title: { en: "Cycle Summary", "se-lat": "Pregled Ciklusa", se: "Преглед Циклуса", ru: "Обзор цикла", version: CURRENT_CONTENT_VERSION },
+  homepage_smart_calendar_title: { en: "Smart Calendar", "se-lat": "Smart kalendar", se: "Смарт календар", ru: "Умный календарь", version: CURRENT_CONTENT_VERSION },
+  homepage_smart_calendar_desc: { en: "Tailored to you", "se-lat": "Prilagođen Vama", se: "Прилагођен Вама", ru: "Адаптирован для вас", version: CURRENT_CONTENT_VERSION },
+  homepage_cycle_summary_title: { en: "Cycle Summary", "se-lat": "Pregled ciklusa", se: "Преглед циклуса", ru: "Обзор цикла", version: CURRENT_CONTENT_VERSION },
   homepage_cycle_empty_state: { en: "Log your first cycle in the calendar to see a summary here.", "se-lat": "Unesite svoj prvi ciklus u kalendar da biste ovde videli pregled.", se: "Унесите свој први циклус у календар да бисте овде видели преглед.", ru: "Запишите свой первый цикл в календаре, чтобы увидеть здесь сводку.", version: CURRENT_CONTENT_VERSION },
   homepage_about_card_title: { en: "Meet Palmotićeva", "se-lat": "Upoznajte Palmotićevu", se: "Упознајте Палмотићеву", ru: "Познакомьтесь с Палмотичевой", version: CURRENT_CONTENT_VERSION },
   homepage_about_card_desc: { en: "Learn more about our team and values.", "se-lat": "Saznajte više o našem timu i vrednostima.", se: "Сазнајте више о нашем тиму и вредностима.", ru: "Узнайте больше о нашей команде и ценностях.", version: CURRENT_CONTENT_VERSION },
-  homepage_appointment_card_title: { en: "Become Our Patient", "se-lat": "Postanite Naš Pacijent", se: "Постаните Наш Пацијент", ru: "Станьте нашим пациентом", version: CURRENT_CONTENT_VERSION },
+  homepage_appointment_card_title: { en: "Become Our Patient", "se-lat": "Postanite naš pacijent", se: "Постаните наш пацијент", ru: "Станьте нашим пациентом", version: CURRENT_CONTENT_VERSION },
   homepage_appointment_card_desc: { en: "Easy and fast appointment scheduling.", "se-lat": "Lako i brzo zakazivanje termina.", se: "Лако и брзо заказивање термина.", ru: "Простая и быстрая запись на прием.", version: CURRENT_CONTENT_VERSION },
   
-  badge_our_patient_title: { en: "Our Patient", "se-lat": "Naš Pacijent", se: "Наш Пацијент", ru: "Наш пациент", version: CURRENT_CONTENT_VERSION },
-  badge_our_patient_desc: { en: "Verified patient of the Palmotićeva clinic.", "se-lat": "Verifikovani pacijent ordinacije Palmotićeva.", se: "Верификовани пацијент ординације Палмотићева.", ru: "Проверенный пациент клиники Пальмотичева.", version: CURRENT_CONTENT_VERSION },
+  badge_our_patient_title: { en: "Our Patient", "se-lat": "Naš pacijent", se: "Наш пацијент", ru: "Наш пациент", version: CURRENT_CONTENT_VERSION },
+  badge_our_patient_desc: { en: "Verified patient of the Palmotićeva clinic.", "se-lat": "Verifikovani pacijent ordinacije Palmotićeva.", se: "Верификовани пацијент ординације Палмотићева.", ru: "Проверенный пациент клиники Палмотичева.", version: CURRENT_CONTENT_VERSION },
   badge_explorer_title: { en: "Explorer", "se-lat": "Istraživač", se: "Истраживач", ru: "Исследователь", version: CURRENT_CONTENT_VERSION },
   badge_explorer_desc: { en: "You have successfully logged your first cycle!", "se-lat": "Uspešno ste uneli svoj prvi ciklus!", se: "Успешно сте унели свој први циклус!", ru: "Вы успешно записали свой первый цикл!", version: CURRENT_CONTENT_VERSION },
   badge_routine_queen_title: { en: "Routine Queen", "se-lat": "Kraljica Rutine", se: "Краљица Рутине", ru: "Королева рутины", version: CURRENT_CONTENT_VERSION },
@@ -51,8 +51,8 @@ export const homepageContent: { [key: string]: ContentItem & { version: number }
   gamification_dialog_desc: { en: "The Palmotićeva Clinic has prepared a surprise gift for the most loyal users who collect all the badges. Good luck!", "se-lat": "Ordinacija Palmotićeva je za najvernije korisnice koje sakupe sve bedževe spremila poklon iznenađenja. Srećno!", se: "Ординација Палмотићева је за најверније кориснице које сакупе све беџеве спремила поклон изненађења. Срећно!", ru: "Клиника «Палмотичева» приготовила подарок-сюрприз для самых преданных пользователей, которые соберут все значки. Удачи!", version: CURRENT_CONTENT_VERSION },
   gamification_dialog_button: { en: "Okay", "se-lat": "U redu", se: "У реду", ru: "Хорошо", version: CURRENT_CONTENT_VERSION },
 
-  health_corner_title: { en: "Health Corner", "se-lat": "Kutak Zdravlja", se: "Кутак Здравља", ru: "Уголок Здоровья", version: CURRENT_CONTENT_VERSION },
-  health_corner_read_more: { en: "Read all articles...", "se-lat": "Pročitajte sve članke...", se: "Прочитајте све чланке...", ru: "Читать все статьи...", version: CURRENT_CONTENT_VERSION },
+  health_corner_title: { en: "Health Corner", "se-lat": "Kutak zdravlja", se: "Кутак здравља", ru: "Уголок здоровья", version: CURRENT_CONTENT_VERSION },
+  health_corner_read_more: { en: "Read all articles", "se-lat": "Pročitajte sve članke", se: "Прочитајте све чланке", ru: "Читать все статьи", version: CURRENT_CONTENT_VERSION },
   
   fact_1: {
     en: "Did you know? The cervix changes position and texture throughout your menstrual cycle.",

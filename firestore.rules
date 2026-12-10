@@ -1,53 +1,540 @@
 rules_version = '2';
 
+// ===============================================================
+// Palmotićeva Gynecology Clinic Patient Portal ("Palm +")
+// Project: palmoticeva-portal
+// Databases: (default) [LIVE] and dev-cloned [DEV]
+//
+// SECURITY INVARIANT:
+// Identical production-grade rules apply to BOTH (default) and
+// dev-cloned databases. No database-name bypass is permitted.
+//
+// Unmatched collections (including clinic internal/finance
+// collections such as annual_finances, audit_logs, clinic_settings,
+// clinical_procedures, collaborators, daily_cash_register,
+// daily_finances, daily_reports, patients, procedures,
+// service_categories, services, shift_closures, ai_logs, articles,
+// faq, and knowledge_base) are strictly denied for all client SDK
+// traffic and accessed server-side via Firebase Admin SDK only.
+// ===============================================================
+//
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: /content/{docId}
+//   Public localized UI text dictionaries (no PII).
+//   Read: public | Write: admin only.
+//
+// Collection: /page_content/{docId}
+//   Public structured page documents (e.g., about, articles; no PII).
+//   Read: public | Write: admin only.
+//
+// Collection: /users/{userId}
+//   Document ID: Firebase Auth UID (contains PII — owner or admin read only).
+//   Fields:
+//     - uid: string (required on create, must match userId, immutable)
+//     - role: string (required on self-create as 'authenticated';
+//       allowed values: 'authenticated' | 'verified' | 'admin';
+//       immutable for owner, admin-updatable only)
+//     - createdAt: timestamp (required on self-create, immutable)
+//     - email: string (<= 200) | null (optional)
+//     - displayName: string (<= 150) | null (optional)
+//     - photoURL: string (<= 1000) | null (optional)
+//     - phone: string (<= 40) | null (optional)
+//     - hasCompletedOnboarding: bool (optional)
+//     - preferredLanguage: 'se-lat' | 'se' | 'en' | 'ru' (optional)
+//     - preferredTheme: string (<= 40) (optional)
+//     - trackingMode: 'cycling' | 'pregnancy' | 'menopause' (optional)
+//     - lastPeriodDate: timestamp | string (<= 40) | null (optional)
+//     - lastPapaDate: timestamp | string (<= 40) | null (optional)
+//     - lastLateNotifCycleKey: string (<= 20) | null (optional)
+//     - fcmToken: string (<= 512) | null (optional)
+//     - fcmTokens: list (<= 20) (optional)
+//     - unreadNotifications: int (0..1 on self-create; owner may only clear to 0;
+//       admin/server increments)
+//     - reminderSettings: map { nextPeriod?, fertileWindow?, ovulation? } (optional)
+//     - unlockedBadges: list (<= 50) (optional)
+//     - seenResults: list (<= 500) (optional)
+//     - prepChecklists: map (<= 20 entries) (optional)
+//     - verificationRequested: bool (server/admin-only, immutable for owner)
+//     - lastResultUploadedAt: timestamp (server/admin-only, immutable for owner)
+//
+// Subcollection: /users/{userId}/cycleData/{docId}
+//   Document ID: typically 'main'.
+//   Fields (compatible with merge writes on legacy docs, max 15 keys):
+//     - cycles: list (<= 500) (optional)
+//     - avgCycleLength: number (0..120) (optional)
+//     - avgPeriodLength: number (0..30) (optional)
+//     - isIrregular: bool (optional)
+//     - updatedAt: timestamp | string (<= 40) | null (optional)
+//
+// Subcollection: /users/{userId}/dailyEvents/{eventId}
+//   Document ID: typically YYYY-MM-DD date key.
+//   Fields (compatible with merge writes on legacy docs, max 20 keys):
+//     - id: string (<= 64) (optional)
+//     - date: string (required, matches ^[0-9]{4}-[0-9]{2}-[0-9]{2}$)
+//     - intercourse, pain, spotting, mood, hotFlashes, insomnia,
+//       routineCheckup, problemCheckup: bool (optional)
+//
+// Subcollection: /users/{userId}/notifications/{notificationId}
+//   Document ID: auto-generated.
+//   Fields:
+//     - userId: string (required, must match parent userId, immutable)
+//     - type: 'new_result' | 'cycle_late' | 'welcome' | 'appointment_reminder'
+//       (owner create restricted strictly to 'welcome')
+//     - text: string (<= 300 on owner create, <= 1000 on admin write)
+//     - link: string (<= 100 and relative path starting with '/' on owner create;
+//       <= 200 on admin write)
+//     - createdAt: timestamp | string (<= 40) (required, immutable for owner)
+//     - read: bool (false on owner create; owner update may ONLY set read == true)
+//
+// Collection: /ai_conversations/{conversationId}
+//   Written exclusively server-side via Firebase Admin SDK.
+//   Read: admin only | Write: denied for all clients.
+// ===============================================================
+
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Helper function to check if a user is an admin
-    function isAdmin(userId) {
-      return exists(/databases/$(database)/documents/users/$(userId)) &&
-             get(/databases/$(database)/documents/users/$(userId)).data.role == 'admin';
+    // ===============================================================
+    // Core Auth & Role Helper Functions
+    // ===============================================================
+
+    function isSignedIn() {
+      return request.auth != null;
     }
 
-    // Default deny all reads and writes
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Safely reads the caller's role using .get('role', '') so legacy user
+    // documents lacking a 'role' field never cause rule evaluation errors.
+    function isAdmin() {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', '') == 'admin';
+    }
+
+    // ===============================================================
+    // Primitive Validation Helpers
+    // ===============================================================
+
+    function isNullableString(val, maxLen) {
+      return val == null || (val is string && val.size() <= maxLen);
+    }
+
+    function isNullableDateValue(val) {
+      return val == null ||
+             val is timestamp ||
+             (val is string && val.size() <= 40);
+    }
+
+    function isDateValue(val) {
+      return val is timestamp ||
+             (val is string && val.size() > 0 && val.size() <= 40);
+    }
+
+    function isValidReminderEntry(entry) {
+      return entry is map &&
+             entry.keys().hasOnly(['enabled', 'daysBefore']) &&
+             (!('enabled' in entry) || entry.enabled is bool) &&
+             (!('daysBefore' in entry) ||
+               (entry.daysBefore is number &&
+                entry.daysBefore >= 0 &&
+                entry.daysBefore <= 30));
+    }
+
+    function isValidReminderSettings(rs) {
+      return rs is map &&
+             rs.keys().hasOnly(['nextPeriod', 'fertileWindow', 'ovulation']) &&
+             (!('nextPeriod' in rs) || isValidReminderEntry(rs.nextPeriod)) &&
+             (!('fertileWindow' in rs) || isValidReminderEntry(rs.fertileWindow)) &&
+             (!('ovulation' in rs) || isValidReminderEntry(rs.ovulation));
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update rules)
+    // ===============================================================
+
+    // Self-signup user profile creation: strict allowlist + anti-escalation.
+    function isValidUserSelfCreate(userId) {
+      let data = request.resource.data;
+      return data.keys().hasOnly([
+               'uid',
+               'email',
+               'displayName',
+               'photoURL',
+               'phone',
+               'role',
+               'createdAt',
+               'hasCompletedOnboarding',
+               'unreadNotifications',
+               'preferredLanguage',
+               'preferredTheme',
+               'trackingMode',
+               'lastPeriodDate'
+             ]) &&
+             data.keys().hasAll(['uid', 'role', 'createdAt']) &&
+             data.uid is string && data.uid == userId &&
+             data.role == 'authenticated' &&
+             data.createdAt is timestamp &&
+             (!('email' in data) || isNullableString(data.email, 200)) &&
+             (!('displayName' in data) || isNullableString(data.displayName, 150)) &&
+             (!('photoURL' in data) || isNullableString(data.photoURL, 1000)) &&
+             (!('phone' in data) || isNullableString(data.phone, 40)) &&
+             (!('hasCompletedOnboarding' in data) || data.hasCompletedOnboarding is bool) &&
+             (!('unreadNotifications' in data) ||
+               (data.unreadNotifications is int &&
+                data.unreadNotifications >= 0 &&
+                data.unreadNotifications <= 1)) &&
+             (!('preferredLanguage' in data) ||
+               data.preferredLanguage in ['se-lat', 'se', 'en', 'ru']) &&
+             (!('preferredTheme' in data) ||
+               (data.preferredTheme is string && data.preferredTheme.size() <= 40)) &&
+             (!('trackingMode' in data) ||
+               data.trackingMode in ['cycling', 'pregnancy', 'menopause']) &&
+             (!('lastPeriodDate' in data) || isNullableDateValue(data.lastPeriodDate));
+    }
+
+    function isValidAdminUserCreate(userId) {
+      let data = request.resource.data;
+      return (!('uid' in data) || (data.uid is string && data.uid == userId)) &&
+             (!('role' in data) || data.role in ['authenticated', 'verified', 'admin']);
+    }
+
+    // Self-update on /users/{userId}: validates ONLY modified/added/removed keys
+    // so legacy user documents (including docs missing 'role') remain safe and
+    // privileged/immutable fields can never be added, altered, or deleted.
+    function isValidUserSelfUpdate() {
+      let data = request.resource.data;
+      let affected = data.diff(resource.data).affectedKeys();
+      return !affected.hasAny([
+               'role',
+               'uid',
+               'createdAt',
+               'lastResultUploadedAt',
+               'verificationRequested'
+             ]) &&
+             affected.hasOnly([
+               'displayName',
+               'email',
+               'phone',
+               'photoURL',
+               'hasCompletedOnboarding',
+               'preferredLanguage',
+               'preferredTheme',
+               'trackingMode',
+               'lastPeriodDate',
+               'fcmToken',
+               'fcmTokens',
+               'unreadNotifications',
+               'reminderSettings',
+               'unlockedBadges',
+               'lastPapaDate',
+               'seenResults',
+               'prepChecklists',
+               'lastLateNotifCycleKey'
+             ]) &&
+             (!('displayName' in affected) ||
+               ('displayName' in data && isNullableString(data.displayName, 150))) &&
+             (!('email' in affected) ||
+               ('email' in data && isNullableString(data.email, 200))) &&
+             (!('phone' in affected) ||
+               ('phone' in data && isNullableString(data.phone, 40))) &&
+             (!('photoURL' in affected) ||
+               ('photoURL' in data && isNullableString(data.photoURL, 1000))) &&
+             (!('hasCompletedOnboarding' in affected) ||
+               ('hasCompletedOnboarding' in data && data.hasCompletedOnboarding is bool)) &&
+             (!('preferredLanguage' in affected) ||
+               ('preferredLanguage' in data &&
+                data.preferredLanguage in ['se-lat', 'se', 'en', 'ru'])) &&
+             (!('preferredTheme' in affected) ||
+               ('preferredTheme' in data &&
+                data.preferredTheme is string &&
+                data.preferredTheme.size() <= 40)) &&
+             (!('trackingMode' in affected) ||
+               ('trackingMode' in data &&
+                data.trackingMode in ['cycling', 'pregnancy', 'menopause'])) &&
+             (!('lastPeriodDate' in affected) ||
+               ('lastPeriodDate' in data && isNullableDateValue(data.lastPeriodDate))) &&
+             (!('lastPapaDate' in affected) ||
+               ('lastPapaDate' in data && isNullableDateValue(data.lastPapaDate))) &&
+             (!('lastLateNotifCycleKey' in affected) ||
+               ('lastLateNotifCycleKey' in data &&
+                isNullableString(data.lastLateNotifCycleKey, 20))) &&
+             (!('fcmToken' in affected) ||
+               ('fcmToken' in data && isNullableString(data.fcmToken, 512))) &&
+             (!('fcmTokens' in affected) ||
+               ('fcmTokens' in data &&
+                data.fcmTokens is list &&
+                data.fcmTokens.size() <= 20)) &&
+             (!('unreadNotifications' in affected) ||
+               ('unreadNotifications' in data &&
+                data.unreadNotifications is int &&
+                data.unreadNotifications == 0)) &&
+             (!('reminderSettings' in affected) ||
+               ('reminderSettings' in data &&
+                isValidReminderSettings(data.reminderSettings))) &&
+             (!('unlockedBadges' in affected) ||
+               ('unlockedBadges' in data &&
+                data.unlockedBadges is list &&
+                data.unlockedBadges.size() <= 50)) &&
+             (!('seenResults' in affected) ||
+               ('seenResults' in data &&
+                data.seenResults is list &&
+                data.seenResults.size() <= 500)) &&
+             (!('prepChecklists' in affected) ||
+               ('prepChecklists' in data &&
+                data.prepChecklists is map &&
+                data.prepChecklists.size() <= 20));
+    }
+
+    function isValidAdminUserUpdate(userId) {
+      let data = request.resource.data;
+      let affected = data.diff(resource.data).affectedKeys();
+      return (!('uid' in affected) || ('uid' in data && data.uid is string && data.uid == userId)) &&
+             (!('role' in affected) ||
+               ('role' in data && data.role in ['authenticated', 'verified', 'admin']));
+    }
+
+    // Cycle data validators:
+    // - Create enforces strict key allowlist + field type/range/size bounds.
+    // - Update enforces affectedKeys allowlist + max key count + validation on
+    //   every modified field so setDoc(..., { merge: true }) on legacy documents
+    //   with untouched legacy fields/values never fails.
+    function validCycleDataCreate() {
+      let data = request.resource.data;
+      return data.keys().hasOnly([
+               'cycles',
+               'avgCycleLength',
+               'avgPeriodLength',
+               'isIrregular',
+               'updatedAt'
+             ]) &&
+             (!('cycles' in data) || (data.cycles is list && data.cycles.size() <= 500)) &&
+             (!('avgCycleLength' in data) ||
+               (data.avgCycleLength is number &&
+                data.avgCycleLength >= 0 &&
+                data.avgCycleLength <= 120)) &&
+             (!('avgPeriodLength' in data) ||
+               (data.avgPeriodLength is number &&
+                data.avgPeriodLength >= 0 &&
+                data.avgPeriodLength <= 30)) &&
+             (!('isIrregular' in data) || data.isIrregular is bool) &&
+             (!('updatedAt' in data) || isNullableDateValue(data.updatedAt));
+    }
+
+    function validCycleDataUpdate() {
+      let data = request.resource.data;
+      let affected = data.diff(resource.data).affectedKeys();
+      return data.keys().size() <= 15 &&
+             affected.hasOnly([
+               'cycles',
+               'avgCycleLength',
+               'avgPeriodLength',
+               'isIrregular',
+               'updatedAt'
+             ]) &&
+             (!('cycles' in affected) ||
+               ('cycles' in data && data.cycles is list && data.cycles.size() <= 500)) &&
+             (!('avgCycleLength' in affected) ||
+               ('avgCycleLength' in data &&
+                data.avgCycleLength is number &&
+                data.avgCycleLength >= 0 &&
+                data.avgCycleLength <= 120)) &&
+             (!('avgPeriodLength' in affected) ||
+               ('avgPeriodLength' in data &&
+                data.avgPeriodLength is number &&
+                data.avgPeriodLength >= 0 &&
+                data.avgPeriodLength <= 30)) &&
+             (!('isIrregular' in affected) ||
+               ('isIrregular' in data && data.isIrregular is bool)) &&
+             (!('updatedAt' in affected) ||
+               ('updatedAt' in data && isNullableDateValue(data.updatedAt)));
+    }
+
+    // Daily event validators:
+    // - Create enforces strict 10-key allowlist + required YYYY-MM-DD date + bool flags.
+    // - Update enforces affectedKeys allowlist + max 20 keys + validation on every
+    //   modified field + valid YYYY-MM-DD date so setDoc(..., { merge: true }) on
+    //   legacy documents with untouched legacy fields (e.g. notes/updatedAt) never fails.
+    function validDailyEventCreate() {
+      let data = request.resource.data;
+      return data.keys().hasOnly([
+               'id',
+               'date',
+               'intercourse',
+               'pain',
+               'spotting',
+               'mood',
+               'hotFlashes',
+               'insomnia',
+               'routineCheckup',
+               'problemCheckup'
+             ]) &&
+             'date' in data &&
+             data.date is string &&
+             data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+             (!('id' in data) || (data.id is string && data.id.size() <= 64)) &&
+             (!('intercourse' in data) || data.intercourse is bool) &&
+             (!('pain' in data) || data.pain is bool) &&
+             (!('spotting' in data) || data.spotting is bool) &&
+             (!('mood' in data) || data.mood is bool) &&
+             (!('hotFlashes' in data) || data.hotFlashes is bool) &&
+             (!('insomnia' in data) || data.insomnia is bool) &&
+             (!('routineCheckup' in data) || data.routineCheckup is bool) &&
+             (!('problemCheckup' in data) || data.problemCheckup is bool);
+    }
+
+    function validDailyEventUpdate() {
+      let data = request.resource.data;
+      let affected = data.diff(resource.data).affectedKeys();
+      return data.keys().size() <= 20 &&
+             affected.hasOnly([
+               'id',
+               'date',
+               'intercourse',
+               'pain',
+               'spotting',
+               'mood',
+               'hotFlashes',
+               'insomnia',
+               'routineCheckup',
+               'problemCheckup'
+             ]) &&
+             'date' in data &&
+             data.date is string &&
+             data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+             (!('id' in affected) ||
+               ('id' in data && data.id is string && data.id.size() <= 64)) &&
+             (!('intercourse' in affected) ||
+               ('intercourse' in data && data.intercourse is bool)) &&
+             (!('pain' in affected) ||
+               ('pain' in data && data.pain is bool)) &&
+             (!('spotting' in affected) ||
+               ('spotting' in data && data.spotting is bool)) &&
+             (!('mood' in affected) ||
+               ('mood' in data && data.mood is bool)) &&
+             (!('hotFlashes' in affected) ||
+               ('hotFlashes' in data && data.hotFlashes is bool)) &&
+             (!('insomnia' in affected) ||
+               ('insomnia' in data && data.insomnia is bool)) &&
+             (!('routineCheckup' in affected) ||
+               ('routineCheckup' in data && data.routineCheckup is bool)) &&
+             (!('problemCheckup' in affected) ||
+               ('problemCheckup' in data && data.problemCheckup is bool));
+    }
+
+    function isValidWelcomeNotificationCreate(userId) {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['userId', 'type', 'text', 'link', 'createdAt', 'read']) &&
+             data.keys().hasAll(['userId', 'type', 'text', 'link', 'createdAt', 'read']) &&
+             data.userId == userId &&
+             data.type == 'welcome' &&
+             data.read == false &&
+             data.text is string && data.text.size() > 0 && data.text.size() <= 300 &&
+             data.link is string && data.link.size() <= 100 && data.link.matches('^/.*') &&
+             isDateValue(data.createdAt);
+    }
+
+    function isValidAdminNotificationCreate(userId) {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['userId', 'type', 'text', 'link', 'createdAt', 'read']) &&
+             data.keys().hasAll(['userId', 'type', 'text', 'link', 'createdAt', 'read']) &&
+             data.userId == userId &&
+             data.type in ['new_result', 'cycle_late', 'welcome', 'appointment_reminder'] &&
+             data.read is bool &&
+             data.text is string && data.text.size() > 0 && data.text.size() <= 1000 &&
+             data.link is string && data.link.size() <= 200 &&
+             isDateValue(data.createdAt);
+    }
+
+    function isValidNotificationReadUpdate() {
+      let data = request.resource.data;
+      return data.diff(resource.data).affectedKeys().hasOnly(['read']) &&
+             'read' in data &&
+             data.read == true;
+    }
+
+    function isValidAdminNotificationUpdate() {
+      let data = request.resource.data;
+      let affected = data.diff(resource.data).affectedKeys();
+      return !affected.hasAny(['userId']) &&
+             (!('type' in affected) ||
+               ('type' in data &&
+                data.type in ['new_result', 'cycle_late', 'welcome', 'appointment_reminder'])) &&
+             (!('text' in affected) ||
+               ('text' in data && data.text is string && data.text.size() <= 1000)) &&
+             (!('link' in affected) ||
+               ('link' in data && data.link is string && data.link.size() <= 200)) &&
+             (!('read' in affected) || ('read' in data && data.read is bool));
+    }
+
+    // ===============================================================
+    // Default Deny All Unmatched Paths
+    // ===============================================================
+
     match /{document=**} {
       allow read, write: if false;
     }
-    
-    // PUBLIC CONTENT: Allow anyone to read public content
-    match /content/{document} {
+
+    // ===============================================================
+    // Public Localized Content & Page Content (No PII)
+    // ===============================================================
+
+    match /content/{docId} {
       allow read: if true;
-      // Allow admins to write
-      allow write: if request.auth != null && isAdmin(request.auth.uid);
-    }
-    match /page_content/{document} {
-        allow read: if true;
-        allow write: if request.auth != null && isAdmin(request.auth.uid);
+      allow write: if isAdmin();
     }
 
-    // USERS:
-    // Users can read/update their own profile
-    // Admins can read/write any user profile
+    match /page_content/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // ===============================================================
+    // User Profiles & Explicitly Modeled Subcollections
+    // ===============================================================
+
     match /users/{userId} {
-      allow read, update: if request.auth != null && (request.auth.uid == userId || isAdmin(request.auth.uid));
-      allow create: if request.auth != null; // Allow user creation upon signup
-      allow delete: if request.auth != null && isAdmin(request.auth.uid); // Only admins can delete users
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if (isOwner(userId) && isValidUserSelfCreate(userId)) ||
+                       (isAdmin() && isValidAdminUserCreate(userId));
+      allow update: if (isOwner(userId) && isValidUserSelfUpdate()) ||
+                       (isAdmin() && isValidAdminUserUpdate(userId));
+      allow delete: if isAdmin();
+
+      match /cycleData/{docId} {
+        allow read, delete: if isOwner(userId) || isAdmin();
+        allow create: if (isOwner(userId) || isAdmin()) && validCycleDataCreate();
+        allow update: if (isOwner(userId) || isAdmin()) && validCycleDataUpdate();
+      }
+
+      match /dailyEvents/{eventId} {
+        allow read, delete: if isOwner(userId) || isAdmin();
+        allow create: if (isOwner(userId) || isAdmin()) && validDailyEventCreate();
+        allow update: if (isOwner(userId) || isAdmin()) && validDailyEventUpdate();
+      }
+
+      match /notifications/{notificationId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow create: if (isAdmin() && isValidAdminNotificationCreate(userId)) ||
+                         (isOwner(userId) && isValidWelcomeNotificationCreate(userId));
+        allow update: if (isAdmin() && isValidAdminNotificationUpdate()) ||
+                         (isOwner(userId) && isValidNotificationReadUpdate());
+        allow delete: if isAdmin();
+      }
     }
 
-    // USER SUBCOLLECTIONS:
-    // Users can manage their own subcollections
-    // Admins can manage any user's subcollections
-    match /users/{userId}/{collection}/{document=**} {
-       allow read, write, delete: if request.auth != null && (request.auth.uid == userId || isAdmin(request.auth.uid));
-    }
-    
-    // AI CONVERSATIONS:
-    // Only authenticated users can write their own conversations
-    // Only admins can read all conversations
+    // ===============================================================
+    // AI Conversations (Server-Side Admin SDK Writes Only)
+    // ===============================================================
+
     match /ai_conversations/{conversationId} {
-        allow create: if request.auth != null;
-        allow read: if request.auth != null && isAdmin(request.auth.uid);
-        allow write, delete: if false; // Nobody can update/delete
+      allow read: if isAdmin();
+      allow write: if false;
     }
   }
 }

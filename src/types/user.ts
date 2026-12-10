@@ -32,10 +32,15 @@ export interface UserProfile {
   trackingMode?: TrackingMode;
   lastPeriodDate?: any;
   fcmToken?: string | null;
+  fcmTokens?: string[];
   unreadNotifications?: number;
   reminderSettings?: ReminderSettings;
   verificationRequested?: boolean;
   unlockedBadges?: string[];
+  lastPapaDate?: any;
+  lastResultUploadedAt?: any;
+  seenResults?: string[];
+  prepChecklists?: Record<string, string[]>;
 }
 
 export type Cycle = {

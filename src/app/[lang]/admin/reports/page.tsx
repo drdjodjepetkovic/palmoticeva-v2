@@ -66,7 +66,7 @@ const downloadCsv = (csvData: string, baseFilename: string) => {
 
 
 export default function AdminReportsPage() {
-  const { role, loading } = useAuth();
+  const { user, role, loading } = useAuth();
   const router = useRouter();
   const { toast } = useToast();
   const { language } = useLanguage();
@@ -78,7 +78,7 @@ export default function AdminReportsPage() {
   const [isGeneratingUsers, setIsGeneratingUsers] = useState(false);
 
 
-  if (loading || (role !== 'admin' && role !== 'verified')) {
+  if (loading || role !== 'admin') {
     return (
       <div className="container mx-auto px-4 py-8">
         <div className="flex flex-col space-y-8 lg:flex-row lg:space-x-12 lg:space-y-0">
@@ -101,7 +101,9 @@ export default function AdminReportsPage() {
 
     setIsGeneratingAi(true);
     try {
-      const result = await generateAiConversationsReport({ startDate: aiDateRange.from, endDate: aiDateRange.to });
+      if (!user) throw new Error('Niste prijavljeni.');
+      const idToken = await user.getIdToken();
+      const result = await generateAiConversationsReport(idToken, { startDate: aiDateRange.from, endDate: aiDateRange.to });
       if (result.error) throw new Error(result.error);
       if (result.csvData) {
         downloadCsv(result.csvData, 'ai_conversations_report');
@@ -122,7 +124,9 @@ export default function AdminReportsPage() {
 
     setIsGeneratingUsers(true);
     try {
-      const result = await generateUsersReport({ startDate: userDateRange.from, endDate: userDateRange.to });
+      if (!user) throw new Error('Niste prijavljeni.');
+      const idToken = await user.getIdToken();
+      const result = await generateUsersReport(idToken, { startDate: userDateRange.from, endDate: userDateRange.to });
       if (result.error) throw new Error(result.error);
       if (result.csvData) {
         downloadCsv(result.csvData, 'users_report');

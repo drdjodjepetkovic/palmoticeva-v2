@@ -1,182 +1,639 @@
-
 "use client";
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '@/hooks/use-auth';
-import { useRouter } from 'next/navigation';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import { useLanguage } from '@/context/language-context';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useContent } from '@/hooks/use-content';
 import { MyProfileSidebarNav } from '@/components/layout/my-profile-sidebar-nav';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { FileText, Loader2, Download, HardDriveDownload } from 'lucide-react';
-import { getUserFiles } from '@/lib/actions/user-actions';
+import {
+  FileText,
+  Loader2,
+  Download,
+  Share2,
+  Lock,
+  CheckCircle2,
+  MessageCircle,
+  ArrowRight,
+  ExternalLink,
+  LogIn,
+} from 'lucide-react';
+import { auth, db, googleProvider, isConfigured, logAnalyticsEvent, storage } from '@/lib/firebase/client';
+import { signInWithPopup } from 'firebase/auth';
+import { getDownloadURL, getMetadata, listAll, ref } from 'firebase/storage';
+import { arrayUnion, doc, updateDoc } from 'firebase/firestore';
 import { Button } from '@/components/ui/button';
 import { format } from 'date-fns';
+import { requestVerification } from '@/lib/actions/admin-actions';
+import { useToast } from '@/hooks/use-toast';
+import { PapaReminderCard } from '@/components/profile/papa-reminder-card';
+import type { LanguageCode } from '@/types/content';
+
+const CLINIC_WHATSAPP_VERIFY = '381693226040';
 
 const contentIds = [
   'results_title',
   'results_description',
   'results_no_results_title',
   'results_no_results_desc',
-  'profile_nav_results' // Re-using for the title
+  'profile_nav_results',
 ];
+
+export type ResultCategory = 'all' | 'papa' | 'ultrazvuk' | 'brisevi' | 'hp' | 'ostalo';
 
 type UserFile = {
   name: string;
   url: string;
   size: number;
   updatedAt: string;
+  category: Exclude<ResultCategory, 'all'>;
 };
 
-function formatBytes(bytes: number, decimals = 2) {
-    if (!+bytes) return '0 Bytes'
+const CATEGORY_LABELS: Record<LanguageCode, Record<ResultCategory, string>> = {
+  'se-lat': {
+    all: 'Svi nalazi',
+    papa: 'PAPA',
+    ultrazvuk: 'Ultrazvuk',
+    brisevi: 'Brisevi / PCR',
+    hp: 'HP nalaz',
+    ostalo: 'Ostalo',
+  },
+  se: {
+    all: 'Сви налази',
+    papa: 'ПАПА',
+    ultrazvuk: 'Ултразвук',
+    brisevi: 'Брисеви / PCR',
+    hp: 'ХП налаз',
+    ostalo: 'Остало',
+  },
+  en: {
+    all: 'All reports',
+    papa: 'PAP test',
+    ultrazvuk: 'Ultrasound',
+    brisevi: 'Swabs / PCR',
+    hp: 'Biopsy (HP)',
+    ostalo: 'Other',
+  },
+  ru: {
+    all: 'Все анализы',
+    papa: 'ПАП-тест',
+    ultrazvuk: 'УЗИ',
+    brisevi: 'Мазки / ПЦР',
+    hp: 'Гистология',
+    ostalo: 'Другое',
+  },
+};
 
-    const k = 1024
-    const dm = decimals < 0 ? 0 : decimals
-    const sizes = ['Bytes', 'KB', 'MB', 'GB', 'TB']
+const LOCK_COPY: Record<
+  LanguageCode,
+  {
+    title: string;
+    desc: string;
+    btnRequest: string;
+    pendingTitle: string;
+    pendingDesc: string;
+    waBtn: string;
+    waDisclaimer: string;
+    newBadge: string;
+    openBtn: string;
+    shareCopied: string;
+    downloadAria: string;
+    shareAria: string;
+    signInBtn: string;
+    errorTitle: string;
+    fetchErrorPrefix: string;
+    verifyErrorFallback: string;
+    waVerifyText: (name: string, phone: string, email: string) => string;
+  }
+> = {
+  'se-lat': {
+    title: 'Nalazi su zaštićeni i dostupni verifikovanim pacijentkinjama',
+    desc: 'Pošaljite zahtev za verifikaciju profila kako bismo bezbedno povezali Vaš nalog sa kartotekom ordinacije Palmotićeva.',
+    btnRequest: 'Zatraži verifikaciju profila',
+    pendingTitle: 'Zahtev za verifikaciju je u obradi',
+    pendingDesc: 'Naš tim će proveriti Vaše podatke i ubrzo otključati pristup Vašim PDF nalazima.',
+    waBtn: 'Brza potvrda broja putem WhatsApp-a',
+    waDisclaimer: 'WhatsApp služi isključivo za brzu proveru identiteta pacijentkinje — ne za zakazivanje.',
+    newBadge: 'NOVO',
+    openBtn: 'Otvori',
+    shareCopied: 'Link nalaza je kopiran.',
+    downloadAria: 'Preuzmi PDF nalaz',
+    shareAria: 'Podeli nalaz',
+    signInBtn: 'Prijavi se Google nalogom',
+    errorTitle: 'Greška',
+    fetchErrorPrefix: 'Greška prilikom preuzimanja fajlova:',
+    verifyErrorFallback: 'Greška prilikom slanja zahteva.',
+    waVerifyText: (name, phone, email) =>
+      `Poštovani, molim za verifikaciju mog Palm + profila za pristup nalazima.\nIme: ${name}\nTelefon: ${phone || '—'}\nEmail: ${email}`,
+  },
+  se: {
+    title: 'Налази су заштићени и доступни верификованим пацијенткињама',
+    desc: 'Пошаљите захтев за верификацију профила како бисмо повезали Ваш налог са картотеком ординације.',
+    btnRequest: 'Затражи верификацију профила',
+    pendingTitle: 'Захтев за верификацију је у обради',
+    pendingDesc: 'Наш тим ће проверити Ваше податке и убрзо откључати приступ ПДФ налазима.',
+    waBtn: 'Брза потврда броја путем WhatsApp-а',
+    waDisclaimer: 'WhatsApp служи искључиво за проверу идентитета — не за заказивање.',
+    newBadge: 'НОВО',
+    openBtn: 'Отвори',
+    shareCopied: 'Линк налаза је копиран.',
+    downloadAria: 'Преузми ПДФ налаз',
+    shareAria: 'Подели налаз',
+    signInBtn: 'Пријави се Google налогом',
+    errorTitle: 'Грешка',
+    fetchErrorPrefix: 'Грешка приликом преузимања фајлова:',
+    verifyErrorFallback: 'Грешка приликом слања захтева.',
+    waVerifyText: (name, phone, email) =>
+      `Поштовани, молим за верификацију мог Palm + профила за приступ налазима.\nИме: ${name}\nТелефон: ${phone || '—'}\nЕмаил: ${email}`,
+  },
+  en: {
+    title: 'PDF results are protected for verified patients',
+    desc: 'Request profile verification so our clinic can securely connect your medical PDF reports.',
+    btnRequest: 'Request profile verification',
+    pendingTitle: 'Verification request pending',
+    pendingDesc: 'Our clinic team will verify your details and unlock your PDF results shortly.',
+    waBtn: 'Quick phone verification via WhatsApp',
+    waDisclaimer: 'WhatsApp is strictly for patient verification — not for booking appointments.',
+    newBadge: 'NEW',
+    openBtn: 'Open',
+    shareCopied: 'Report link copied.',
+    downloadAria: 'Download PDF report',
+    shareAria: 'Share report',
+    signInBtn: 'Sign in with Google',
+    errorTitle: 'Error',
+    fetchErrorPrefix: 'Error loading files:',
+    verifyErrorFallback: 'Could not submit verification request.',
+    waVerifyText: (name, phone, email) =>
+      `Hello, please verify my Palm + profile for access to medical reports.\nName: ${name}\nPhone: ${phone || '—'}\nEmail: ${email}`,
+  },
+  ru: {
+    title: 'Анализы доступны верифицированным пациенткам',
+    desc: 'Отправьте запрос на верификацию, чтобы клиника подключила ваши PDF-результаты.',
+    btnRequest: 'Запросить верификацию',
+    pendingTitle: 'Запрос на верификацию в обработке',
+    pendingDesc: 'Наша команда скоро подтвердит ваш профиль и откроет доступ к анализам.',
+    waBtn: 'Быстрое подтверждение номера в WhatsApp',
+    waDisclaimer: 'WhatsApp используется только для верификации — не для записи на прием.',
+    newBadge: 'НОВОЕ',
+    openBtn: 'Открыть',
+    shareCopied: 'Ссылка скопирована.',
+    downloadAria: 'Скачать PDF-анализ',
+    shareAria: 'Поделиться анализом',
+    signInBtn: 'Войти через Google',
+    errorTitle: 'Ошибка',
+    fetchErrorPrefix: 'Ошибка загрузки файлов:',
+    verifyErrorFallback: 'Не удалось отправить запрос.',
+    waVerifyText: (name, phone, email) =>
+      `Здравствуйте, прошу подтвердить мой профиль Palm + для доступа к анализам.\nИмя: ${name}\nТелефон: ${phone || '—'}\nEmail: ${email}`,
+  },
+};
 
-    const i = Math.floor(Math.log(bytes) / Math.log(k))
-
-    return `${parseFloat((bytes / Math.pow(k, i)).toFixed(dm))} ${sizes[i]}`
+function detectCategory(fileName: string, metaCategory?: string): Exclude<ResultCategory, 'all'> {
+  if (
+    metaCategory === 'papa' ||
+    metaCategory === 'ultrazvuk' ||
+    metaCategory === 'brisevi' ||
+    metaCategory === 'hp' ||
+    metaCategory === 'ostalo'
+  ) {
+    return metaCategory;
+  }
+  const lower = fileName.toLowerCase();
+  // Check brisevi & HP before PAPA so files like "cervikalni_bris.pdf" never misclassify as PAPA
+  if (/bris|pcr|mikro|hlamid|chlam|mikoplaz|myco|ureaplaz|hpv|bakter|kandid|sekret/.test(lower)) {
+    return 'brisevi';
+  }
+  if (/\bhp\b|hp[\s_.-]|patohis|biops|histolog/.test(lower)) return 'hp';
+  if (/papa|pap[\s_.-]|citolog/.test(lower)) return 'papa';
+  if (/ultrazvuk|uz[\s_.-]|4d|3d|folikul|sonograf/.test(lower)) return 'ultrazvuk';
+  return 'ostalo';
 }
 
+function formatBytes(bytes: number, decimals = 1) {
+  if (!+bytes) return '0 B';
+  const k = 1024;
+  const sizes = ['B', 'KB', 'MB', 'GB'];
+  const i = Math.floor(Math.log(bytes) / Math.log(k));
+  return `${parseFloat((bytes / Math.pow(k, i)).toFixed(decimals))} ${sizes[i]}`;
+}
 
 function ResultsPageSkeleton() {
   return (
     <div className="space-y-6">
-        <div>
-            <Skeleton className="h-8 w-1/3 mb-2" />
-            <Skeleton className="h-4 w-2/3" />
-        </div>
-        <Card>
-            <CardHeader>
-                <Skeleton className="h-6 w-48" />
-            </CardHeader>
-            <CardContent className="space-y-4">
-                <Skeleton className="h-12 w-full" />
-                <Skeleton className="h-12 w-full" />
-                <Skeleton className="h-12 w-full" />
-            </CardContent>
-        </Card>
+      <Card className="atelier-card border-0">
+        <CardHeader>
+          <Skeleton className="h-6 w-48" />
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <Skeleton className="h-16 w-full rounded-xl" />
+          <Skeleton className="h-16 w-full rounded-xl" />
+        </CardContent>
+      </Card>
     </div>
   );
 }
 
 export default function MyResultsPage() {
-  const { user, role, loading } = useAuth();
-  const router = useRouter();
+  const { user, userProfile, role, loading } = useAuth();
+  const { language } = useLanguage();
+  const { toast } = useToast();
   const { content, loading: contentLoading } = useContent(contentIds);
+
   const [files, setFiles] = useState<UserFile[]>([]);
   const [isLoadingFiles, setIsLoadingFiles] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [activeCategory, setActiveCategory] = useState<ResultCategory>('all');
+  const [localSeen, setLocalSeen] = useState<string[]>([]);
+  const [isRequestingVerify, setIsRequestingVerify] = useState(false);
+  const [localVerifySent, setLocalVerifySent] = useState(false);
 
-
+  const langKey: LanguageCode = language in CATEGORY_LABELS ? language : 'se-lat';
+  const catLabels = CATEGORY_LABELS[langKey];
+  const lockCopy = LOCK_COPY[langKey];
   const T = (id: string, fallback?: string) => content[id] || fallback || id;
 
+  const isVerified = role === 'verified' || role === 'admin';
+  const seenSet = useMemo(
+    () => new Set([...(userProfile?.seenResults || []), ...localSeen]),
+    [userProfile?.seenResults, localSeen]
+  );
+
   useEffect(() => {
-    if (loading) return; // Wait for auth state to be resolved
-
-    if (role !== 'verified' && role !== 'admin') {
-      router.push('/my-profile');
-      return; // Stop execution if user is not authorized
+    if (loading) return;
+    if (!user || !isVerified) {
+      setIsLoadingFiles(false);
+      return;
     }
-    
-    if (user) {
-        setIsLoadingFiles(true);
-        getUserFiles(user.uid)
-            .then(result => {
-                if (result.error) {
-                    setError(result.error);
-                } else {
-                    setFiles(result.files || []);
-                }
-            })
-            .finally(() => setIsLoadingFiles(false));
-    }
-  }, [role, loading, router, user]);
 
-  if (loading || contentLoading || (role !== 'verified' && role !== 'admin')) {
+    let cancelled = false;
+    setIsLoadingFiles(true);
+    setError(null);
+    const userFolderRef = ref(storage, `files/${user.uid}`);
+    listAll(userFolderRef)
+      .then(async (res) => {
+        if (cancelled) return;
+        if (res.items.length === 0) {
+          setFiles([]);
+          return;
+        }
+        const loaded = await Promise.all(
+          res.items.map(async (itemRef) => {
+            const [url, metadata] = await Promise.all([
+              getDownloadURL(itemRef),
+              getMetadata(itemRef),
+            ]);
+            return {
+              name: itemRef.name,
+              url,
+              size: metadata.size,
+              updatedAt: metadata.updated,
+              category: detectCategory(itemRef.name, metadata.customMetadata?.category),
+            };
+          })
+        );
+        if (cancelled) return;
+        loaded.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+        setFiles(loaded);
+      })
+      .catch((err: { code?: string; message?: string }) => {
+        if (cancelled) return;
+        if (err?.code === 'storage/object-not-found') {
+          setFiles([]);
+        } else {
+          console.error('Error fetching user files:', err);
+          setError(`${lockCopy.fetchErrorPrefix} ${err?.message || ''}`.trim());
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingFiles(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isVerified, loading, user, lockCopy.fetchErrorPrefix]);
+
+  const handleGuestSignIn = async () => {
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (err: any) {
+      if (err?.code !== 'auth/popup-closed-by-user' && err?.code !== 'auth/cancelled-popup-request') {
+        console.error('Sign in failed:', err);
+      }
+    }
+  };
+
+  const markFileSeen = async (fileName: string) => {
+    if (!user || seenSet.has(fileName)) return;
+    setLocalSeen((prev) => [...prev, fileName]);
+    try {
+      await updateDoc(doc(db, 'users', user.uid), {
+        seenResults: arrayUnion(fileName),
+      });
+    } catch (err) {
+      console.error('Failed to mark file seen:', err);
+    }
+  };
+
+  const handleShareFile = async (file: UserFile) => {
+    markFileSeen(file.name);
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: file.name, url: file.url });
+        return;
+      } catch (err: any) {
+        if (err?.name === 'AbortError') return;
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(file.url);
+      toast({ title: lockCopy.shareCopied });
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleRequestVerification = async () => {
+    if (!user) return;
+    setIsRequestingVerify(true);
+    try {
+      const idToken = await user.getIdToken();
+      const res = await requestVerification(idToken);
+      setIsRequestingVerify(false);
+      if (res.success) {
+        setLocalVerifySent(true);
+        logAnalyticsEvent('verification_requested', { source: 'results_page' });
+        toast({ title: lockCopy.pendingTitle });
+      } else {
+        toast({ variant: 'destructive', title: lockCopy.errorTitle, description: res.error || lockCopy.verifyErrorFallback });
+      }
+    } catch (err: any) {
+      setIsRequestingVerify(false);
+      toast({ variant: 'destructive', title: lockCopy.errorTitle, description: err?.message || lockCopy.verifyErrorFallback });
+    }
+  };
+
+  const handleWhatsAppVerify = () => {
+    const name = userProfile?.displayName || user?.displayName || '';
+    const phone = userProfile?.phone || '';
+    const email = userProfile?.email || user?.email || '';
+    const msg = lockCopy.waVerifyText(name, phone, email);
+    logAnalyticsEvent('verification_whatsapp_opened', { source: 'results_page' });
+    window.open(
+      `https://wa.me/${CLINIC_WHATSAPP_VERIFY}?text=${encodeURIComponent(msg)}`,
+      '_blank',
+      'noopener,noreferrer'
+    );
+  };
+
+  const filteredFiles = useMemo(() => {
+    if (activeCategory === 'all') return files;
+    return files.filter((f) => f.category === activeCategory);
+  }, [files, activeCategory]);
+
+  const availableCategories = useMemo(() => {
+    const present = new Set(files.map((f) => f.category));
+    const ordered: ResultCategory[] = ['all', 'papa', 'ultrazvuk', 'brisevi', 'hp', 'ostalo'];
+    return ordered.filter((c) => c === 'all' || present.has(c));
+  }, [files]);
+
+  if (loading || contentLoading) {
     return (
       <div className="container mx-auto px-4 py-8">
-        <div className="flex flex-col space-y-8 lg:flex-row lg:space-x-12 lg:space-y-0">
-          <aside className="-mx-4 lg:w-1/5">
-            <MyProfileSidebarNav />
-          </aside>
-          <div className="flex-1 lg:max-w-4xl">
-             <ResultsPageSkeleton />
-          </div>
-        </div>
+        <ResultsPageSkeleton />
       </div>
     );
   }
 
-  return (
-    <div className="container mx-auto px-4 py-8">
-        <div className="flex flex-col space-y-8 lg:flex-row lg:space-x-12 lg:space-y-0">
-            <aside className="-mx-4 lg:w-1/5">
-                 <MyProfileSidebarNav />
-            </aside>
-            <div className="flex-1 lg:max-w-4xl">
-                <div className="space-y-6">
-                    <div>
-                        <h2 className="text-2xl font-bold tracking-tight">{T('results_title')}</h2>
-                        <p className="text-muted-foreground">{T('results_description')}</p>
-                    </div>
+  const verificationPending = Boolean(userProfile?.verificationRequested || localVerifySent);
 
-                    <Card>
-                        <CardHeader>
-                            <CardTitle>{T('profile_nav_results')}</CardTitle>
-                        </CardHeader>
-                        <CardContent>
-                           {isLoadingFiles ? (
-                                <div className="flex items-center justify-center p-8">
-                                    <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-                                </div>
-                           ) : error ? (
-                                <Alert variant="destructive">
-                                    <AlertTitle>Greška</AlertTitle>
-                                    <AlertDescription>{error}</AlertDescription>
-                                </Alert>
-                           ) : files.length === 0 ? (
-                                <Alert>
-                                    <FileText className="h-4 w-4" />
-                                    <AlertTitle>{T('results_no_results_title')}</AlertTitle>
-                                    <AlertDescription>
-                                        {T('results_no_results_desc')}
-                                    </AlertDescription>
-                                </Alert>
-                           ) : (
-                               <div className="space-y-3">
-                                   {files.map(file => (
-                                       <a key={file.name} href={file.url} download={file.name} className="block">
-                                           <Card className="hover:border-primary/50 hover:bg-muted/50 transition-colors">
-                                               <CardContent className="p-4 flex items-center justify-between gap-4">
-                                                   <div className="flex items-center gap-4">
-                                                       <HardDriveDownload className="h-8 w-8 text-primary flex-shrink-0" />
-                                                       <div className="flex flex-col">
-                                                            <span className="font-semibold break-all">{file.name}</span>
-                                                            <span className="text-xs text-muted-foreground">
-                                                                {format(new Date(file.updatedAt), 'dd.MM.yyyy')} - {formatBytes(file.size)}
-                                                            </span>
-                                                       </div>
-                                                   </div>
-                                                   <Button variant="ghost" size="icon" asChild>
-                                                      <div>
-                                                         <Download className="h-5 w-5"/>
-                                                      </div>
-                                                   </Button>
-                                               </CardContent>
-                                           </Card>
-                                       </a>
-                                   ))}
-                               </div>
-                           )}
-                        </CardContent>
-                    </Card>
-                </div>
-            </div>
+  return (
+    <div className="pb-24">
+      <section className="atelier-hero py-6 md:py-8">
+        <div className="container mx-auto px-4 relative z-10 max-w-5xl">
+          <h1 className="text-[clamp(1.5rem,3vw,2.2rem)] font-headline font-normal text-white tracking-tight">
+            {T('results_title', 'Moji Nalazi')}
+          </h1>
+          <p className="text-white/80 text-xs sm:text-sm mt-1">
+            {T('results_description', 'Ovde možete pronaći sve Vaše nalaze u PDF formatu.')}
+          </p>
         </div>
+      </section>
+
+      <div className="container mx-auto px-4 py-6 sm:py-8 max-w-5xl">
+        <div className="flex flex-col space-y-6 lg:flex-row lg:space-x-10 lg:space-y-0">
+          <aside className="lg:w-1/4">
+            <MyProfileSidebarNav />
+          </aside>
+
+          <div className="flex-1 space-y-5">
+            {!isVerified ? (
+              <Card className="atelier-card border-0 rounded-2xl overflow-hidden">
+                <CardContent className="p-6 space-y-4">
+                  <div className="flex items-start gap-3.5">
+                    <div className="h-11 w-11 rounded-xl bg-[#FDF4D7] text-[#003561] flex items-center justify-center shrink-0">
+                      {verificationPending ? (
+                        <CheckCircle2 className="h-5 w-5 text-[#00A3AD]" />
+                      ) : (
+                        <Lock className="h-5 w-5" />
+                      )}
+                    </div>
+                    <div>
+                      <h2 className="font-headline text-lg font-normal text-[#003561]">
+                        {verificationPending ? lockCopy.pendingTitle : lockCopy.title}
+                      </h2>
+                      <p className="text-xs sm:text-sm text-[#42474f] mt-1 leading-relaxed">
+                        {verificationPending ? lockCopy.pendingDesc : lockCopy.desc}
+                      </p>
+                    </div>
+                  </div>
+
+                  {!user && (
+                    <Button
+                      onClick={handleGuestSignIn}
+                      disabled={!isConfigured()}
+                      className="w-full h-11 rounded-xl font-semibold"
+                    >
+                      <LogIn className="h-4 w-4 mr-2" />
+                      {lockCopy.signInBtn}
+                    </Button>
+                  )}
+
+                  {user && !verificationPending && (
+                    <Button
+                      onClick={handleRequestVerification}
+                      disabled={isRequestingVerify}
+                      variant="secondary"
+                      className="w-full h-11 rounded-xl font-semibold"
+                    >
+                      {isRequestingVerify && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+                      {lockCopy.btnRequest}
+                      <ArrowRight className="h-4 w-4 ml-1.5" />
+                    </Button>
+                  )}
+
+                  {user && (
+                    <div className="pt-1 space-y-1.5">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={handleWhatsAppVerify}
+                        className="w-full h-10 rounded-xl text-xs border-[#003561]/20 text-[#003561]"
+                      >
+                        <MessageCircle className="h-4 w-4 mr-2 text-[#00A3AD]" />
+                        {lockCopy.waBtn}
+                      </Button>
+                      <p className="text-[11px] text-[#42474f] text-center">
+                        {lockCopy.waDisclaimer}
+                      </p>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            ) : (
+              <>
+                <PapaReminderCard />
+
+                <Card className="atelier-card border-0 rounded-2xl">
+                  <CardHeader className="pb-3">
+                    <CardTitle className="font-headline font-normal text-[#003561] text-lg">
+                      {T('profile_nav_results', 'Moji Rezultati')}
+                    </CardTitle>
+                    {availableCategories.length > 2 && (
+                      <div className="flex flex-wrap gap-1.5 pt-2">
+                        {availableCategories.map((cat) => (
+                          <button
+                            key={cat}
+                            type="button"
+                            onClick={() => setActiveCategory(cat)}
+                            className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-colors ${
+                              activeCategory === cat
+                                ? 'bg-[#003561] text-white'
+                                : 'bg-[#EAF3F8] text-[#003561] hover:bg-[#003561]/10'
+                            }`}
+                          >
+                            {catLabels[cat]}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </CardHeader>
+
+                  <CardContent>
+                    {isLoadingFiles ? (
+                      <div className="flex items-center justify-center p-8">
+                        <Loader2 className="h-8 w-8 animate-spin text-[#003561]/50" />
+                      </div>
+                    ) : error ? (
+                      <Alert variant="destructive">
+                        <AlertTitle>{lockCopy.errorTitle}</AlertTitle>
+                        <AlertDescription>{error}</AlertDescription>
+                      </Alert>
+                    ) : filteredFiles.length === 0 ? (
+                      <Alert className="border-0 bg-[#EAF3F8]/70 rounded-xl">
+                        <FileText className="h-4 w-4 text-[#003561]" />
+                        <AlertTitle className="text-[#003561]">
+                          {T('results_no_results_title') === 'Još Uvek Nema Nalaza'
+                            ? 'Još uvek nema nalaza'
+                            : T('results_no_results_title', 'Još uvek nema nalaza')}
+                        </AlertTitle>
+                        <AlertDescription className="text-[#42474f]">
+                          {T('results_no_results_desc', 'Vaši nalazi će se pojaviti ovde čim budu gotovi.')}
+                        </AlertDescription>
+                      </Alert>
+                    ) : (
+                      <div className="space-y-3">
+                        {filteredFiles.map((file) => {
+                          const isNew = !seenSet.has(file.name);
+                          return (
+                            <div
+                              key={file.name}
+                              className="rounded-xl border border-[#003561]/10 bg-[#F2F6FA]/60 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                            >
+                              <div className="flex items-start gap-3 min-w-0">
+                                <div className="h-10 w-10 rounded-xl bg-[#FDF4D7] text-[#003561] flex items-center justify-center shrink-0">
+                                  <FileText className="h-5 w-5" />
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                                    <span className="rounded-full bg-[#003561]/10 text-[#003561] px-2 py-0.5 text-[10px] font-semibold">
+                                      {catLabels[file.category]}
+                                    </span>
+                                    {isNew && (
+                                      <span className="rounded-full bg-[#00A3AD] text-white px-2 py-0.5 text-[10px] font-bold">
+                                        {lockCopy.newBadge}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <p className="font-semibold text-sm text-[#003561] break-all leading-snug">
+                                    {file.name}
+                                  </p>
+                                  <p className="text-xs text-[#42474f] mt-0.5">
+                                    {format(new Date(file.updatedAt), 'dd.MM.yyyy.')} ·{' '}
+                                    {formatBytes(file.size)}
+                                  </p>
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-2 shrink-0">
+                                <Button
+                                  asChild
+                                  size="sm"
+                                  className="rounded-xl h-9 text-xs"
+                                  onClick={() => markFileSeen(file.name)}
+                                >
+                                  <a
+                                    href={file.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="no-underline"
+                                  >
+                                    <ExternalLink className="h-3.5 w-3.5 mr-1.5" />
+                                    {lockCopy.openBtn}
+                                  </a>
+                                </Button>
+                                <Button
+                                  asChild
+                                  size="icon"
+                                  variant="outline"
+                                  className="rounded-xl h-9 w-9"
+                                  onClick={() => markFileSeen(file.name)}
+                                >
+                                  <a
+                                    href={file.url}
+                                    download={file.name}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    aria-label={lockCopy.downloadAria}
+                                  >
+                                    <Download className="h-4 w-4" />
+                                  </a>
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="icon"
+                                  variant="outline"
+                                  className="rounded-xl h-9 w-9"
+                                  onClick={() => handleShareFile(file)}
+                                  aria-label={lockCopy.shareAria}
+                                >
+                                  <Share2 className="h-4 w-4" />
+                                </Button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

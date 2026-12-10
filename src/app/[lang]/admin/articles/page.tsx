@@ -18,7 +18,6 @@ import Link from 'next/link';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
 import { useToast } from '@/hooks/use-toast';
 import { deleteArticle } from '@/lib/actions/admin-actions';
-import { revalidatePath } from 'next/cache';
 
 
 function ArticlesAdminSkeleton() {
@@ -44,7 +43,7 @@ function ArticlesAdminSkeleton() {
 }
 
 export default function ArticlesAdminPage() {
-  const { role, loading } = useAuth();
+  const { user, role, loading } = useAuth();
   const { language } = useLanguage();
   const { toast } = useToast();
 
@@ -75,7 +74,9 @@ export default function ArticlesAdminPage() {
   }, [role, fetchArticles]);
 
   const handleDelete = async (slug: string) => {
-    const result = await deleteArticle(slug);
+    if (!user) return;
+    const idToken = await user.getIdToken();
+    const result = await deleteArticle(idToken, slug);
     if (result.success) {
         toast({ title: "Uspeh!", description: "Članak je uspešno obrisan." });
         // Optimistically update UI
@@ -134,7 +135,7 @@ export default function ArticlesAdminPage() {
                 <div className="text-center text-muted-foreground p-8">
                   <FileText className="mx-auto h-12 w-12" />
                   <h3 className="mt-4 text-lg font-semibold">Nema članaka</h3>
-                  <p className="mt-1 text-sm">Još uvek nema unetih članaka. Kliknite na "Dodaj novi članak" da započnete.</p>
+                  <p className="mt-1 text-sm">Još uvek nema unetih članaka. Kliknite na „Dodaj novi članak“ da započnete.</p>
                 </div>
               ) : (
                 <Table>

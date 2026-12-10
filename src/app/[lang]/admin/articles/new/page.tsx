@@ -35,7 +35,7 @@ type ArticleFormData = z.infer<typeof articleSchema>;
 
 export default function NewArticlePage() {
   const { language } = useLanguage();
-  const { role, loading: authLoading } = useAuth();
+  const { user, role, loading: authLoading } = useAuth();
   const router = useRouter();
   const { toast } = useToast();
 
@@ -52,7 +52,10 @@ export default function NewArticlePage() {
   });
 
   const onSubmit = async (data: ArticleFormData) => {
+    if (!user) return;
+    const idToken = await user.getIdToken();
     const result = await addArticle(
+      idToken,
       { title: data.title, summary: data.summary, content: data.content },
       data.slug,
       data.image,

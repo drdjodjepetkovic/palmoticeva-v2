@@ -1,0 +1,568 @@
+"use client";
+
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { format } from 'date-fns';
+import { enUS, sr, srLatn, ru, type Locale } from 'date-fns/locale';
+import { Stethoscope, Printer, Copy, Check, MessageCircle } from 'lucide-react';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogTrigger,
+} from '@/components/ui/dialog';
+import { Button } from '@/components/ui/button';
+import { useAuth } from '@/hooks/use-auth';
+import { useToast } from '@/hooks/use-toast';
+import { useEventBus } from '@/context/event-bus-context';
+import { UserEventType } from '@/lib/events';
+import { logAnalyticsEvent } from '@/lib/firebase/client';
+import type { Cycle, DailyEvent } from '@/types/user';
+import type { LanguageCode } from '@/types/content';
+import { diffCalendarDays, getCycleDisplayMeta, getTodayBelgrade } from '@/lib/cycle-utils';
+
+const CLINIC_WHATSAPP_NUMBER = '381693226040';
+
+const localeMap: Record<LanguageCode, Locale> = {
+  en: enUS,
+  'se-lat': srLatn,
+  se: sr,
+  ru: ru,
+};
+
+const SYMPTOM_LABELS: Record<LanguageCode, Record<string, string>> = {
+  'se-lat': {
+    pain: 'Bolovi',
+    spotting: 'Tačkasto krvarenje',
+    intercourse: 'Odnos',
+    mood: 'Promene raspoloženja',
+    hotFlashes: 'Valunzi',
+    insomnia: 'Nesanica',
+    routineCheckup: 'Redovan pregled',
+    problemCheckup: 'Pregled zbog tegoba',
+  },
+  se: {
+    pain: 'Болови',
+    spotting: 'Тачкасто крварење',
+    intercourse: 'Однос',
+    mood: 'Промене расположења',
+    hotFlashes: 'Валунзи',
+    insomnia: 'Несаница',
+    routineCheckup: 'Редован преглед',
+    problemCheckup: 'Преглед због тегоба',
+  },
+  en: {
+    pain: 'Pain',
+    spotting: 'Spotting',
+    intercourse: 'Intercourse',
+    mood: 'Mood shifts',
+    hotFlashes: 'Hot flashes',
+    insomnia: 'Insomnia',
+    routineCheckup: 'Routine checkup',
+    problemCheckup: 'Symptom visit',
+  },
+  ru: {
+    pain: 'Боли',
+    spotting: 'Мажущие выделения',
+    intercourse: 'Контакт',
+    mood: 'Смена настроения',
+    hotFlashes: 'Приливы',
+    insomnia: 'Бессонница',
+    routineCheckup: 'Плановый осмотр',
+    problemCheckup: 'Внеплановый осмотр',
+  },
+};
+
+const REPORT_COPY: Record<
+  LanguageCode,
+  {
+    triggerTitle: string;
+    triggerSubtitle: string;
+    dialogTitle: string;
+    dialogDesc: string;
+    patient: string;
+    dateLabel: string;
+    lastPeriod: string;
+    avgCycle: string;
+    avgPeriod: string;
+    lastCyclesHeading: string;
+    symptomsHeading: string;
+    noSymptoms: string;
+    sendWhatsApp: string;
+    whatsAppDisclaimer: string;
+    printPdf: string;
+    copyText: string;
+    copied: string;
+    copyFailedTitle: string;
+    copyFailedDesc: string;
+    daysUnit: string;
+    ongoing: string;
+    trackingGap: string;
+    shortGapNote: string;
+    estimatedNote: string;
+    sentWinkTip: string;
+  }
+> = {
+  'se-lat': {
+    triggerTitle: 'Pošalji kalendar svom ginekologu',
+    triggerSubtitle: 'Pregled poslednjih 6 ciklusa i simptoma za ordinaciju',
+    dialogTitle: 'Izveštaj ciklusa za ginekologa',
+    dialogDesc: 'Sažet klinički pregled koji možete poslati ordinaciji Palmotićeva ili sačuvati kao PDF.',
+    patient: 'Pacijentkinja',
+    dateLabel: 'Datum izveštaja',
+    lastPeriod: 'Poslednja menstruacija',
+    avgCycle: 'Prosečan ciklus',
+    avgPeriod: 'Trajanje krvarenja',
+    lastCyclesHeading: 'Poslednjih 6 ciklusa',
+    symptomsHeading: 'Zabeleženi simptomi (poslednjih 90 dana)',
+    noSymptoms: 'Nema posebno zabeleženih simptoma.',
+    sendWhatsApp: 'Pošalji izveštaj na WhatsApp',
+    whatsAppDisclaimer:
+      'WhatsApp broj (+381 69 322 60 40) služi isključivo za slanje izveštaja kalendara doktoru — ne služi za zakazivanje termina.',
+    printPdf: 'Štampaj / PDF',
+    copyText: 'Kopiraj tekst',
+    copied: 'Kopirano!',
+    copyFailedTitle: 'Kopiranje nije uspelo',
+    copyFailedDesc: 'Izaberite i kopirajte izveštaj ručno ili koristite dugme Štampaj / PDF.',
+    daysUnit: 'dana',
+    ongoing: 'u toku',
+    trackingGap: 'pauza u unosu',
+    shortGapNote: 'kratak razmak',
+    estimatedNote: 'Datumi sa oznakom ~ su procena na osnovu prosečnog trajanja jer kraj nije ručno unet.',
+    sentWinkTip: 'Izveštaj je spreman za doktora!',
+  },
+  se: {
+    triggerTitle: 'Пошаљи календар свом гинекологу',
+    triggerSubtitle: 'Преглед последњих 6 циклуса и симптома за ординацију',
+    dialogTitle: 'Извештај циклуса за гинеколога',
+    dialogDesc: 'Сажет клинички преглед који можете послати ординацији Палмотићева или сачувати као ПДФ.',
+    patient: 'Пацијенткиња',
+    dateLabel: 'Датум извештаја',
+    lastPeriod: 'Последња менструација',
+    avgCycle: 'Просечан циклус',
+    avgPeriod: 'Трајање крварења',
+    lastCyclesHeading: 'Последњих 6 циклуса',
+    symptomsHeading: 'Забележени симптоми (последњих 90 дана)',
+    noSymptoms: 'Нема посебно забележених симптома.',
+    sendWhatsApp: 'Пошаљи извештај на WhatsApp',
+    whatsAppDisclaimer:
+      'WhatsApp број (+381 69 322 60 40) служи искључиво за слање извештаја календара доктору — не служи за заказивање термина.',
+    printPdf: 'Штампај / ПДФ',
+    copyText: 'Копирај текст',
+    copied: 'Копирано!',
+    copyFailedTitle: 'Копирање није успело',
+    copyFailedDesc: 'Изаберите и копирајте извештај ручно или користите дугме Штампај / ПДФ.',
+    daysUnit: 'дана',
+    ongoing: 'у току',
+    trackingGap: 'пауза у уносу',
+    shortGapNote: 'кратак размак',
+    estimatedNote: 'Датуми са ознаком ~ су процена на основу просечног трајања јер крај није ручно унет.',
+    sentWinkTip: 'Извештај је спреман за доктора!',
+  },
+  en: {
+    triggerTitle: 'Send calendar to your gynecologist',
+    triggerSubtitle: 'Last 6 cycles & symptoms clinical summary',
+    dialogTitle: 'Cycle Summary for Gynecologist',
+    dialogDesc: 'Concise overview you can send to Palmotićeva clinic or save as PDF.',
+    patient: 'Patient',
+    dateLabel: 'Report date',
+    lastPeriod: 'Last period (LMP)',
+    avgCycle: 'Average cycle',
+    avgPeriod: 'Bleeding duration',
+    lastCyclesHeading: 'Last 6 cycles',
+    symptomsHeading: 'Logged symptoms (last 90 days)',
+    noSymptoms: 'No specific symptoms logged.',
+    sendWhatsApp: 'Send report via WhatsApp',
+    whatsAppDisclaimer:
+      'Clinic WhatsApp (+381 69 322 60 40) is strictly for sharing cycle reports with your doctor — not for booking appointments.',
+    printPdf: 'Print / PDF',
+    copyText: 'Copy summary',
+    copied: 'Copied!',
+    copyFailedTitle: 'Could not copy automatically',
+    copyFailedDesc: 'Please use Print / PDF or share via WhatsApp.',
+    daysUnit: 'days',
+    ongoing: 'ongoing',
+    trackingGap: 'tracking gap',
+    shortGapNote: 'short gap',
+    estimatedNote: 'Dates marked with ~ are estimated from your average duration where no end date was logged.',
+    sentWinkTip: 'Report ready for your doctor!',
+  },
+  ru: {
+    triggerTitle: 'Отправить календарь гинекологу',
+    triggerSubtitle: 'Сводка последних 6 циклов и симптомов',
+    dialogTitle: 'Отчет о цикле для гинеколога',
+    dialogDesc: 'Краткая клиническая сводка для клиники «Палмотичева» или сохранения в PDF.',
+    patient: 'Пациентка',
+    dateLabel: 'Дата отчета',
+    lastPeriod: 'Последняя менструация',
+    avgCycle: 'Средний цикл',
+    avgPeriod: 'Длительность',
+    lastCyclesHeading: 'Последние 6 циклов',
+    symptomsHeading: 'Симптомы (последние 90 дней)',
+    noSymptoms: 'Особые симптомы не отмечены.',
+    sendWhatsApp: 'Отправить отчет в WhatsApp',
+    whatsAppDisclaimer:
+      'WhatsApp (+381 69 322 60 40) используется только для отчета врачу — не для записи на прием.',
+    printPdf: 'Печать / PDF',
+    copyText: 'Копировать текст',
+    copied: 'Скопировано!',
+    copyFailedTitle: 'Не удалось скопировать',
+    copyFailedDesc: 'Воспользуйтесь кнопкой Печать / PDF или отправкой в WhatsApp.',
+    daysUnit: 'дн.',
+    ongoing: 'идет',
+    trackingGap: 'пауза в записях',
+    shortGapNote: 'короткий интервал',
+    estimatedNote: 'Даты со знаком ~ рассчитаны по средней длительности, если окончание не отмечено вручную.',
+    sentWinkTip: 'Отчет готов для врача!',
+  },
+};
+
+export function GynecologistReportDialog({
+  cycles,
+  dailyEvents,
+  avgCycleLength,
+  avgPeriodLength,
+  language,
+}: {
+  cycles: Cycle[];
+  dailyEvents: Record<string, DailyEvent>;
+  avgCycleLength: number;
+  avgPeriodLength: number;
+  language: LanguageCode;
+}) {
+  const { user, userProfile } = useAuth();
+  const { toast } = useToast();
+  const { emit } = useEventBus();
+  const [open, setOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const langKey: LanguageCode = language in REPORT_COPY ? language : 'se-lat';
+  const copy = REPORT_COPY[langKey];
+  const locale = localeMap[langKey];
+  const today = useMemo(() => getTodayBelgrade(), []);
+
+  useEffect(() => {
+    if (open) {
+      document.body.classList.add('printing-clinical-report');
+    } else {
+      document.body.classList.remove('printing-clinical-report');
+    }
+    return () => {
+      document.body.classList.remove('printing-clinical-report');
+    };
+  }, [open]);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+    };
+  }, []);
+
+  const patientName = userProfile?.displayName || user?.displayName || '—';
+
+  const summary = useMemo(() => {
+    const regularAsc = cycles
+      .filter((c) => c.type === 'regular')
+      .slice()
+      .sort((a, b) => diffCalendarDays(a.startDate, b.startDate));
+
+    const rows = regularAsc
+      .map((cycle, idx) => {
+        const next = regularAsc[idx + 1];
+        const meta = getCycleDisplayMeta(cycle, next, avgPeriodLength, today);
+        const endFormatted = meta.isActuallyOngoing
+          ? copy.ongoing
+          : meta.effectiveEndDate
+          ? `${meta.isEstimatedEnd ? '~' : ''}${format(meta.effectiveEndDate, 'dd.MM.yyyy.')}`
+          : copy.ongoing;
+
+        let intervalLabel = '';
+        if (meta.intervalStatus === 'tracking_gap') {
+          intervalLabel = copy.trackingGap;
+        } else if (meta.intervalStatus === 'short_gap' && meta.intervalDays !== null) {
+          intervalLabel = `${meta.intervalDays} ${copy.daysUnit} (${copy.shortGapNote})`;
+        } else if (meta.intervalDays !== null) {
+          intervalLabel = `${meta.intervalDays} ${copy.daysUnit}`;
+        }
+
+        const bleedLabel = meta.isActuallyOngoing
+          ? langKey === 'en'
+            ? `Day ${meta.bleedingDays}`
+            : langKey === 'ru'
+            ? `${meta.bleedingDays}-й день`
+            : langKey === 'se'
+            ? `${meta.bleedingDays}. дан`
+            : `${meta.bleedingDays}. dan`
+          : `${meta.isEstimatedEnd ? '~' : ''}${meta.bleedingDays}${
+              langKey === 'ru' ? ' д.' : langKey === 'se' ? 'д' : 'd'
+            }`;
+
+        return {
+          id: cycle.id,
+          startFormatted: format(cycle.startDate, 'dd.MM.yyyy.'),
+          endFormatted,
+          bleedLabel,
+          intervalLabel,
+          isEstimatedEnd: meta.isEstimatedEnd,
+          isWarning: meta.intervalStatus === 'short_gap',
+        };
+      })
+      .reverse()
+      .slice(0, 6);
+
+    const hasAnyEstimated = rows.some((r) => r.isEstimatedEnd);
+    const lastPeriodDateStr = rows[0]?.startFormatted || '—';
+
+    // Aggregate symptoms logged in last 90 days (excluding future dates)
+    const symptomCounts: Record<string, number> = {};
+    const labels = SYMPTOM_LABELS[langKey];
+    Object.values(dailyEvents || {}).forEach((ev) => {
+      if (!ev?.date) return;
+      const evDate = new Date(`${ev.date}T12:00:00Z`);
+      if (isNaN(evDate.getTime())) return;
+      const ageDays = diffCalendarDays(today, evDate);
+      if (ageDays < 0 || ageDays > 90) return;
+      Object.entries(ev).forEach(([key, val]) => {
+        if (val === true && key !== 'id' && key !== 'date' && labels[key]) {
+          symptomCounts[labels[key]] = (symptomCounts[labels[key]] || 0) + 1;
+        }
+      });
+    });
+
+    const symptomSummary = Object.entries(symptomCounts).map(
+      ([label, count]) => `${label} (${count}×)`
+    );
+
+    return { rows, lastPeriodDateStr, symptomSummary, hasAnyEstimated };
+  }, [cycles, dailyEvents, avgPeriodLength, langKey, today, copy]);
+
+  const plainTextReport = useMemo(() => {
+    const lines = [
+      `PALMOTIĆEVA + | ${copy.dialogTitle}`,
+      `${copy.patient}: ${patientName}`,
+      `${copy.dateLabel}: ${format(today, 'dd.MM.yyyy.')}`,
+      `---`,
+      `${copy.lastPeriod}: ${summary.lastPeriodDateStr}`,
+      `${copy.avgCycle}: ${avgCycleLength} ${copy.daysUnit}`,
+      `${copy.avgPeriod}: ${avgPeriodLength} ${copy.daysUnit}`,
+      ``,
+      `${copy.lastCyclesHeading}:`,
+      ...summary.rows.map(
+        (r) =>
+          `• ${r.startFormatted} – ${r.endFormatted} (${r.bleedLabel})${
+            r.intervalLabel ? ` | ${r.intervalLabel}` : ''
+          }`
+      ),
+      ``,
+      `${copy.symptomsHeading}: ${
+        summary.symptomSummary.length > 0 ? summary.symptomSummary.join(', ') : copy.noSymptoms
+      }`,
+      ...(summary.hasAnyEstimated ? ['', copy.estimatedNote] : []),
+    ];
+    return lines.join('\n');
+  }, [copy, patientName, today, summary, avgCycleLength, avgPeriodLength]);
+
+  const handleSendWhatsApp = () => {
+    logAnalyticsEvent('gynecologist_report_shared', { method: 'whatsapp', language: langKey });
+    emit(UserEventType.MascotReact, { mood: 'wink', tip: copy.sentWinkTip, durationMs: 4000 });
+    const url = `https://wa.me/${CLINIC_WHATSAPP_NUMBER}?text=${encodeURIComponent(plainTextReport)}`;
+    window.open(url, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleCopy = async () => {
+    let success = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(plainTextReport);
+        success = true;
+      }
+    } catch {
+      success = false;
+    }
+
+    if (!success) {
+      try {
+        const textarea = document.createElement('textarea');
+        textarea.value = plainTextReport;
+        textarea.setAttribute('readonly', '');
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        success = document.execCommand('copy');
+        document.body.removeChild(textarea);
+      } catch {
+        success = false;
+      }
+    }
+
+    if (success) {
+      setCopied(true);
+      logAnalyticsEvent('gynecologist_report_shared', { method: 'copy', language: langKey });
+      emit(UserEventType.MascotReact, { mood: 'wink', tip: copy.sentWinkTip, durationMs: 3500 });
+      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = setTimeout(() => setCopied(false), 2500);
+    } else {
+      toast({
+        variant: 'destructive',
+        title: copy.copyFailedTitle,
+        description: copy.copyFailedDesc,
+      });
+    }
+  };
+
+  const handlePrint = () => {
+    logAnalyticsEvent('gynecologist_report_shared', { method: 'print', language: langKey });
+    document.body.classList.add('printing-clinical-report');
+    window.print();
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <button
+          type="button"
+          className="w-full atelier-card border-0 rounded-2xl p-4 sm:p-5 bg-[#003561] text-white text-left flex items-center justify-between gap-3.5 hover:bg-[#004175] transition-colors shadow-[0_12px_28px_rgba(0,53,97,0.22)]"
+        >
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="h-11 w-11 rounded-xl bg-[#F2C94C] text-[#003561] flex items-center justify-center shrink-0">
+              <Stethoscope className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="font-headline text-base sm:text-lg font-normal text-white leading-snug">
+                {copy.triggerTitle}
+              </p>
+              <p className="text-xs text-white/75 mt-0.5 line-clamp-1">{copy.triggerSubtitle}</p>
+            </div>
+          </div>
+          <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-semibold text-[#F2C94C] shrink-0">
+            PDF / WA
+          </span>
+        </button>
+      </DialogTrigger>
+
+      <DialogContent className="printable-clinical-report max-w-lg w-[calc(100vw-1.5rem)] max-h-[88vh] overflow-y-auto rounded-2xl border-0 p-5 sm:p-6">
+        <DialogHeader className="text-left">
+          <DialogTitle className="font-headline text-xl font-normal text-[#003561]">
+            {copy.dialogTitle}
+          </DialogTitle>
+          <DialogDescription className="text-xs sm:text-sm text-[#42474f]">
+            {copy.dialogDesc}
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-4 py-2">
+          <div className="rounded-xl bg-[#EAF3F8]/80 p-3.5 grid grid-cols-2 gap-3 text-xs sm:text-sm">
+            <div>
+              <p className="text-[11px] text-[#42474f]">{copy.patient}</p>
+              <p className="font-semibold text-[#003561] truncate">{patientName}</p>
+            </div>
+            <div>
+              <p className="text-[11px] text-[#42474f]">{copy.dateLabel}</p>
+              <p className="font-semibold text-[#003561]">
+                {format(today, 'd. MMM yyyy.', { locale })}
+              </p>
+            </div>
+            <div>
+              <p className="text-[11px] text-[#42474f]">{copy.lastPeriod}</p>
+              <p className="font-semibold text-[#003561]">{summary.lastPeriodDateStr}</p>
+            </div>
+            <div>
+              <p className="text-[11px] text-[#42474f]">
+                {copy.avgCycle} / {copy.avgPeriod}
+              </p>
+              <p className="font-semibold text-[#003561]">
+                {avgCycleLength} {copy.daysUnit} · {avgPeriodLength} {copy.daysUnit}
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <h4 className="text-xs font-semibold uppercase tracking-wider text-[#003561]">
+              {copy.lastCyclesHeading}
+            </h4>
+            <div className="rounded-xl border border-[#003561]/10 divide-y divide-[#003561]/8 text-xs sm:text-sm">
+              {summary.rows.map((r) => (
+                <div key={r.id} className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+                  <span className="font-medium text-[#003561]">
+                    {r.startFormatted} – {r.endFormatted}
+                  </span>
+                  <span
+                    className={
+                      r.isWarning
+                        ? 'text-xs text-[#C86D6D] font-medium whitespace-nowrap'
+                        : 'text-xs text-[#42474f] whitespace-nowrap'
+                    }
+                  >
+                    {r.bleedLabel}
+                    {r.intervalLabel ? ` · ${r.intervalLabel}` : ''}
+                  </span>
+                </div>
+              ))}
+            </div>
+            {summary.hasAnyEstimated && (
+              <p className="text-[11px] text-[#42474f] leading-snug">{copy.estimatedNote}</p>
+            )}
+          </div>
+
+          <div className="rounded-xl bg-[#FDF4D7]/70 p-3.5 text-xs sm:text-sm">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#003561] mb-1">
+              {copy.symptomsHeading}
+            </p>
+            <p className="text-[#42474f]">
+              {summary.symptomSummary.length > 0
+                ? summary.symptomSummary.join(', ')
+                : copy.noSymptoms}
+            </p>
+          </div>
+
+          <div className="space-y-2.5 pt-1 print:hidden">
+            <Button
+              type="button"
+              onClick={handleSendWhatsApp}
+              className="w-full h-11 rounded-xl bg-[#003561] hover:bg-[#004175] text-white font-semibold"
+            >
+              <MessageCircle className="h-4 w-4 mr-2 text-[#F2C94C]" />
+              {copy.sendWhatsApp}
+            </Button>
+            <p className="text-[11px] text-[#42474f] text-center leading-snug px-2">
+              {copy.whatsAppDisclaimer}
+            </p>
+
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handlePrint}
+                className="h-10 rounded-xl border-[#003561]/20 text-[#003561]"
+              >
+                <Printer className="h-4 w-4 mr-1.5" />
+                {copy.printPdf}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleCopy}
+                className="h-10 rounded-xl border-[#003561]/20 text-[#003561]"
+              >
+                {copied ? (
+                  <>
+                    <Check className="h-4 w-4 mr-1.5 text-[#00A3AD]" />
+                    {copy.copied}
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-4 w-4 mr-1.5" />
+                    {copy.copyText}
+                  </>
+                )}
+              </Button>
+            </div>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

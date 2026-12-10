@@ -16,13 +16,20 @@ import { ScrollArea } from '../ui/scroll-area';
 import { VoiceInput } from './voice-input';
 import { Badge } from '../ui/badge';
 import { useContent } from '@/hooks/use-content';
-import Logo from '../logo';
 import { Avatar, AvatarFallback, AvatarImage } from '../ui/avatar';
+import { MascotAvatar } from './mascot-avatar';
 import { v4 as uuidv4 } from 'uuid';
 import { doc, getDoc, collection, getDocs, query, orderBy, limit } from 'firebase/firestore';
 import { db, logAnalyticsEvent } from '@/lib/firebase/client';
 import { type Cycle, type DailyEvent } from '@/types/user';
-import { addDays, differenceInDays, formatISO, isSameDay, isWithinInterval, startOfDay } from 'date-fns';
+import {
+  addCalendarDays,
+  diffCalendarDays,
+  getTodayBelgrade,
+  isSameCalendarDay,
+  parseCyclesSafe,
+  toBelgradeDateKey,
+} from '@/lib/cycle-utils';
 
 
 interface Message {
@@ -63,50 +70,54 @@ const getMenstrualDataForAgent = async (userId: string): Promise<MenstrualData> 
     }
 
     const cycleData = cycleDocSnap.data();
-    const cycles: Cycle[] = cycleData.cycles?.map((c: any) => ({
-      id: c.id,
-      startDate: c.startDate.toDate(),
-      endDate: c.endDate ? c.endDate.toDate() : null,
-      type: c.type || 'regular'
-    })) || [];
+    const cycles: Cycle[] = parseCyclesSafe(cycleData.cycles);
 
-    const avgCycleLength = cycleData.avgCycleLength || 28;
-    const avgPeriodLength = cycleData.avgPeriodLength || 5;
+    const avgCycleLength = Math.max(15, Math.min(60, cycleData.avgCycleLength || 28));
+    const avgPeriodLength = Math.max(1, Math.min(15, cycleData.avgPeriodLength || 5));
 
     if (cycles.length === 0) {
       return { error: "Korisnica još nije unela nijedan ciklus.", isPeriod: false, isFertile: false, isOvulation: false };
     }
 
-    const today = startOfDay(new Date());
-    const lastCycle = cycles.filter(c => c.type === 'regular').sort((a, b) => b.startDate.getTime() - a.startDate.getTime())[0];
+    const today = getTodayBelgrade();
+    const lastCycle = cycles
+      .filter(c => c.type === 'regular')
+      .slice()
+      .sort((a, b) => diffCalendarDays(b.startDate, a.startDate))[0];
 
     if (!lastCycle) {
       return { error: "Nema unetih regularnih ciklusa.", isPeriod: false, isFertile: false, isOvulation: false };
     }
 
     let isPeriod = false;
-    if (lastCycle && !lastCycle.endDate) { // Active cycle
-      const daysIn = differenceInDays(today, lastCycle.startDate);
+    if (lastCycle && !lastCycle.endDate) {
+      const daysIn = diffCalendarDays(today, lastCycle.startDate);
       if (daysIn >= 0 && daysIn < avgPeriodLength) {
         isPeriod = true;
       }
-    } else if (lastCycle && lastCycle.endDate) { // Completed cycle
-      if (isWithinInterval(today, { start: lastCycle.startDate, end: lastCycle.endDate })) {
+    } else if (lastCycle && lastCycle.endDate) {
+      if (diffCalendarDays(today, lastCycle.startDate) >= 0 && diffCalendarDays(lastCycle.endDate, today) >= 0) {
         isPeriod = true;
       }
     }
 
-    const nextPredictedPeriodStart = addDays(lastCycle.startDate, avgCycleLength);
-    const ovulationDate = addDays(nextPredictedPeriodStart, -14);
-    const fertileWindowStartDate = addDays(ovulationDate, -4);
-    const fertileWindowEndDate = addDays(ovulationDate, 1);
+    const nextPredictedPeriodStart = addCalendarDays(lastCycle.startDate, avgCycleLength);
+    const ovulationDate = addCalendarDays(nextPredictedPeriodStart, -14);
+    const fertileWindowStartDate = addCalendarDays(ovulationDate, -4);
+    const fertileWindowEndDate = addCalendarDays(ovulationDate, 1);
 
-    const isOvulation = isSameDay(today, ovulationDate);
-    const isFertile = isWithinInterval(today, { start: fertileWindowStartDate, end: fertileWindowEndDate });
-    const daysUntilNextPeriod = differenceInDays(nextPredictedPeriodStart, today);
+    const isOvulation = isSameCalendarDay(today, ovulationDate);
+    const isFertile =
+      diffCalendarDays(today, fertileWindowStartDate) >= 0 &&
+      diffCalendarDays(fertileWindowEndDate, today) >= 0;
+    const daysUntilNextPeriod = diffCalendarDays(nextPredictedPeriodStart, today);
 
-    const currentActiveCycle = cycles.filter(c => c.type === 'regular').sort((a, b) => b.startDate.getTime() - a.startDate.getTime()).find(c => today >= c.startDate);
-    const currentCycleDay = currentActiveCycle ? differenceInDays(today, currentActiveCycle.startDate) + 1 : undefined;
+    const currentActiveCycle = cycles
+      .filter(c => c.type === 'regular')
+      .slice()
+      .sort((a, b) => diffCalendarDays(b.startDate, a.startDate))
+      .find(c => diffCalendarDays(today, c.startDate) >= 0);
+    const currentCycleDay = currentActiveCycle ? diffCalendarDays(today, currentActiveCycle.startDate) + 1 : undefined;
 
     const eventsRef = collection(db, 'users', userId, 'dailyEvents');
     const eventsQuery = query(eventsRef, orderBy('date', 'desc'), limit(10));
@@ -117,17 +128,20 @@ const getMenstrualDataForAgent = async (userId: string): Promise<MenstrualData> 
       return eventEntries.map(([type]) => ({ date: data.date, type: type as any }));
     }).flat();
 
-    const completedCycles = cycles.filter(c => c.endDate && c.type === 'regular').sort((a, b) => b.startDate.getTime() - a.startDate.getTime());
+    const completedCycles = cycles
+      .filter(c => c.endDate && c.type === 'regular')
+      .slice()
+      .sort((a, b) => diffCalendarDays(b.startDate, a.startDate));
     const pastCycles = completedCycles.slice(0, 5).map((cycle, index) => {
       const previousCycle = completedCycles[index + 1];
-      const cycleLength = previousCycle ? differenceInDays(cycle.startDate, previousCycle.startDate) : avgCycleLength;
-      const periodLength = cycle.endDate ? differenceInDays(cycle.endDate, cycle.startDate) + 1 : avgPeriodLength;
+      const cycleLength = previousCycle ? diffCalendarDays(cycle.startDate, previousCycle.startDate) : avgCycleLength;
+      const periodLength = cycle.endDate ? diffCalendarDays(cycle.endDate, cycle.startDate) + 1 : avgPeriodLength;
       return {
-        startDate: formatISO(cycle.startDate, { representation: 'date' }),
-        endDate: formatISO(cycle.endDate!, { representation: 'date' }),
+        startDate: toBelgradeDateKey(cycle.startDate),
+        endDate: toBelgradeDateKey(cycle.endDate!),
         periodLength,
         cycleLength
-      }
+      };
     });
 
     return {
@@ -136,11 +150,11 @@ const getMenstrualDataForAgent = async (userId: string): Promise<MenstrualData> 
       isOvulation,
       currentCycleDay,
       daysUntilNextPeriod: daysUntilNextPeriod >= 0 ? daysUntilNextPeriod : undefined,
-      lastPeriodStartDate: lastCycle?.startDate ? formatISO(lastCycle.startDate, { representation: 'date' }) : undefined,
-      fertileWindowStartDate: formatISO(fertileWindowStartDate, { representation: 'date' }),
-      fertileWindowEndDate: formatISO(fertileWindowEndDate, { representation: 'date' }),
-      ovulationDate: formatISO(ovulationDate, { representation: 'date' }),
-      nextPredictedPeriodStartDate: formatISO(nextPredictedPeriodStart, { representation: 'date' }),
+      lastPeriodStartDate: lastCycle?.startDate ? toBelgradeDateKey(lastCycle.startDate) : undefined,
+      fertileWindowStartDate: toBelgradeDateKey(fertileWindowStartDate),
+      fertileWindowEndDate: toBelgradeDateKey(fertileWindowEndDate),
+      ovulationDate: toBelgradeDateKey(ovulationDate),
+      nextPredictedPeriodStartDate: toBelgradeDateKey(nextPredictedPeriodStart),
       avgCycleLength,
       avgPeriodLength,
       loggedEvents,
@@ -154,7 +168,21 @@ const getMenstrualDataForAgent = async (userId: string): Promise<MenstrualData> 
 }
 
 
-export default function AiAssistant() {
+interface AiAssistantProps {
+  embedded?: boolean;
+  onNavigate?: () => void;
+  onLoadingChange?: (loading: boolean) => void;
+  initialPrompt?: string | null;
+  onPromptConsumed?: () => void;
+}
+
+export default function AiAssistant({
+  embedded = false,
+  onNavigate,
+  onLoadingChange,
+  initialPrompt,
+  onPromptConsumed,
+}: AiAssistantProps = {}) {
   const { language } = useLanguage();
   const { content, loading: contentLoading } = useContent(contentIds);
   const { user, userProfile, role } = useAuth();
@@ -171,7 +199,11 @@ export default function AiAssistant() {
     setConversationId(uuidv4());
   }, []);
 
-  const T = (id: string, fallback?: string) => content[id] || fallback || id;
+  const T = useCallback((id: string, fallback?: string) => content[id] || fallback || id, [content]);
+
+  useEffect(() => {
+    onLoadingChange?.(isLoading);
+  }, [isLoading, onLoadingChange]);
 
   const scrollToBottom = useCallback(() => {
     if (scrollAreaRef.current) {
@@ -187,9 +219,19 @@ export default function AiAssistant() {
   }, [messages, scrollToBottom]);
 
   const getInitials = (name?: string | null) => {
-    if (!name) return 'U';
-    return name.split(' ').map(n => n[0]).join('');
-  }
+    if (!name) return 'P';
+    return name
+      .split(' ')
+      .filter(Boolean)
+      .slice(0, 2)
+      .map(n => n[0])
+      .join('')
+      .toUpperCase();
+  };
+
+  const isSignedIn = Boolean(user || userProfile);
+  const userAvatarUrl = userProfile?.photoURL || user?.photoURL || '';
+  const userDisplayName = userProfile?.displayName || user?.displayName || '';
 
   const handleSend = useCallback(async (prompt: string) => {
     if (!prompt.trim()) return;
@@ -211,9 +253,13 @@ export default function AiAssistant() {
       const isLoggedIn = role !== 'unauthenticated' && !!user;
       let menstrualData: MenstrualData | undefined = undefined;
 
-      // Fetch menstrual data only if the user is logged in
+      // Fetch menstrual data & Firebase ID token only if the user is logged in
+      let idToken: string | undefined = undefined;
       if (isLoggedIn && user) {
-        menstrualData = await getMenstrualDataForAgent(user.uid);
+        [menstrualData, idToken] = await Promise.all([
+          getMenstrualDataForAgent(user.uid),
+          user.getIdToken(),
+        ]);
       }
 
       // Prepare history from the state for the API call
@@ -223,26 +269,14 @@ export default function AiAssistant() {
         question: prompt,
         history: history,
         userId: user?.uid,
+        idToken,
         isLoggedIn: isLoggedIn,
         language: language,
         conversationId: conversationId,
         menstrualData: menstrualData,
       });
 
-      // Handle navigation if the response contains a navigation path
-      if (response.navigation && response.appointmentData) {
-        const params = new URLSearchParams();
-        if (response.appointmentData.date) params.set('date', response.appointmentData.date);
-        if (response.appointmentData.timeSlot) params.set('timeSlot', response.appointmentData.timeSlot);
-        if (response.appointmentData.message) params.set('message', response.appointmentData.message);
-        router.push(`/${language}${response.navigation}?${params.toString()}`);
-        return;
-      } else if (response.navigation) {
-        router.push(`/${language}${response.navigation}`);
-        return;
-      }
-
-      // Handle actions
+      // Handle structured actions only (LOG_PERIOD & PREFILL_BOOKING)
       if (response.action) {
         if (response.action.type === 'LOG_PERIOD') {
           // Trigger a refresh of the calendar data
@@ -254,6 +288,7 @@ export default function AiAssistant() {
           if (response.action.message) params.set('message', response.action.message);
 
           // Redirect to appointments page with pre-filled data
+          onNavigate?.();
           router.push(`/${language}/appointments?${params.toString()}`);
           // We can return here if we want to skip adding the message, but usually it's nice to show the AI's confirmation first.
           // However, the redirect happens fast, so maybe we just let it redirect.
@@ -279,7 +314,7 @@ export default function AiAssistant() {
     } finally {
       setIsLoading(false);
     }
-  }, [messages, language, user, role, T, conversationId, router]);
+  }, [messages, language, user, role, T, conversationId, router, emit, onNavigate]);
 
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -290,150 +325,277 @@ export default function AiAssistant() {
     handleSend(question);
   };
 
-  const handleBookingClick = (e: React.MouseEvent<HTMLElement>) => {
-    const target = e.target as HTMLElement;
-    if (target.tagName === 'A' && target.hasAttribute('href')) {
-      e.preventDefault();
-      const url = (target as HTMLAnchorElement).href;
-      const path = new URL(url).pathname;
-      if (path) {
-        router.push(path);
-      }
+  const consumedPromptRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (initialPrompt && initialPrompt.trim() && consumedPromptRef.current !== initialPrompt && !isLoading) {
+      consumedPromptRef.current = initialPrompt;
+      onPromptConsumed?.();
+      handleSend(initialPrompt);
     }
+  }, [initialPrompt, isLoading, handleSend, onPromptConsumed]);
+
+  const handleBookingClick = (e: React.MouseEvent<HTMLElement>) => {
+    const anchor = (e.target as HTMLElement).closest('a');
+    if (!anchor) return;
+    const rawHref = anchor.getAttribute('href') || '';
+    if (rawHref.startsWith('/')) {
+      e.preventDefault();
+      onNavigate?.();
+      router.push(rawHref);
+    }
+  };
+
+  const extractGreetingName = (displayName: string) => {
+    const tokens = displayName.trim().split(/\s+/);
+    if (tokens.length === 0) return '';
+    const firstLower = tokens[0].toLowerCase().replace(/\.$/, '');
+    const titlePrefixes = new Set(['dr', 'prof', 'mr', 'prim', 'spec']);
+    if (titlePrefixes.has(firstLower) && tokens.length > 1) {
+      return `${tokens[0]} ${tokens[1]}`;
+    }
+    return tokens[0];
   };
 
   const getPersonalizedGreeting = () => {
     if (contentLoading) return "";
 
     if (userProfile?.displayName) {
-      const firstName = userProfile.displayName.split(' ')[0];
-      return T('aiGreeting').replace('{name}', firstName);
+      const greetingName = extractGreetingName(userProfile.displayName);
+      if (greetingName) {
+        return T('aiGreeting').replace('{name}', greetingName);
+      }
     }
     return T('aiGreetingGeneric');
   }
 
   const initialFollowUps = [content.aiFollowUpCycle1, content.aiFollowUpCycle2, content.aiFollowUpGeneral1].filter(Boolean);
 
+  const escapeHtml = (unsafe: string) =>
+    unsafe
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+
   const convertMarkdownToHtml = (text: string) => {
-    // Convert markdown links
-    let html = text.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (match, linkText, url) => {
-      // Don't modify external links or tel links
-      if (url.startsWith('http') || url.startsWith('tel:')) {
+    // Escape raw HTML first to prevent XSS
+    let html = escapeHtml(text);
+
+    // Convert markdown links with strict URL scheme allowlist
+    html = html.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_match, linkText, rawUrl) => {
+      const url = String(rawUrl).trim();
+      if (url.startsWith('https://') || url.startsWith('http://') || url.startsWith('tel:')) {
         return `<a href="${url}" class="text-primary hover:underline" target="_blank" rel="noopener noreferrer">${linkText}</a>`;
       }
-      const fullUrl = `/${language}${url.startsWith('/') ? '' : '/'}${url}`;
-      return `<a href="${fullUrl}" class="text-primary hover:underline">${linkText}</a>`;
+      if (url.startsWith('/')) {
+        const hasLangPrefix = /^\/(en|se|ru|se-lat)(\/|$)/.test(url);
+        const fullUrl = hasLangPrefix ? url : `/${language}${url}`;
+        return `<a href="${fullUrl}" class="text-primary hover:underline">${linkText}</a>`;
+      }
+      return linkText;
     });
 
     // Convert bullet points (unordered lists)
     html = html.replace(/^\s*-\s+(.*)/gm, '<li>$1</li>');
     html = html.replace(/(<li>.*<\/li>)/gs, '<ul>$1</ul>');
-    html = html.replace(/<\/li>\n<ul><li>/g, '</li><li>'); // Join adjacent list items
-    html = html.replace(/<\/ul>\n<ul>/g, ''); // Join adjacent lists
+    html = html.replace(/<\/li>\n<ul><li>/g, '</li><li>');
+    html = html.replace(/<\/ul>\n<ul>/g, '');
 
     return html;
   };
 
+  const medicalDisclaimerText: Record<string, string> = {
+    'se-lat': 'Informativni asistent — ne zamenjuje lekarski pregled niti hitnu pomoć (194).',
+    se: 'Информативни асистент — не замењује лекарски преглед нити хитну помоћ (194).',
+    en: 'Informational assistant only — does not replace a medical exam or emergency care (194).',
+    ru: 'Информационный ассистент — не заменяет осмотр врача или экстренную помощь (194).',
+  };
+
+  const assistantHeaderLabel: Record<string, string> = {
+    'se-lat': 'Palmotićeva AI asistent',
+    se: 'Палмотићева АИ асистент',
+    en: 'Palmotićeva AI Assistant',
+    ru: 'ИИ-ассистент «Палмотичева»',
+  };
+
+  const recommendedLabel: Record<string, string> = {
+    'se-lat': 'Preporučeno za čitanje:',
+    se: 'Препоручено за читање:',
+    en: 'Recommended reading:',
+    ru: 'Рекомендуем прочитать:',
+  };
+
+  const sendAriaLabel: Record<string, string> = {
+    'se-lat': 'Pošalji pitanje',
+    se: 'Пошаљи питање',
+    en: 'Send question',
+    ru: 'Отправить вопрос',
+  };
+
+  const renderMascotAvatar = () => (
+    <div className="w-8 h-8 rounded-full bg-[#003561] p-0.5 flex items-center justify-center flex-shrink-0 ring-1 ring-[#F2C94C]/70 overflow-hidden shadow-sm">
+      <img
+        src="/images/mascot-idle.webp"
+        alt={assistantHeaderLabel[language] || assistantHeaderLabel['se-lat']}
+        className="w-full h-full rounded-full object-cover"
+      />
+    </div>
+  );
+
+  const renderUserAvatar = () => {
+    if (isSignedIn) {
+      return (
+        <Avatar className="w-8 h-8 flex-shrink-0 ring-1 ring-[#003561]/15 shadow-sm">
+          <AvatarImage
+            src={userAvatarUrl}
+            alt={userDisplayName || 'Profil'}
+            referrerPolicy="no-referrer"
+          />
+          <AvatarFallback className="bg-[#003561] text-white text-xs font-semibold">
+            {getInitials(userDisplayName)}
+          </AvatarFallback>
+        </Avatar>
+      );
+    }
+    return (
+      <div className="w-8 h-8 rounded-full bg-[#EAF3F8] flex items-center justify-center flex-shrink-0">
+        <User className="w-4 h-4 text-[#003561]" />
+      </div>
+    );
+  };
+
   return (
-    <Card className="h-full flex flex-col shadow-lg border-primary/20">
-      <CardContent className="p-4 flex-1 flex flex-col min-h-0">
-        <ScrollArea className="flex-1 pr-4 -mr-4" ref={scrollAreaRef as any}>
-          <div className="space-y-4">
+    <Card
+      className={cn(
+        "h-full flex flex-col border-0 overflow-hidden",
+        embedded ? "bg-white rounded-none shadow-none" : "atelier-card"
+      )}
+    >
+      {!embedded && (
+        <div className="px-5 py-3 bg-[#EAF3F8]/80 flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <span className="inline-block h-2.5 w-2.5 rounded-full bg-[#00A3AD]" aria-hidden="true" />
+            <span className="font-headline text-sm font-semibold text-[#003561]">
+              {assistantHeaderLabel[language] || assistantHeaderLabel['se-lat']}
+            </span>
+          </div>
+          <span className="text-[11px] font-medium text-[#42474f] hidden sm:inline">
+            24/7
+          </span>
+        </div>
+      )}
+      <CardContent className="p-3.5 sm:p-5 flex-1 flex flex-col min-h-0 min-w-0 max-w-full overflow-hidden">
+        <ScrollArea className="flex-1 min-w-0 max-w-full pr-2 -mr-2 [&_[data-radix-scroll-area-viewport]>div]:!block [&_[data-radix-scroll-area-viewport]>div]:w-full" ref={scrollAreaRef as any}>
+          <div className="space-y-4 min-w-0 max-w-full">
             {messages.map((message, index) => (
               <div
                 key={index}
                 className={cn(
-                  "flex items-start gap-3",
+                  "flex items-start gap-2 sm:gap-2.5 min-w-0 max-w-full",
                   message.role === 'user' && "justify-end"
                 )}
               >
-                {message.role === 'model' && (
-                  <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center flex-shrink-0">
-                    <Logo />
-                  </div>
-                )}
+                {message.role === 'model' && !embedded && renderMascotAvatar()}
 
                 <div className={cn(
-                  "rounded-lg px-3 py-2 max-w-[85%]",
-                  message.role === 'user' ? "bg-primary text-primary-foreground" : "bg-muted"
+                  "rounded-2xl px-3.5 sm:px-4 py-3 min-w-0 overflow-hidden",
+                  embedded && message.role === 'model' ? "max-w-[94%]" : "max-w-[85%]",
+                  message.role === 'user'
+                    ? "bg-[#003561] text-white rounded-tr-sm"
+                    : "bg-[#EAF3F8]/80 text-[#191c1f] rounded-tl-sm"
                 )}
                 >
                   <div
-                    className="text-sm prose dark:prose-invert prose-p:my-0 prose-ul:my-2 prose-li:my-0"
+                    className={cn(
+                      "text-sm prose max-w-none break-words [overflow-wrap:anywhere] prose-p:my-0 prose-ul:my-2 prose-li:my-0",
+                      message.role === 'user' && "prose-invert text-white"
+                    )}
                     dangerouslySetInnerHTML={{ __html: convertMarkdownToHtml(message.text) }}
                     onClick={handleBookingClick}
                   />
                   {message.role === 'model' && message.recommendations && message.recommendations.length > 0 && (
-                    <div className="mt-4 space-y-2">
-                      <p className="text-xs font-medium opacity-70 uppercase tracking-wider">Preporučeno za čitanje:</p>
+                    <div className="mt-4 space-y-2 min-w-0">
+                      <p className="text-[11px] font-semibold text-[#42474f] uppercase tracking-wider">
+                        {recommendedLabel[language] || recommendedLabel['se-lat']}
+                      </p>
                       <div className="grid gap-2">
                         {message.recommendations.map((rec, i) => (
                           <div
                             key={i}
-                            className="bg-background/50 border border-primary/20 rounded-md p-3 cursor-pointer hover:bg-primary/10 transition-colors group"
-                            onClick={() => router.push(`/${language}/articles/${rec.slug}`)}
+                            className="bg-white rounded-xl p-3 cursor-pointer shadow-sm hover:shadow-md transition-all group min-w-0"
+                            onClick={() => {
+                              onNavigate?.();
+                              router.push(`/${language}/articles/${rec.slug}`);
+                            }}
                           >
-                            <div className="flex items-center justify-between">
-                              <h4 className="font-medium text-sm group-hover:text-primary transition-colors">{rec.title}</h4>
-                              <Send className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity text-primary -rotate-45" />
+                            <div className="flex items-center justify-between gap-2">
+                              <h4 className="font-headline font-semibold text-sm text-[#003561] group-hover:text-[#007A82] transition-colors break-words">{rec.title}</h4>
+                              <Send className="w-3 h-3 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity text-[#007A82] -rotate-45" />
                             </div>
-                            <p className="text-xs text-muted-foreground mt-1">{rec.reason}</p>
+                            <p className="text-xs text-[#42474f] mt-1 break-words">{rec.reason}</p>
                           </div>
                         ))}
                       </div>
                     </div>
                   )}
                   {message.role === 'model' && message.followUpQuestions && message.followUpQuestions.length > 0 && (
-                    <div className="mt-3 flex flex-wrap gap-2">
+                    <div className="mt-3 flex flex-wrap gap-2 max-w-full">
                       {message.followUpQuestions?.map((q, i) => (
-                        q && <Badge key={i} variant="outline" className="cursor-pointer hover:bg-primary/20 bg-background/50 border-primary/30 text-primary" onClick={() => handleFollowUpClick(q)}>
-                          {q}
-                        </Badge>
+                        q && (
+                          <Badge
+                            key={i}
+                            variant="secondary"
+                            className="cursor-pointer bg-white text-[#003561] hover:bg-[#003561] hover:text-white border border-[#003561]/10 shadow-sm font-medium px-3 py-1.5 rounded-2xl transition-colors whitespace-normal text-left leading-snug max-w-full break-words"
+                            onClick={() => handleFollowUpClick(q)}
+                          >
+                            {q}
+                          </Badge>
+                        )
                       ))}
                     </div>
                   )}
                 </div>
 
-                {message.role === 'user' && (
-                  userProfile ? (
-                    <Avatar className="w-8 h-8 flex-shrink-0">
-                      <AvatarImage src={userProfile.photoURL || ''} alt={userProfile.displayName || ''} />
-                      <AvatarFallback>{getInitials(userProfile.displayName)}</AvatarFallback>
-                    </Avatar>
-                  ) : (
-                    <div className="w-8 h-8 rounded-full bg-muted flex items-center justify-center flex-shrink-0">
-                      <User className="w-5 h-5 text-muted-foreground" />
-                    </div>
-                  )
-                )}
+                {message.role === 'user' && renderUserAvatar()}
               </div>
             ))}
             {isLoading && (
-              <div className="flex items-start gap-3">
-                <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center flex-shrink-0">
-                  <Logo />
-                </div>
-                <div className="rounded-lg px-3 py-2 max-w-[85%] bg-muted">
+              <div className="flex items-start gap-2.5">
+                {!embedded && (
+                  <div className="w-8 h-8 rounded-full bg-[#003561] p-0.5 flex items-center justify-center flex-shrink-0 ring-1 ring-[#F2C94C]/70 overflow-hidden shadow-sm">
+                    <MascotAvatar mood="thinking" animated alt={assistantHeaderLabel[language] || assistantHeaderLabel['se-lat']} />
+                  </div>
+                )}
+                <div className="rounded-2xl rounded-tl-sm px-4 py-3 max-w-[85%] bg-[#EAF3F8]/80">
                   <div className="flex items-center space-x-1">
-                    <span className="h-2 w-2 bg-muted-foreground rounded-full animate-bounce [animation-delay:-0.3s]"></span>
-                    <span className="h-2 w-2 bg-muted-foreground rounded-full animate-bounce [animation-delay:-0.15s]"></span>
-                    <span className="h-2 w-2 bg-muted-foreground rounded-full animate-bounce"></span>
+                    <span className="h-2 w-2 bg-[#003561]/50 rounded-full animate-bounce [animation-delay:-0.3s]"></span>
+                    <span className="h-2 w-2 bg-[#003561]/50 rounded-full animate-bounce [animation-delay:-0.15s]"></span>
+                    <span className="h-2 w-2 bg-[#003561]/50 rounded-full animate-bounce"></span>
                   </div>
                 </div>
               </div>
             )}
             {messages.length === 0 && !isLoading && (
-              <div className="flex items-start gap-3">
-                <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center flex-shrink-0">
-                  <Logo />
-                </div>
-                <div className="rounded-lg px-3 py-2 max-w-[85%] bg-muted">
-                  <p className="text-sm">{getPersonalizedGreeting()}</p>
-                  <div className="mt-3 flex flex-wrap gap-2">
+              <div className="flex items-start gap-2.5 min-w-0 max-w-full">
+                {!embedded && renderMascotAvatar()}
+                <div className={cn(
+                  "rounded-2xl rounded-tl-sm px-3.5 sm:px-4 py-3.5 bg-[#EAF3F8]/80 min-w-0 overflow-hidden",
+                  embedded ? "max-w-[96%]" : "max-w-[88%]"
+                )}>
+                  <p className="text-sm text-[#191c1f] leading-relaxed break-words">{getPersonalizedGreeting()}</p>
+                  <div className="mt-3 flex flex-wrap gap-2 max-w-full">
                     {initialFollowUps.map((q, i) => (
-                      q && <Badge key={i} variant="outline" className="cursor-pointer hover:bg-primary/20 bg-background/50 border-primary/30 text-primary" onClick={() => handleFollowUpClick(q)}>
-                        {q}
-                      </Badge>
+                      q && (
+                        <Badge
+                          key={i}
+                          variant="secondary"
+                          className="cursor-pointer bg-white text-[#003561] hover:bg-[#003561] hover:text-white border border-[#003561]/10 shadow-sm font-medium px-3 py-1.5 rounded-2xl transition-colors whitespace-normal text-left leading-snug max-w-full break-words"
+                          onClick={() => handleFollowUpClick(q)}
+                        >
+                          {q}
+                        </Badge>
+                      )
                     ))}
                   </div>
                 </div>
@@ -441,19 +603,28 @@ export default function AiAssistant() {
             )}
           </div>
         </ScrollArea>
-        <form onSubmit={handleSubmit} className="mt-4 flex items-center gap-2">
+        <form onSubmit={handleSubmit} className="mt-3 sm:mt-4 flex items-center gap-2 min-w-0">
           <VoiceInput onTranscript={(t) => handleSend(t)} disabled={isLoading} />
           <Input
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder={T('aiPlaceholder')}
+            placeholder={T('aiPlaceholder', language === 'en' ? 'Ask a question...' : language === 'ru' ? 'Задайте вопрос...' : language === 'se' ? 'Поставите питање...' : 'Postavite pitanje...')}
             disabled={isLoading}
-            className="flex-1"
+            className="flex-1 min-w-0 bg-[#F2F6FA] border border-[#003561]/10 rounded-xl h-11 focus-visible:ring-[#00A3AD]"
           />
-          <Button type="submit" size="icon" disabled={isLoading || !input.trim()}>
+          <Button
+            type="submit"
+            size="icon"
+            className="h-11 w-11 shrink-0"
+            disabled={isLoading || !input.trim()}
+            aria-label={sendAriaLabel[language] || sendAriaLabel['se-lat']}
+          >
             <Send className="h-4 w-4" />
           </Button>
         </form>
+        <p className="mt-2.5 text-[11px] text-[#42474f] text-center">
+          {medicalDisclaimerText[language] || medicalDisclaimerText['se-lat']}
+        </p>
       </CardContent>
     </Card>
   );

@@ -1,11 +1,11 @@
 {
-  "name": "Ordinacija Palmotićeva",
-  "short_name": "Palmotićeva",
-  "description": "Ginekološko akušerska ordinacija u srcu Beograda.",
+  "name": "Palm + · Ginekologija Palmotićeva",
+  "short_name": "Palm +",
+  "description": "Ginekološko akušerska ordinacija u srcu Beograda — lični portal za pacijentkinje.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#ffffff",
+  "background_color": "#003561",
+  "theme_color": "#003561",
   "orientation": "portrait",
   "scope": "/",
   "icons": [

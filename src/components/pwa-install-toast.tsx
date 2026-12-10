@@ -1,14 +1,12 @@
-
 "use client";
 
 import { usePwaInstall } from "@/hooks/use-pwa-install";
-import { Button } from "@/components/ui/button";
 import { Download } from "lucide-react";
-import { useContent } from "@/hooks/use-content";
 import { useEventBus } from "@/context/event-bus-context";
 import { UserEventType } from "@/lib/events";
-import { useEffect, useState, useRef } from "react";
-import { useAuth } from "@/hooks/use-auth";
+import { useEffect, useState, useRef, useCallback } from "react";
+import { useLanguage } from "@/context/language-context";
+import { logAnalyticsEvent } from "@/lib/firebase/client";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -18,88 +16,134 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from "@/components/ui/alert-dialog"
+} from "@/components/ui/alert-dialog";
 
 const DISMISS_KEY = 'pwa_install_dismissed_at';
-const DISMISS_DURATION = 7 * 24 * 60 * 60 * 1000; // 7 days
+const DISMISS_DURATION = 14 * 24 * 60 * 60 * 1000; // 14 days — never pushy
+const MIN_GRACE_MS = 60 * 1000; // Never pop up during the first 60s of a visit
+
+const COPY: Record<
+  string,
+  {
+    title: string;
+    desc: string;
+    installBtn: string;
+    laterBtn: string;
+    closeBtn: string;
+    iosTitle: string;
+    iosDesc: string;
+    iosStep1: string;
+    iosStep2: string;
+  }
+> = {
+  'se-lat': {
+    title: 'Dodajte Palm + na početni ekran',
+    desc: 'Brži pristup kalendaru, nalazima i zakazivanju jednim dodirom — bez zauzimanja memorije telefona.',
+    installBtn: 'Instaliraj Palm +',
+    laterBtn: 'Možda kasnije',
+    closeBtn: 'Zatvori',
+    iosTitle: 'Instalirajte Palm + na iPhone',
+    iosDesc: 'Dodajte aplikaciju na početni ekran u dva brza koraka:',
+    iosStep1: 'Dodirnite ikonicu za deljenje (Share) na dnu Safari pregledača',
+    iosStep2: 'Izaberite opciju „Add to Home Screen“ (Dodaj na početni ekran)',
+  },
+  se: {
+    title: 'Додајте Palm + на почетни екран',
+    desc: 'Бржи приступ календару, налазима и заказивању једним додиром — без заузимања меморије телефона.',
+    installBtn: 'Инсталирај Palm +',
+    laterBtn: 'Можда касније',
+    closeBtn: 'Затвори',
+    iosTitle: 'Инсталирајте Palm + на iPhone',
+    iosDesc: 'Додајте апликацију на почетни екран у два брза корака:',
+    iosStep1: 'Додирните иконицу за дељење (Share) на дну Safari прегледача',
+    iosStep2: 'Изаберите опцију „Add to Home Screen“ (Додај на почетни екран)',
+  },
+  en: {
+    title: 'Add Palm + to your Home Screen',
+    desc: 'One-tap access to your cycle calendar, results, and fast booking — lightweight and ad-free.',
+    installBtn: 'Install Palm +',
+    laterBtn: 'Maybe later',
+    closeBtn: 'Close',
+    iosTitle: 'Install Palm + on iPhone',
+    iosDesc: 'Add the app to your home screen in two quick steps:',
+    iosStep1: 'Tap the Share icon at the bottom of Safari',
+    iosStep2: 'Scroll down and tap "Add to Home Screen"',
+  },
+  ru: {
+    title: 'Добавьте Palm + на главный экран',
+    desc: 'Быстрый доступ к календарю цикла, анализам и записи в одно касание.',
+    installBtn: 'Установить Palm +',
+    laterBtn: 'Позже',
+    closeBtn: 'Закрыть',
+    iosTitle: 'Установите Palm + на iPhone',
+    iosDesc: 'Добавьте приложение на главный экран за два шага:',
+    iosStep1: 'Нажмите значок «Поделиться» (Share) внизу Safari',
+    iosStep2: 'Выберите «На экран „Домой“» (Add to Home Screen)',
+  },
+};
 
 export function PwaInstallToast() {
   const { install, canInstall, isIOS, isStandalone } = usePwaInstall();
   const { on } = useEventBus();
-  const { user } = useAuth();
-  const { content } = useContent(['pwa_install_title', 'pwa_install_desc', 'pwa_install_button', 'pwa_ios_install_title', 'pwa_ios_install_desc']);
+  const { language } = useLanguage();
   const [isOpen, setIsOpen] = useState(false);
 
-  // Track state for triggers
+  const openedAtRef = useRef<number>(Date.now());
   const aiQuestionsCount = useRef(0);
-  const timeOnSiteTriggered = useRef(false);
+  const cyclesLoggedCount = useRef(0);
+  const promptedThisSessionRef = useRef(false);
 
-  const shouldShowPrompt = () => {
-    // 1. Check if already installed (standalone)
+  const c = COPY[language] || COPY['se-lat'];
+
+  const shouldShowAutomatically = useCallback(() => {
     if (isStandalone) return false;
-
-    // 2. Check technical readiness (Android/Desktop needs event, iOS just needs detection)
     if (!canInstall && !isIOS) return false;
+    if (promptedThisSessionRef.current) return false;
+    if (Date.now() - openedAtRef.current < MIN_GRACE_MS) return false;
 
-    // 3. Check persistence (if dismissed recently)
-    const dismissedAt = localStorage.getItem(DISMISS_KEY);
-    if (dismissedAt) {
-      const diff = Date.now() - parseInt(dismissedAt);
-      if (diff < DISMISS_DURATION) return false;
+    try {
+      const dismissedAt = localStorage.getItem(DISMISS_KEY);
+      if (dismissedAt && Date.now() - parseInt(dismissedAt, 10) < DISMISS_DURATION) {
+        return false;
+      }
+    } catch {
+      // ignore storage errors
     }
-
     return true;
-  };
+  }, [canInstall, isIOS, isStandalone]);
 
-  const triggerPrompt = () => {
-    if (shouldShowPrompt()) {
+  const triggerAutoPrompt = useCallback(() => {
+    if (shouldShowAutomatically()) {
+      promptedThisSessionRef.current = true;
       setIsOpen(true);
     }
-  };
+  }, [shouldShowAutomatically]);
 
   useEffect(() => {
-    // TRIGGER 1: Time on Site (> 500s)
-    const timer = setTimeout(() => {
-      if (!timeOnSiteTriggered.current) {
-        timeOnSiteTriggered.current = true;
-        triggerPrompt();
-      }
-    }, 500000);
-
-    return () => clearTimeout(timer);
-  }, [canInstall, isIOS, isStandalone]); // Re-check if dependencies change, but timer is stable
-
-  // TRIGGER 2: Login
-  useEffect(() => {
-    if (user) {
-      // Small delay to let the UI settle after login
-      const timer = setTimeout(() => triggerPrompt(), 2000);
-      return () => clearTimeout(timer);
-    }
-  }, [user, canInstall, isIOS, isStandalone]); // Fixed: Added dependencies to avoid stale closure
-
-  useEffect(() => {
-    // TRIGGER 3: AI Interaction (3 questions)
+    // Gentle engagement triggers ONLY (removed immediate 2s post-login popup)
     const unsubAi = on(UserEventType.AiQuestionAsked, () => {
       aiQuestionsCount.current += 1;
       if (aiQuestionsCount.current === 3) {
-        triggerPrompt();
+        triggerAutoPrompt();
       }
     });
 
-    // TRIGGER 4: Cycle Logged
     const unsubCycle = on(UserEventType.CycleLogged, () => {
-      triggerPrompt();
+      cyclesLoggedCount.current += 1;
+      if (cyclesLoggedCount.current >= 2) {
+        triggerAutoPrompt();
+      }
     });
 
-    // TRIGGER 5: Booking Inquiry (AppointmentInquirySent)
     const unsubBooking = on(UserEventType.AppointmentInquirySent, () => {
-      triggerPrompt();
+      triggerAutoPrompt();
     });
 
-    // Manual Trigger (e.g. from a button)
+    // Explicit manual trigger (e.g. from "Instaliraj Palm +" button in Profile)
     const unsubManual = on(UserEventType.PwaInstallPrompt, () => {
-      setIsOpen(true); // Force open for manual trigger
+      if (!isStandalone && (canInstall || isIOS)) {
+        setIsOpen(true);
+      }
     });
 
     return () => {
@@ -108,65 +152,87 @@ export function PwaInstallToast() {
       unsubBooking();
       unsubManual();
     };
-  }, [on, canInstall, isIOS, isStandalone]);
-
-
-  const handleInstall = () => {
-    install();
-    setIsOpen(false);
-  };
+  }, [on, canInstall, isIOS, isStandalone, triggerAutoPrompt]);
 
   const handleClose = () => {
     setIsOpen(false);
-    // Save dismissal time
-    localStorage.setItem(DISMISS_KEY, Date.now().toString());
-  }
+    try {
+      localStorage.setItem(DISMISS_KEY, Date.now().toString());
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleInstall = async () => {
+    setIsOpen(false);
+    const outcome = await install();
+    if (outcome === 'accepted') {
+      logAnalyticsEvent('pwa_install_accepted', { platform: 'android_or_desktop' });
+    } else {
+      try {
+        localStorage.setItem(DISMISS_KEY, Date.now().toString());
+      } catch {
+        // ignore
+      }
+    }
+  };
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen) {
+      handleClose();
+    } else {
+      setIsOpen(true);
+    }
+  };
 
   if (!isOpen) return null;
 
-  // iOS Instruction View
   if (isIOS && !isStandalone) {
     return (
-      <AlertDialog open={isOpen} onOpenChange={setIsOpen}>
-        <AlertDialogContent>
+      <AlertDialog open={isOpen} onOpenChange={handleOpenChange}>
+        <AlertDialogContent className="w-[calc(100vw-2rem)] max-w-md rounded-2xl">
           <AlertDialogHeader>
-            <AlertDialogTitle className="flex items-center gap-2">
-              <Download className="h-5 w-5 text-primary" />
-              {content['pwa_ios_install_title'] || 'Install on iPhone'}
+            <AlertDialogTitle className="flex items-center gap-2.5 font-headline text-[#003561]">
+              <img src="/images/mascot-idle.webp" alt="Palm +" className="h-8 w-8 rounded-full" />
+              <span>{c.iosTitle}</span>
             </AlertDialogTitle>
-            <AlertDialogDescription className="space-y-2">
-              <p>{content['pwa_ios_install_desc'] || 'To install this app on your iPhone:'}</p>
-              <ol className="list-decimal list-inside space-y-1 text-sm">
-                <li>Tap the <strong>Share</strong> button <span className="inline-block border rounded px-1 text-xs">⎋</span></li>
-                <li>Scroll down and tap <strong>Add to Home Screen</strong> <span className="inline-block border rounded px-1 text-xs">+</span></li>
-              </ol>
+            <AlertDialogDescription asChild>
+              <div className="space-y-2.5 pt-1 text-sm text-[#42474f]">
+                <p>{c.iosDesc}</p>
+                <ol className="list-decimal list-inside space-y-1.5 text-sm text-[#191c1f]">
+                  <li>{c.iosStep1}</li>
+                  <li>{c.iosStep2}</li>
+                </ol>
+              </div>
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel onClick={handleClose}>Close</AlertDialogCancel>
+            <AlertDialogCancel onClick={handleClose}>{c.closeBtn}</AlertDialogCancel>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    )
+    );
   }
 
-  // Standard Install View (Android/Desktop)
   if (canInstall) {
     return (
-      <AlertDialog open={isOpen} onOpenChange={setIsOpen}>
-        <AlertDialogContent>
+      <AlertDialog open={isOpen} onOpenChange={handleOpenChange}>
+        <AlertDialogContent className="w-[calc(100vw-2rem)] max-w-md rounded-2xl">
           <AlertDialogHeader>
-            <AlertDialogTitle className="flex items-center gap-2">
-              <Download className="h-5 w-5 text-primary" />
-              {content['pwa_install_title'] || 'Install the App'}
+            <AlertDialogTitle className="flex items-center gap-2.5 font-headline text-[#003561]">
+              <img src="/images/mascot-idle.webp" alt="Palm +" className="h-8 w-8 rounded-full" />
+              <span>{c.title}</span>
             </AlertDialogTitle>
-            <AlertDialogDescription>
-              {content['pwa_install_desc'] || 'Get a better experience by installing the app on your device.'}
+            <AlertDialogDescription className="text-sm text-[#42474f]">
+              {c.desc}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel onClick={handleClose}>Možda kasnije</AlertDialogCancel>
-            <AlertDialogAction onClick={handleInstall}>{content['pwa_install_button'] || 'Install'}</AlertDialogAction>
+            <AlertDialogCancel onClick={handleClose}>{c.laterBtn}</AlertDialogCancel>
+            <AlertDialogAction onClick={handleInstall} className="bg-[#003561] text-white hover:bg-[#004980]">
+              <Download className="h-4 w-4 mr-1.5" />
+              {c.installBtn}
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

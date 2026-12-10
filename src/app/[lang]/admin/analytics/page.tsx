@@ -30,31 +30,37 @@ function AnalyticsPageSkeleton() {
 }
 
 export default function AnalyticsPage() {
-  const { role, loading } = useAuth();
+  const { user, role, loading } = useAuth();
   const [data, setData] = useState<AnalyticsData | null>(null);
   const [isLoadingData, setIsLoadingData] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (role === 'admin') {
+    if (role === 'admin' && user) {
       const fetchData = async () => {
         setIsLoadingData(true);
-        const result = await getAnalyticsDashboardData();
-        if (!result) {
-            setError("Nije moguće dobiti podatke sa servera.");
+        try {
+          const idToken = await user.getIdToken();
+          const result = await getAnalyticsDashboardData(idToken);
+          if (!result) {
+              setError("Nije moguće dobiti podatke sa servera.");
+              setData(null);
+          } else if (result.error) {
+            setError(result.error);
             setData(null);
-        } else if (result.error) {
-          setError(result.error);
+          } else {
+            setData(result.data ?? null);
+            setError(null);
+          }
+        } catch (err: any) {
+          setError(err?.message || "Nije moguće dobiti podatke sa servera.");
           setData(null);
-        } else {
-          setData(result.data ?? null);
-          setError(null);
         }
         setIsLoadingData(false);
       };
       fetchData();
     }
-  }, [role]);
+  }, [role, user]);
 
   if (loading) {
     return (

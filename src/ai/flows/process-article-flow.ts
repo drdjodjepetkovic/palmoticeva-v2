@@ -1,4 +1,4 @@
-'use server';
+import 'server-only';
 
 /**
  * @fileOverview An AI flow to process article content.
@@ -47,7 +47,7 @@ Your final output MUST be a valid JSON object that strictly follows the provided
 export async function processArticleContent(input: ProcessArticleInput): Promise<ProcessArticleOutput> {
   try {
     const model = genAI.getGenerativeModel({
-      model: "gemini-flash-latest",
+      model: "gemini-3.5-flash-lite",
       systemInstruction: systemInstruction,
       generationConfig: {
         responseMimeType: "application/json",

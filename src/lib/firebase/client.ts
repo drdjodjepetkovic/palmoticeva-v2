@@ -2,7 +2,7 @@
 // src/lib/firebase/client.ts
 import { initializeApp, getApps, getApp, type FirebaseApp } from "firebase/app";
 import { getAuth, GoogleAuthProvider, type Auth } from "firebase/auth";
-import { getFirestore, type Firestore, doc, updateDoc } from "firebase/firestore";
+import { getFirestore, type Firestore, doc, getDoc, updateDoc } from "firebase/firestore";
 import { getStorage, type FirebaseStorage } from "firebase/storage";
 import { getAnalytics, logEvent, type Analytics } from "firebase/analytics";
 import type { Messaging } from "firebase/messaging";
@@ -31,69 +31,137 @@ function isFirebaseConfigured(config: typeof firebaseConfig): boolean {
 const app: FirebaseApp = getApps().length ? getApp() : initializeApp(firebaseConfig);
 
 const auth: Auth = getAuth(app);
-const firestoreDbName = process.env.NEXT_PUBLIC_FIRESTORE_DB;
+const rawFirestoreDbName = process.env.NEXT_PUBLIC_FIRESTORE_DB?.trim();
+const firestoreDbName = rawFirestoreDbName && rawFirestoreDbName !== '(default)' ? rawFirestoreDbName : undefined;
 const db: Firestore = firestoreDbName
   ? getFirestore(app, firestoreDbName)
   : getFirestore(app);
-
-if (typeof window !== 'undefined') {
-  console.log(`[Firebase] Firestore DB: ${firestoreDbName ?? '(default)'}`);
-}
 const storage: FirebaseStorage = getStorage(app);
 const googleProvider = new GoogleAuthProvider();
 
 let analytics: Analytics | null = null;
 let messaging: Messaging | null = null;
 
-// Function to check if the browser supports service workers
+// Function to check if the browser supports service workers and Notification API
 function isSupported() {
-    return typeof window !== 'undefined' && 'serviceWorker' in navigator && navigator.onLine;
+  return (
+    typeof window !== 'undefined' &&
+    'serviceWorker' in navigator &&
+    'Notification' in window &&
+    navigator.onLine
+  );
 }
 
-// Use a function to dynamically initialize messaging
-async function initializeMessaging() {
-    if (isSupported() && isFirebaseConfigured(firebaseConfig) && firebaseConfig.messagingSenderId) {
-        try {
-            const { getMessaging } = await import("firebase/messaging");
-            messaging = getMessaging(app);
-        } catch (error) {
-            console.error("Firebase Messaging not supported or offline:", error);
-        }
-    }
+// Lazily obtain Firebase Messaging instance when needed
+async function ensureMessaging(): Promise<Messaging | null> {
+  if (messaging) return messaging;
+  if (!isSupported() || !isFirebaseConfigured(firebaseConfig) || !firebaseConfig.messagingSenderId) {
+    return null;
+  }
+  try {
+    const { getMessaging, isSupported: isMessagingSupported } = await import('firebase/messaging');
+    const supported = await isMessagingSupported();
+    if (!supported) return null;
+    messaging = getMessaging(app);
+    return messaging;
+  } catch (error) {
+    console.error('Firebase Messaging not supported or offline:', error);
+    return null;
+  }
 }
 
 // Use a function to dynamically initialize analytics
 async function initializeAnalytics() {
-    if (typeof window !== 'undefined' && navigator.onLine && isFirebaseConfigured(firebaseConfig) && firebaseConfig.measurementId) {
-        try {
-            analytics = getAnalytics(app);
-        } catch (error) {
-            console.error("Firebase Analytics failed to initialize (possibly offline):", error);
-        }
+  if (typeof window !== 'undefined' && navigator.onLine && isFirebaseConfigured(firebaseConfig) && firebaseConfig.measurementId) {
+    try {
+      analytics = getAnalytics(app);
+    } catch (error) {
+      console.error('Firebase Analytics failed to initialize (possibly offline):', error);
     }
+  }
 }
 
-// Call the functions to initialize services on the client side
-initializeMessaging();
+// Initialize analytics on the client side
 initializeAnalytics();
 
 const isConfigured = () => isFirebaseConfigured(firebaseConfig);
 
-const getFCMToken = async () => {
-    if (!messaging) return null;
+const VAPID_KEY =
+  process.env.NEXT_PUBLIC_VAPID_KEY ||
+  'BB6Y7s6GbBcj8kGizhqkVNZTTq_IEJ2UpCyuvQYuMzQd21fgJdMAejSQIGqWUjY24D7gKRA0IeZLUKMUARWS5Kk';
+
+async function waitForServiceWorkerActive(
+  registration: ServiceWorkerRegistration
+): Promise<ServiceWorkerRegistration> {
+  if (registration.active && !registration.installing && !registration.waiting) {
+    return registration;
+  }
+  const sw = registration.installing || registration.waiting;
+  if (!sw) return registration;
+  await new Promise<void>((resolve) => {
+    const onStateChange = () => {
+      if (sw.state === 'activated' || sw.state === 'redundant') {
+        sw.removeEventListener('statechange', onStateChange);
+        resolve();
+      }
+    };
+    sw.addEventListener('statechange', onStateChange);
+    setTimeout(resolve, 6000);
+  });
+  return registration;
+}
+
+const getFCMTokenDetailed = async (
+  forceRefresh: boolean = false
+): Promise<{ token: string | null; error?: string }> => {
+  const messagingInstance = await ensureMessaging();
+  if (!messagingInstance) return { token: null, error: 'Firebase Messaging nije podržan.' };
+  if (Notification.permission !== 'granted') return { token: null, error: 'Dozvola za notifikacije nije odobrena.' };
+
+  try {
+    const { getToken, deleteToken } = await import('firebase/messaging');
+    const rawRegistration = await navigator.serviceWorker.register('/firebase-messaging-sw.js', {
+      scope: '/firebase-cloud-messaging-push-scope',
+      updateViaCache: 'none',
+    });
     try {
-        const { getToken } = await import("firebase/messaging");
-        const vapidKey = "BNLqFBE5eG05oNCQDFJ4n-1y4Kk9GfJq5lQW4g0p4X6h1s3Y1Z7x6d2m9N8w1t2n2t8Y9c0j0k8J7i6H5g4f3E2d1";
-        const status = await Notification.requestPermission();
-        if(status === 'granted') {
-            const token = await getToken(messaging, { vapidKey });
-            return token;
-        }
-    } catch (error) {
-        console.error('An error occurred while retrieving token. ', error);
-        return null;
+      await rawRegistration.update();
+    } catch {
+      // ignore update errors if offline/cached
     }
-    return null;
+    const swRegistration = await waitForServiceWorkerActive(rawRegistration);
+
+    if (forceRefresh) {
+      // Clear any stale/revoked IndexedDB token & PushSubscription so getToken() mints a fresh one
+      try {
+        await deleteToken(messagingInstance);
+      } catch {
+        // ignore if no prior token existed
+      }
+      try {
+        const oldSub = await swRegistration.pushManager.getSubscription();
+        if (oldSub) {
+          await oldSub.unsubscribe();
+        }
+      } catch {
+        // ignore unsubscribe error
+      }
+    }
+
+    const token = await getToken(messagingInstance, {
+      vapidKey: VAPID_KEY,
+      serviceWorkerRegistration: swRegistration,
+    });
+    return { token: token || null };
+  } catch (error: any) {
+    console.error('An error occurred while retrieving FCM token:', error);
+    return { token: null, error: error?.message || String(error) };
+  }
+};
+
+const getFCMToken = async (): Promise<string | null> => {
+  const res = await getFCMTokenDetailed(false);
+  return res.token;
 };
 
 // Custom event logger
@@ -103,24 +171,73 @@ const logAnalyticsEvent = (eventName: string, eventParams?: { [key: string]: any
   }
 };
 
-export const setupNotifications = async (user: User) => {
-  if (!isSupported() || !isConfigured() || !messaging) return;
+export type NotificationSetupResult = {
+  success: boolean;
+  reason?: 'unsupported' | 'denied' | 'no-token' | 'error';
+  token?: string;
+  error?: string;
+};
+
+export const setupNotifications = async (user: User): Promise<NotificationSetupResult> => {
+  if (!isSupported() || !isConfigured()) {
+    return { success: false, reason: 'unsupported' };
+  }
 
   try {
-      const permission = await Notification.requestPermission();
-      if (permission === 'granted') {
-          console.log('Notification permission granted.');
-          const token = await getFCMToken();
-          if (token) {
-              const userDocRef = doc(db, 'users', user.uid);
-              await updateDoc(userDocRef, { fcmToken: token });
-              console.log('FCM token saved for user.');
-          }
-      } else {
-          console.log('Notification permission denied.');
-      }
-  } catch (error) {
-      console.error('Error during notification setup:', error);
+    const messagingInstance = await ensureMessaging();
+    if (!messagingInstance) {
+      return { success: false, reason: 'unsupported' };
+    }
+
+    const permission =
+      Notification.permission === 'granted'
+        ? 'granted'
+        : await Notification.requestPermission();
+
+    if (permission !== 'granted') {
+      return { success: false, reason: 'denied' };
+    }
+
+    // Always force a fresh PushSubscription + FCM token when the user explicitly clicks register
+    const { token, error: tokenError } = await getFCMTokenDetailed(true);
+    if (!token) {
+      return { success: false, reason: 'no-token', error: tokenError };
+    }
+
+    const userDocRef = doc(db, 'users', user.uid);
+    // Rotate & cap fcmTokens (max 10) so repeated device refreshes never hit the 20-token Firestore rule ceiling
+    let previousDeviceToken: string | null = null;
+    try {
+      previousDeviceToken = localStorage.getItem('palm_last_fcm_token');
+    } catch {
+      // ignore storage errors
+    }
+
+    let nextTokens: string[] = [token];
+    try {
+      const snap = await getDoc(userDocRef);
+      const existing = snap.exists() && Array.isArray(snap.data()?.fcmTokens)
+        ? (snap.data()?.fcmTokens as unknown[]).filter((t): t is string => typeof t === 'string' && t.length > 0)
+        : [];
+      const filtered = existing.filter((t) => t !== token && t !== previousDeviceToken);
+      nextTokens = [...filtered, token].slice(-10);
+    } catch {
+      nextTokens = [token];
+    }
+
+    await updateDoc(userDocRef, {
+      fcmToken: token,
+      fcmTokens: nextTokens,
+    });
+    try {
+      localStorage.setItem('palm_last_fcm_token', token);
+    } catch {
+      // ignore storage errors
+    }
+    return { success: true, token };
+  } catch (error: any) {
+    console.error('Error during notification setup:', error);
+    return { success: false, reason: 'error', error: error?.message || 'Unknown error' };
   }
 };
 

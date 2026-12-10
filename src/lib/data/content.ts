@@ -85,7 +85,7 @@ export type AboutPageContent = {
 
 
 export const defaultAboutPageContent: AboutPageContent = {
-    version: 17,
+    version: 18,
     title: {
         en: "About Our Clinic",
         "se-lat": "O Našoj Ordinaciji",
@@ -94,10 +94,10 @@ export const defaultAboutPageContent: AboutPageContent = {
     },
     story: {
         title: {
-            en: "Over 25 years with you",
-            "se-lat": "Više od 25 godina sa vama",
-            se: "Више од 25 година са вама",
-            ru: "Более 25 лет с вами"
+            en: "Over 28 years with you (since 1998)",
+            "se-lat": "Više od 28 godina sa vama (od 1998.)",
+            se: "Више од 28 година са вама (од 1998.)",
+            ru: "Более 28 лет с вами (с 1998 года)"
         },
         content: {
             en: "The Palmotićeva Gynecological and Obstetric Clinic is a reputable private practice in Belgrade, dedicated to women's health. Our team consists of experienced specialist doctors in gynecology and obstetrics, including subspecialists from various fields. We provide comprehensive gynecological services using the most modern methods of diagnosis and treatment. Our mission is to care for the health of our patients with expertise, experience, and dedication.",
@@ -191,8 +191,8 @@ Osnivanjem ordinacije 1998. godine, dr Petković je stvorila mesto gde se svaka 
             {
                 avatar: "/images/djordje.webp",
                 name: { 
-                  en: "Spec. dr. med. Đorđe Petković", 
-                  "se-lat": "Spec. dr. med. Đorđe Petković", 
+                  en: "Spec. dr med. Đorđe Petković", 
+                  "se-lat": "Spec. dr med. Đorđe Petković", 
                   se: "Спец. др мед. Ђорђе Петковић", 
                   ru: "Спец. д-р мед. Джордже Петкович" 
                 },
@@ -208,7 +208,7 @@ Osnivanjem ordinacije 1998. godine, dr Petković je stvorila mesto gde se svaka 
 He built his education at the Faculty of Medicine in Belgrade and at the prestigious Russian National Research Medical University in Moscow, where he completed his specialization with excellent results.
 
 Key areas of expertise:
-* Minimally Invasive Surgery: Expertise in advanced laparoscopic and hysteroxcopic surgery, acquired under the mentorship of leading European experts.
+* Minimally Invasive Surgery: Expertise in advanced laparoscopic and hysteroscopic surgery, acquired under the mentorship of leading European experts.
 * Pediatric and Adolescent Gynecology: Permanently employed at the 'Dr Vukan Čupić' Institute for Mother and Child, where he is dedicated to solving the most delicate gynecological problems.
 * Top-tier Prenatal Diagnostics: Holds a prestigious license from the Fetal Medicine Foundation (FMF) in London for first-trimester pregnancy screening.
 
@@ -250,17 +250,17 @@ Njegova posvećenost modernoj medicini osigurava da svaka pacijentkinja dobije n
     testimonialsPage: {
         title: { en: "What Our Patients Say", "se-lat": "Šta Kažu Naše Pacijentkinje", se: "Шта Кажу Наше Пацијенткиње", ru: "Что говорят наши пациентки" },
         averageRating: 4.9,
-        basedOn: { en: "Based on 220+ Google Reviews", "se-lat": "Na osnovu 220+ Google recenzija", se: "На основу 220+ Гоогле рецензија", ru: "На основе 220+ отзывов в Google" },
+        basedOn: { en: "Based on 220+ Google Reviews", "se-lat": "Na osnovu 220+ Google recenzija", se: "На основу 220+ Google рецензија", ru: "На основе 220+ отзывов в Google" },
         items: [
             { author: "Mina Nikolic", meta: "Local Guide·21 reviews", rating: 5, quote: { "se-lat": "Neverovatno ljubazan lekar i osoblje, veoma profesionalni. Učinili su da se osećam tako prijatno. Drago mi je što sam konačno pronašla stalnog ginekologa. Preporučiću svima.", en: "Incredibly kind doctor and staff, very professional. They made me feel so comfortable. I’m glad to have finally found a permanent ob/gyn. Will recommend to everyone.", se: "Невероватно љубазан лекар и особље, веома професионални. Учинили су да се осећам тако пријатно. Драго ми је што сам коначно пронашла сталног гинеколога. Препоручићу свима.", ru: "Невероятно добрый врач и персонал, очень профессиональные. Они заставили меня чувствовать себя так комфортно. Я рада, что наконец нашла постоянного гинеколога. Буду рекомендовать всем." } },
-            { author: "Jevdokija Hodžajeva", meta: "14 reviews", rating: 5, quote: { "se-lat": "Najprofesionalniji, dostojanstveniji i najefikasniji tretman koji sam ikada dobila u životu. Recepcionerka je bila veoma uslužna, kao i izvanredna usluga koju je pružio doktor Đorđe. Svaka čast!!", en: "The most professional, dignified and effective treatment i’ve ever received in my entire life. The receptionist was very helpful, as well as the marvelous service provided by doctor djordje. Well done!!", se: "Најпрофесионалнији, достојанственији и најефикаснији третман који сам икада добила у животу. Рецепционерка је била веома услужна, као и изванредна услуга коју је пружио доктор Ђорђе. Свака част!!", ru: "Самое профессиональное, достойное и эффективное лечение, которое я когда-либо получала в своей жизни. Администратор была очень услужлива, как и великолепное обслуживание, предоставленное доктором Джордже. Отлично сработано!!" } },
+            { author: "Jevdokija Hodžajeva", meta: "14 reviews", rating: 5, quote: { "se-lat": "Najprofesionalniji, dostojanstveniji i najefikasniji tretman koji sam ikada dobila u životu. Recepcionerka je bila veoma uslužna, kao i izvanredna usluga koju je pružio doktor Đorđe. Svaka čast!!", en: "The most professional, dignified and effective treatment i’ve ever received in my entire life. The receptionist was very helpful, as well as the marvelous service provided by Dr. Đorđe. Well done!!", se: "Најпрофесионалнији, достојанственији и најефикаснији третман који сам икада добила у животу. Рецепционерка је била веома услужна, као и изванредна услуга коју је пружио доктор Ђорђе. Свака част!!", ru: "Самое профессиональное, достойное и эффективное лечение, которое я когда-либо получала в своей жизни. Администратор была очень услужлива, как и великолепное обслуживание, предоставленное доктором Джордже. Отлично сработано!!" } },
         ]
     },
     map: {
         title: { en: "Find Us Easily", "se-lat": "Pronađite Nas Lako", se: "Пронађите Нас Лако", ru: "Найдите Нас Легко" }
     },
     footer: {
-      copyright: { en: `© {year} Gynecological practice Palmotićeva`, "se-lat": `© {year} Ginekološka ordinacija Palmotićeva`, se: `© {year} Гинеколошка ординација Палмотићева`, ru: `© {year} Гинекологическая практика Пальмотичева` },
+      copyright: { en: `© {year} Gynecological practice Palmotićeva`, "se-lat": `© {year} Ginekološka ordinacija Palmotićeva`, se: `© {year} Гинеколошка ординација Палмотићева`, ru: `© {year} Гинекологическая практика Палмотичева` },
       address: { en: "Palmotićeva 33, 11000 Belgrade, Serbia", "se-lat": "Palmotićeva 33, 11000 Beograd, Srbija", se: "Палмотићева 33, 11000 Београд, Србија", ru: "Палмотичева 33, 11000 Белград, Сербия" },
       phones: { en: "Phones: 011 322 60 40, 011 322 69 45", "se-lat": "Telefoni: 011 322 60 40, 011 322 69 45", se: "Телефони: 011 322 60 40, 011 322 69 45", ru: "Телефоны: 011 322 60 40, 011 322 69 45" },
       email: { en: "Email: ordinacija@palmoticeva.com", "se-lat": "Email: ordinacija@palmoticeva.com", se: "Email: ordinacija@palmoticeva.com", ru: "Email: ordinacija@palmoticeva.com" }

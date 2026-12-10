@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import { buttonVariants } from "@/components/ui/button";
 import { useContent } from "@/hooks/use-content";
 import { useLanguage } from "@/context/language-context";
-import { User, FileText, Calendar, MessageSquare, BarChart3, BrainCircuit, FolderKanban, FlaskConical, DatabaseZap, PieChart, Bell, Newspaper, Users, BookOpen } from 'lucide-react';
+import { User, FileText, BarChart3, BrainCircuit, FolderKanban, FlaskConical, PieChart, Bell, Users } from 'lucide-react';
 import { Skeleton } from "../ui/skeleton";
 import { useAuth } from "@/hooks/use-auth";
 
@@ -14,12 +14,9 @@ const contentIds = [
   'profile_nav_profile',
   'profile_nav_results',
   'profile_nav_appointments',
-  'profile_nav_messages',
   'profile_nav_ai_feedback',
   'profile_nav_notifications'
 ];
-
-const WHATSAPP_URL = "https://wa.me/381693226040";
 
 export function MyProfileSidebarNav() {
   const pathname = usePathname();
@@ -28,19 +25,25 @@ export function MyProfileSidebarNav() {
   const { role, userProfile } = useAuth();
   
   const T = (id: string, fallback?: string) => content[id] || fallback || id;
+  const adminLabels =
+    language === 'en'
+      ? { users: 'Users', analytics: 'Analytics', reports: 'Reports' }
+      : language === 'ru'
+      ? { users: 'Пользователи', analytics: 'Аналитика', reports: 'Отчеты' }
+      : language === 'se'
+      ? { users: 'Корисници', analytics: 'Аналитика', reports: 'Извештаји' }
+      : { users: 'Korisnici', analytics: 'Analitika', reports: 'Izveštaji' };
 
   const items = [
     { titleKey: 'profile_nav_profile', href: `/${language}/my-profile`, icon: User, disabled: false, isExternal: false, roles: ['authenticated', 'verified', 'admin'] },
     { titleKey: 'profile_nav_notifications', href: `/${language}/my-profile/notifications`, icon: Bell, disabled: false, isExternal: false, roles: ['authenticated', 'verified', 'admin'], badge: userProfile?.unreadNotifications },
     { titleKey: 'profile_nav_results', href: `/${language}/my-profile/results`, icon: FileText, disabled: false, isExternal: false, roles: ['verified', 'admin'] },
-    { titleKey: 'profile_nav_admin_users', title: 'Korisnici', href: `/${language}/admin`, icon: Users, disabled: false, isExternal: false, roles: ['admin'] },
-    { titleKey: 'admin_nav_articles', title: 'Članci', href: `/${language}/admin/articles`, icon: Newspaper, disabled: false, isExternal: false, roles: ['admin'] },
-    { titleKey: 'profile_nav_analytics', href: `/${language}/admin/analytics`, title: 'Analitika', icon: BarChart3, disabled: false, isExternal: false, roles: ['admin'] },
-    { titleKey: 'profile_nav_reports', href: `/${language}/admin/reports`, title: 'Izveštaji', icon: PieChart, disabled: false, isExternal: false, roles: ['admin'] },
+    { titleKey: 'profile_nav_admin_users', title: adminLabels.users, href: `/${language}/admin`, icon: Users, disabled: false, isExternal: false, roles: ['admin'] },
+    { titleKey: 'profile_nav_analytics', href: `/${language}/admin/analytics`, title: adminLabels.analytics, icon: BarChart3, disabled: false, isExternal: false, roles: ['admin'] },
+    { titleKey: 'profile_nav_reports', href: `/${language}/admin/reports`, title: adminLabels.reports, icon: PieChart, disabled: false, isExternal: false, roles: ['admin'] },
     { titleKey: 'profile_nav_ai_feedback', href: `/${language}/admin/ai-feedback`, icon: BrainCircuit, disabled: false, isExternal: false, roles: ['admin'] },
     { titleKey: 'ai_test_page', href: `/${language}/admin/ai-test`, title: 'AI Test', icon: FlaskConical, disabled: false, isExternal: false, roles: ['admin'] },
     { titleKey: 'storage_manager', href: `/${language}/admin/storage-manager`, title: 'Storage Manager', icon: FolderKanban, disabled: false, isExternal: false, roles: ['admin'] },
-    { titleKey: 'profile_nav_messages', href: WHATSAPP_URL, icon: MessageSquare, disabled: false, isExternal: true, roles: ['authenticated', 'verified', 'admin'] },
   ];
 
   return (

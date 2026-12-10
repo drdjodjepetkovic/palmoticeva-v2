@@ -1,88 +1,121 @@
-// src/components/menstrual-calendar/views/unauthenticated-prompt.tsx
 "use client";
 
 import React from 'react';
 import { useContent } from '@/hooks/use-content';
+import { useLanguage } from '@/context/language-context';
 import { signInWithPopup } from 'firebase/auth';
 import { auth, googleProvider, isConfigured } from '@/lib/firebase/client';
-import { Skeleton } from '@/components/ui/skeleton';
-import { ScrollArea } from '@/components/ui/scroll-area';
-import { Card, CardContent, CardHeader } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Lock, BrainCircuit, HeartPulse, CheckCircle, Smartphone, UserPlus } from 'lucide-react';
+import { Lock, BrainCircuit, HeartPulse, CheckCircle, Smartphone, UserPlus, ArrowRight, CalendarHeart } from 'lucide-react';
 
 const unauthenticatedContentIds = [
-    'unauth_calendar_cta_button',
-    'unauth_calendar_main_title',
-    'unauth_calendar_main_subtitle',
-    'unauth_benefit1_title',
-    'unauth_benefit1_desc',
-    'unauth_benefit2_title',
-    'unauth_benefit2_desc',
-    'unauth_benefit3_title',
-    'unauth_benefit3_desc',
-    'unauth_benefit4_title',
-    'unauth_benefit4_desc',
-    'unauth_benefit5_title',
-    'unauth_benefit5_desc',
-    'unauth_benefit6_title',
-    'unauth_benefit6_desc',
+  'unauth_calendar_cta_button',
+  'unauth_calendar_main_title',
+  'unauth_calendar_main_subtitle',
+  'unauth_benefit1_title',
+  'unauth_benefit1_desc',
+  'unauth_benefit2_title',
+  'unauth_benefit2_desc',
+  'unauth_benefit3_title',
+  'unauth_benefit3_desc',
+  'unauth_benefit4_title',
+  'unauth_benefit4_desc',
+  'unauth_benefit5_title',
+  'unauth_benefit5_desc',
+  'unauth_benefit6_title',
+  'unauth_benefit6_desc',
 ];
 
 export function UnauthenticatedCalendarPrompt() {
-    const { content, loading } = useContent(unauthenticatedContentIds);
-    const T = (id: string, fallback?: string) => loading ? <Skeleton className="h-5 w-3/4" /> : content[id] || fallback || id;
-    const TS = (id: string, className: string = "h-5 w-3/4") => loading ? <Skeleton className={className} /> : content[id] || id;
+  const { language } = useLanguage();
+  const { t } = useContent(unauthenticatedContentIds);
 
-    const handleSignIn = async () => {
-        try {
-            await signInWithPopup(auth, googleProvider);
-        } catch (error: any) {
-            if (error.code !== 'auth/popup-closed-by-user' && error.code !== 'auth/cancelled-popup-request') {
-                console.error("Error signing in with Google: ", error);
-            }
-        }
-    };
-    
-    const benefits = [
-        { icon: <Lock className="h-8 w-8 text-yellow-500" />, titleKey: "unauth_benefit5_title", descriptionKey: "unauth_benefit5_desc" },
-        { icon: <BrainCircuit className="h-8 w-8 text-blue-500" />, titleKey: "unauth_benefit1_title", descriptionKey: "unauth_benefit1_desc" },
-        { icon: <HeartPulse className="h-8 w-8 text-red-500" />, titleKey: "unauth_benefit2_title", descriptionKey: "unauth_benefit2_desc" },
-        { icon: <CheckCircle className="h-8 w-8 text-green-500" />, titleKey: "unauth_benefit3_title", descriptionKey: "unauth_benefit3_desc" },
-        { icon: <Smartphone className="h-8 w-8 text-purple-500" />, titleKey: "unauth_benefit4_title", descriptionKey: "unauth_benefit4_desc" },
-        { icon: <UserPlus className="h-8 w-8 text-cyan-500" />, titleKey: "unauth_benefit6_title", descriptionKey: "unauth_benefit6_desc" },
-    ];
+  const handleSignIn = async () => {
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (error: any) {
+      if (error.code !== 'auth/popup-closed-by-user' && error.code !== 'auth/cancelled-popup-request') {
+        console.error("Error signing in with Google: ", error);
+      }
+    }
+  };
 
-    return (
-        <div className="flex flex-col h-full">
-            <ScrollArea className="flex-1">
-                <div className="container mx-auto px-4 md:px-6 py-8">
-                    <Card className="max-w-4xl mx-auto shadow-2xl">
-                        <CardHeader className="text-center">
-                            <h1 className="text-2xl font-bold">{TS('unauth_calendar_main_title', 'h-8 w-1/2 mx-auto')}</h1>
-                            <div className="text-base text-muted-foreground mt-1">{TS('unauth_calendar_main_subtitle', 'h-4 w-3/4 mx-auto')}</div>
-                        </CardHeader>
-                        <CardContent className="py-6 px-4 md:px-8">
-                            <div className="space-y-6 max-w-2xl mx-auto">
-                                {benefits.map((benefit, index) => (
-                                    <div key={index} className="flex items-center text-center md:text-left gap-4">
-                                        <div className="flex-shrink-0">{benefit.icon}</div>
-                                        <div className="w-full">
-                                            <h3 className="text-lg font-bold">{T(benefit.titleKey)}</h3>
-                                            <div className="text-sm text-muted-foreground mt-1">{T(benefit.descriptionKey)}</div>
-                                        </div>
-                                    </div>
-                                ))}
-                            </div>
-                        </CardContent>
-                    </Card>
-                </div>
-            </ScrollArea>
-             <div className="sticky bottom-16 md:bottom-0 left-0 right-0 p-4 bg-background/80 backdrop-blur-sm border-t z-10">
-                <Button size="lg" className="w-full whitespace-normal h-auto text-lg py-3 px-6 bg-gradient-to-r from-cyan-400 to-violet-500 hover:from-cyan-500 hover:to-violet-600" onClick={handleSignIn} disabled={!isConfigured}>
-                   {T('unauth_calendar_cta_button')}
-                </Button>
-            </div>
+  const benefits = [
+    { icon: Lock, titleKey: "unauth_benefit5_title", descriptionKey: "unauth_benefit5_desc" },
+    { icon: BrainCircuit, titleKey: "unauth_benefit1_title", descriptionKey: "unauth_benefit1_desc" },
+    { icon: HeartPulse, titleKey: "unauth_benefit2_title", descriptionKey: "unauth_benefit2_desc" },
+    { icon: CheckCircle, titleKey: "unauth_benefit3_title", descriptionKey: "unauth_benefit3_desc" },
+    { icon: Smartphone, titleKey: "unauth_benefit4_title", descriptionKey: "unauth_benefit4_desc" },
+    { icon: UserPlus, titleKey: "unauth_benefit6_title", descriptionKey: "unauth_benefit6_desc" },
+  ];
+
+  const signInHint: Record<string, string> = {
+    'se-lat': 'Brza i bezbedna prijava Google nalogom. Besplatno i bez reklama.',
+    se: 'Брза и безбедна пријава Google налогом. Бесплатно и без реклама.',
+    en: 'Fast, private sign-in with your Google account. Free and ad-free.',
+    ru: 'Быстрый и безопасный вход через Google. Бесплатно и без рекламы.',
+  };
+
+  return (
+    <div className="min-h-screen pb-28">
+      <section className="atelier-hero py-8 md:py-10">
+        <div className="container mx-auto max-w-4xl px-4 text-center relative z-10">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 backdrop-blur-sm px-3 py-1 text-[11px] font-medium tracking-wider uppercase text-[#F2C94C] mb-3">
+            <CalendarHeart className="h-3.5 w-3.5" />
+            Palm + Smart Calendar
+          </span>
+          <h1 className="text-[clamp(1.6rem,3.6vw,2.4rem)] font-headline font-normal text-white tracking-tight leading-[1.15]">
+            {t('unauth_calendar_main_title')}
+          </h1>
+          <p className="mt-2.5 text-xs sm:text-sm text-white/80 max-w-2xl mx-auto leading-relaxed">
+            {t('unauth_calendar_main_subtitle')}
+          </p>
         </div>
-    );
+      </section>
+
+      <div className="container mx-auto max-w-4xl px-4 py-8 md:py-10 space-y-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {benefits.map((benefit, index) => {
+            const Icon = benefit.icon;
+            return (
+              <Card key={index} className="atelier-card border-0">
+                <CardContent className="p-5 sm:p-6 flex items-start gap-4">
+                  <div className="w-11 h-11 rounded-xl bg-[#FDF4D7] text-[#003561] flex items-center justify-center shrink-0">
+                    <Icon className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="font-headline text-base font-normal text-[#003561] leading-snug">
+                      {t(benefit.titleKey)}
+                    </h2>
+                    <p className="text-sm text-[#42474f] mt-1 leading-relaxed">
+                      {t(benefit.descriptionKey)}
+                    </p>
+                  </div>
+                </CardContent>
+              </Card>
+            );
+          })}
+        </div>
+
+        <Card className="atelier-card border-0">
+          <CardContent className="p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <p className="text-sm text-[#42474f]">
+              {signInHint[language] || signInHint['se-lat']}
+            </p>
+            <Button
+              size="lg"
+              variant="secondary"
+              className="w-full sm:w-auto shrink-0 font-semibold"
+              onClick={handleSignIn}
+              disabled={!isConfigured()}
+            >
+              {t('unauth_calendar_cta_button')}
+              <ArrowRight className="ml-2 h-4 w-4" />
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
 }

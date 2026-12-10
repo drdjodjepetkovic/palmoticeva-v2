@@ -30,7 +30,7 @@ env:
   - variable: NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID
     value: G-KQXYJHTF90
   - variable: NEXT_PUBLIC_VAPID_KEY
-    value: BNLqFBE5eG05oNCQDFJ4n-1y4Kk9GfJq5lQW4g0p4X6h1s3Y1Z7x6d2m9N8w1t2n2t8Y9c0j0k8J7i6H5g4f3E2d1
+    value: BB6Y7s6GbBcj8kGizhqkVNZTTq_IEJ2UpCyuvQYuMzQd21fgJdMAejSQIGqWUjY24D7gKRA0IeZLUKMUARWS5Kk
 run:
   # The command to build the application.
   # This is an optional field.
@@ -40,7 +40,9 @@ run:
   start: npm run start
   # Set the server timeout to 120 seconds.
   timeoutSeconds: 120
-cron:
-  - schedule: "every day 09:00"
-    uri: /api/cron/check-cycles
-    timezone: "Europe/Belgrade"
+# Napomena za dnevne push notifikacije (kašnjenje ciklusa):
+# Firebase App Hosting ne izvršava `cron:` blok iz apphosting.yaml.
+# Kada budete spremni da uključite automatske notifikacije na LIVE-u:
+# 1. Dodajte secret `cron-secret` u Secret Manager i mapirajte ga kao `CRON_SECRET` ovde.
+# 2. Kreirajte Google Cloud Scheduler HTTP job (0 9 * * *, Europe/Belgrade) ka
+#    https://ginekologija.palmoticeva.com/api/cron/check-cycles sa header-om Authorization: Bearer <CRON_SECRET>.

@@ -7,7 +7,8 @@ import { defaultAboutPageContent } from './content';
 import { defaultContent } from './default-content';
 import { defaultArticlesData } from './content/articles';
 import type { LanguageCode } from '@/types/content';
-import { dbAdmin } from '@/lib/firebase/admin';
+import { fetchPalmLondonPricelist } from './palmlondon-pricelist';
+import { CLINIC_TRUTH } from './clinic-truth';
 
 export async function getAgentContextData(lang: LanguageCode) {
   let pricelistDataForAgent = '';
@@ -16,84 +17,50 @@ export async function getAgentContextData(lang: LanguageCode) {
   let promotionsDataForAgent = '';
 
   try {
-    // --- FETCH FROM FIRESTORE ---
-    const [servicesSnap, faqSnap, kbSnap] = await Promise.all([
-      dbAdmin.collection('services').get(),
-      dbAdmin.collection('faq').get(),
-      dbAdmin.collection('knowledge_base').get()
-    ]);
+    // --- FETCH LIVE PRICELIST FROM PALMOTICEVA.COM (Single Source of Truth) ---
+    // Legacy Firestore `faq` and `knowledge_base` collections are intentionally NOT read
+    // because they contain outdated statements (card payments, false 50% cancellation fee, old Sat hours).
+    const palmPricelist = await fetchPalmLondonPricelist();
 
-    // 1. PRICELIST (Services)
-    if (!servicesSnap.empty) {
-      const categories: Record<string, string[]> = {};
-
-      servicesSnap.forEach(doc => {
-        const data = doc.data();
-        const categoryKey = data.categoryKey || 'Ostalo';
-        const name = data.name?.[lang] ?? data.name?.['se-lat'] ?? data.name?.['se'] ?? 'Usluga';
-        const price = data.price;
-        const desc = data.description?.[lang] ?? data.description?.['se-lat'] ?? '';
-
-        if (name && price) {
-          if (!categories[categoryKey]) categories[categoryKey] = [];
-          categories[categoryKey].push(`- ${name}: ${price}${desc ? ` (${desc})` : ''}`);
-        }
-      });
-
-      pricelistDataForAgent = Object.entries(categories).map(([cat, items]) => {
-        return `\n### ${cat.toUpperCase()}\n${items.join('\n')}`;
-      }).join('');
+    if (palmPricelist.categories.length > 0) {
+      pricelistDataForAgent = palmPricelist.categories
+        .map((cat) => {
+          const catName = cat.category_name[lang] ?? cat.category_name['se-lat'];
+          const items = cat.services
+            .map((s) => {
+              const name = s.name[lang] ?? s.name['se-lat'];
+              const desc = s.description?.[lang] ?? s.description?.['se-lat'] ?? '';
+              return `- ${name}: ${s.price}${desc ? ` (${desc})` : ''}`;
+            })
+            .join('\n');
+          return `\n### ${catName}\n${items}`;
+        })
+        .join('');
     }
-
-    // 2. FAQ
-    if (!faqSnap.empty) {
-      faqDataForAgent = faqSnap.docs.map(doc => {
-        const data = doc.data();
-        const q = data.question?.[lang] ?? data.question?.['se-lat'] ?? '';
-        const a = data.answer?.[lang] ?? data.answer?.['se-lat'] ?? '';
-        return q && a ? `Pitanje: ${q}\nOdgovor: ${a}` : '';
-      }).filter(Boolean).join('\n\n');
-    }
-
-    // 3. KNOWLEDGE BASE (Extra Info)
-    if (!kbSnap.empty) {
-      const kbInfo = kbSnap.docs.map(doc => {
-        const data = doc.data();
-        const content = data.content?.[lang] ?? data.content?.['se-lat'] ?? '';
-        return content ? `[INFO]: ${content}` : '';
-      }).filter(Boolean).join('\n');
-
-      if (kbInfo) {
-        faqDataForAgent += `\n\n### DODATNE INFORMACIJE\n${kbInfo}`;
-      }
-    }
-
   } catch (error) {
-    console.error('Error fetching agent data from Firestore:', error);
-    // Fallback to defaults will happen below if strings are empty
+    console.error('Error fetching live pricelist for agent:', error);
+    // Fallback to defaults will happen below if pricelistDataForAgent is empty
   }
 
-  // --- FALLBACKS (If DB is empty or failed) ---
+  /* ---------- TEAM (Static + LKS licenses from clinic-truth across ALL 4 languages) ---------- */
+  const teamData = defaultAboutPageContent.team.members
+    .map((member) => {
+      const name = member.name[lang] ?? member.name['se-lat'];
+      const canonicalLatinName = (member.name['se-lat'] || name).toLowerCase();
+      const spec = member.specialization[lang] ?? member.specialization['se-lat'];
+      const bio = (member.bio[lang] ?? member.bio['se-lat'])
+        .replace(/\n/g, ' ')
+        .replace(/\*/g, '-');
+      const licenseMatch = CLINIC_TRUTH.doctors.find((d) =>
+        canonicalLatinName.includes(d.id === 'slobodanka' ? 'slobodanka' : 'đorđe')
+      );
 
-  /* ---------- TEAM (Static for now, or fetch if added to DB) ---------- */
-  if (!teamDataForAgent) {
-    const teamData = defaultAboutPageContent.team.members
-      .map((member) => {
-        const name =
-          member.name[lang] ?? member.name['se-lat'];
-        const spec =
-          member.specialization[lang] ?? member.specialization['se-lat'];
-        const bio = (member.bio[lang] ?? member.bio['se-lat'])
-          .replace(/\n/g, ' ')
-          .replace(/\*/g, '-');
-
-        return `Ime: ${name}
+      return `Ime: ${name}${licenseMatch ? ` (Licenca LKS: ${licenseMatch.licenseNumber})` : ''}
 Specijalizacija: ${spec}
 Biografija: ${bio}`;
-      })
-      .join('\n\n');
-    teamDataForAgent = `### TIM LEKARA\n${teamData}`;
-  }
+    })
+    .join('\n\n');
+  teamDataForAgent = `### TIM LEKARA\n${teamData}`;
 
   /* ---------- PRICELIST FALLBACK ---------- */
   if (!pricelistDataForAgent) {
@@ -114,27 +81,39 @@ Biografija: ${bio}`;
       .join('');
   }
 
-  /* ---------- FAQ FALLBACK ---------- */
-  if (!faqDataForAgent) {
-    const faqKeys = Object.keys(defaultContent)
-      .filter(key => key.startsWith('faq') && key.endsWith('_q'))
-      .map(key => key.replace('_q', ''));
+  /* ---------- VERIFIED FAQ + OFFICIAL CLINIC POLICIES (Single Source of Truth) ---------- */
+  const faqKeys = Object.keys(defaultContent)
+    .filter((key) => key.startsWith('faq') && key.endsWith('_q'))
+    .map((key) => key.replace('_q', ''));
 
-    faqDataForAgent = faqKeys
-      .map((key) => {
-        const q =
-          defaultContent[`${key}_q`]?.[lang] ??
-          defaultContent[`${key}_q`]?.['se-lat'] ??
-          '';
-        const a =
-          defaultContent[`${key}_a`]?.[lang] ??
-          defaultContent[`${key}_a`]?.['se-lat'] ??
-          '';
-        return q && a ? `Pitanje: ${q}\nOdgovor: ${a}` : '';
-      })
-      .filter(Boolean)
-      .join('\n\n');
-  }
+  const curatedFaq = faqKeys
+    .map((key) => {
+      const q =
+        defaultContent[`${key}_q`]?.[lang] ??
+        defaultContent[`${key}_q`]?.['se-lat'] ??
+        '';
+      const a =
+        defaultContent[`${key}_a`]?.[lang] ??
+        defaultContent[`${key}_a`]?.['se-lat'] ??
+        '';
+      return q && a ? `Pitanje: ${q}\nOdgovor: ${a}` : '';
+    })
+    .filter(Boolean)
+    .join('\n\n');
+
+  const verifiedClinicFacts = [
+    `### ZVANIČNE INFORMACIJE ORDINACIJE (CLINIC TRUTH)`,
+    `- Adresa: ${CLINIC_TRUTH.address.street}, ${CLINIC_TRUTH.address.postalCode} ${CLINIC_TRUTH.address.city}`,
+    `- Telefoni za zakazivanje i informacije: ${CLINIC_TRUTH.phones.primaryDisplay} i ${CLINIC_TRUTH.phones.altDisplay}`,
+    `- Email: ${CLINIC_TRUTH.email}`,
+    `- Radno vreme: Ponedeljak–Petak ${CLINIC_TRUTH.hours.monFri}, Subota ${CLINIC_TRUTH.hours.sat}, Nedelja: ${CLINIC_TRUTH.hours.sun}`,
+    `- Način plaćanja: ${CLINIC_TRUTH.paymentPolicy}. Ordinacija NE prima platne kartice.`,
+    `- Otkazivanje ili promena termina: Ne naplaćuje se nikakva naknada za otkazivanje termina. Molimo pacijentkinje da nas blagovremeno obaveste pozivom na ${CLINIC_TRUTH.phones.primaryDisplay}.`,
+    `- Zakazivanje termina: Isključivo putem stranice za online zakazivanje (/appointments) ili telefonom na ${CLINIC_TRUTH.phones.primaryDisplay}. Ne zakazujemo termine putem WhatsApp-a.`,
+    `- Verifikacija naloga i PDF nalazi: Pacijentkinje mogu poslati zahtev za verifikaciju direktno u Palm + aplikaciji (u sekciji Moj profil ili na početnoj strani), nakon čega im ordinacija otključava pristup PDF nalazima.`,
+  ].join('\n');
+
+  faqDataForAgent = `${verifiedClinicFacts}\n\n${curatedFaq}`;
 
   /* ---------- PROMOTIONS (Static for now) ---------- */
   const promotions = [

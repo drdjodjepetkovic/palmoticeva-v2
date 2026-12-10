@@ -1,15 +1,15 @@
-
 "use client";
 
 import Link from "next/link";
-import React, { useState } from "react";
+import React from "react";
+import { usePathname } from "next/navigation";
 import { signInWithPopup, signOut } from "firebase/auth";
 import { auth, googleProvider, isConfigured } from "@/lib/firebase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { useContent } from "@/hooks/use-content";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { LogIn, LogOut, User, BadgeCheck, CalendarDays } from "lucide-react";
+import { LogIn, LogOut, User, BadgeCheck, Shield } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -21,27 +21,38 @@ import {
 import { Skeleton } from "./ui/skeleton";
 import LanguageSwitcher from "./language-switcher";
 import { useLanguage } from "@/context/language-context";
-import { Tooltip, TooltipProvider, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 
-
-// Define the content IDs for this component
 const contentIds = [
   'header_brand',
+  'header_nav_home',
+  'header_nav_calendar',
+  'header_nav_pricelist',
+  'header_nav_appointments',
   'header_nav_profile',
   'header_nav_admin',
   'header_button_signin',
   'header_menu_logout',
-  'header_nav_about_us',
-  'header_nav_pricelist',
-  'header_nav_calendar',
 ];
 
-const NavLink = ({ href, children }: { href: string; children: React.ReactNode; }) => {
+const NavLink = ({ href, children }: { href: string; children: React.ReactNode }) => {
   const { language } = useLanguage();
-  const fullHref = `/${language}${href}`;
+  const pathname = usePathname();
+  const fullHref = href === '/' ? `/${language}` : `/${language}${href}`;
+  const isActive =
+    href === '/'
+      ? pathname === `/${language}` || pathname === `/${language}/`
+      : pathname.startsWith(fullHref);
 
   return (
-    <Link href={fullHref} className="transition-colors hover:text-primary text-sm font-medium">
+    <Link
+      href={fullHref}
+      aria-current={isActive ? 'page' : undefined}
+      className={`text-sm font-medium transition-colors whitespace-nowrap py-1 border-b-2 no-underline ${
+        isActive
+          ? 'text-white border-[#F2C94C]'
+          : 'text-white/80 hover:text-white border-transparent'
+      }`}
+    >
       {children}
     </Link>
   );
@@ -49,13 +60,8 @@ const NavLink = ({ href, children }: { href: string; children: React.ReactNode; 
 
 export default function Header() {
   const { user, userProfile, role, loading: authLoading } = useAuth();
-  const { content, loading: contentLoading } = useContent(contentIds);
+  const { t } = useContent(contentIds);
   const { language } = useLanguage();
-
-  const T = (id: string) => {
-    if (contentLoading) return <Skeleton className="h-4 w-20 inline-block" />;
-    return content[id] || `[${id}]`;
-  };
 
   const handleSignIn = async () => {
     try {
@@ -76,96 +82,132 @@ export default function Header() {
   };
 
   const getInitials = (name?: string | null) => {
-    if (!name) return 'U';
-    return name.split(' ').map(n => n[0]).join('');
-  }
+    if (!name) return 'P';
+    return name
+      .split(' ')
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((n) => n[0])
+      .join('')
+      .toUpperCase();
+  };
+
+  const signInLabel =
+    language === 'en' ? 'Sign in' : language === 'ru' ? 'Войти' : language === 'se' ? 'Пријава' : 'Prijava';
+  const mainNavAria =
+    language === 'en'
+      ? 'Main navigation'
+      : language === 'ru'
+      ? 'Основная навигация'
+      : language === 'se'
+      ? 'Главна навигација'
+      : 'Glavna navigacija';
+  const verifiedAria =
+    language === 'en'
+      ? 'Verified patient'
+      : language === 'ru'
+      ? 'Верифицированная пациентка'
+      : language === 'se'
+      ? 'Верификована пацијенткиња'
+      : 'Verifikovana pacijentkinja';
 
   return (
-    <>
-    {/* 2026-04-18 — header navy bar usaglašen sa palmoticeva.com (PalmLondon TopBar):
-        bg-primary (lc-navy), beli tekst, PALMOTIĆEVA logotip + WebP ikonica.
-        Funkcionalnost (sticky, dropdown, login, lang) — netaknuta. */}
-    <header className="bg-primary border-b border-white/10 sticky top-0 z-50">
-      <div className="container mx-auto flex h-16 items-center justify-between px-4 md:px-6">
-        <div className="flex items-center gap-6">
-            {/* 2026-04-18 — logo ikonica uklonjena po korisnikovom zahtevu; ostaje samo PALMOTIĆEVA wordmark. */}
-            <Link href={`/${language}/`} className="flex items-center font-bold text-lg no-underline">
-              <span className="font-body text-primary-foreground text-[18px] md:text-[20px] font-medium tracking-[0.1em] uppercase whitespace-nowrap">{T('header_brand')} +</span>
-            </Link>
+    <header className="bg-[#003561] border-b border-white/10 sticky top-0 z-50">
+      <div className="container mx-auto flex h-16 items-center justify-between px-4 md:px-6 max-w-5xl">
+        <div className="flex items-center gap-7">
+          <Link href={`/${language}`} className="flex items-center font-bold text-lg no-underline">
+            <span className="font-body text-white text-[17px] md:text-[19px] font-medium tracking-[0.12em] uppercase whitespace-nowrap">
+              {t('header_brand') || 'Palmotićeva'} +
+            </span>
+          </Link>
+
+          <nav aria-label={mainNavAria} className="hidden md:flex items-center gap-5">
+            <NavLink href="/">{t('header_nav_home') || 'Početna'}</NavLink>
+            <NavLink href="/menstrual-calendar">{t('header_nav_calendar') || 'Kalendar'}</NavLink>
+            <NavLink href="/pricelist">{t('header_nav_pricelist') || 'Cenovnik'}</NavLink>
+            <NavLink href="/appointments">{t('header_nav_appointments') || 'Zakazivanje'}</NavLink>
+            {user && <NavLink href="/my-profile">{t('header_nav_profile') || 'Moj profil'}</NavLink>}
+          </nav>
         </div>
-        <div className="flex items-center gap-2 md:gap-4">
-          {user && (
-             <Button asChild variant="outline" className="bg-transparent text-primary-foreground border-white/30 hover:bg-white/10 hover:text-primary-foreground">
-              <Link href={`/${language}/menstrual-calendar`} className="gap-2">
-                <CalendarDays className="h-4 w-4" />
-                <span className="hidden sm:inline">{T('header_nav_calendar')}</span>
-              </Link>
-            </Button>
-          )}
+
+        <div className="flex items-center gap-2.5">
           <LanguageSwitcher />
+
           {authLoading ? (
-             <Skeleton className="h-10 w-10 rounded-full" />
+            <Skeleton className="h-9 w-9 rounded-full bg-white/15" />
           ) : user ? (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" className="relative h-10 w-10 rounded-full text-primary-foreground hover:bg-white/10 hover:text-primary-foreground">
-                  <Avatar className="h-10 w-10">
-                    <AvatarImage src={userProfile?.photoURL || ''} alt={userProfile?.displayName || ''} />
-                    <AvatarFallback>{getInitials(userProfile?.displayName)}</AvatarFallback>
+                <button
+                  type="button"
+                  aria-label={t('header_nav_profile') || 'Moj profil'}
+                  className="relative h-9 w-9 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2C94C] transition-transform active:scale-95"
+                >
+                  <Avatar className="h-9 w-9 ring-2 ring-white/25">
+                    <AvatarImage
+                      src={userProfile?.photoURL || user.photoURL || ''}
+                      alt={userProfile?.displayName || 'Profil'}
+                      referrerPolicy="no-referrer"
+                    />
+                    <AvatarFallback className="bg-[#004980] text-white text-xs font-semibold">
+                      {getInitials(userProfile?.displayName || user.displayName)}
+                    </AvatarFallback>
                   </Avatar>
                   {(role === 'verified' || role === 'admin') && (
-                    <BadgeCheck className="absolute bottom-0 right-0 h-5 w-5 text-blue-500 bg-card rounded-full p-0.5" />
+                    <BadgeCheck
+                      className="absolute -bottom-0.5 -right-0.5 h-4 w-4 text-[#2563EB] bg-white rounded-full p-[1px] shadow-sm"
+                      aria-label={verifiedAria}
+                    />
                   )}
-                </Button>
+                </button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent className="w-56" align="end" forceMount>
+              <DropdownMenuContent className="w-56 rounded-xl shadow-atelier-hover border-0" align="end" forceMount>
                 <DropdownMenuLabel className="font-normal">
                   <div className="flex flex-col space-y-1">
-                    <p className="text-sm font-medium leading-none">{userProfile?.displayName}</p>
-                    <p className="text-xs leading-none text-muted-foreground">{userProfile?.email}</p>
+                    <p className="text-sm font-semibold leading-none text-[#003561]">
+                      {userProfile?.displayName || user.displayName}
+                    </p>
+                    <p className="text-xs leading-none text-muted-foreground">
+                      {userProfile?.email || user.email}
+                    </p>
                   </div>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
-                  {(role === 'authenticated' || role === 'verified' || role === 'admin') && (
-                    <DropdownMenuItem asChild>
-                       <Link href={`/${language}/my-profile`} className="w-full">
-                          <User className="mr-2 h-4 w-4" />
-                          <span>{T('header_nav_profile')}</span>
-                       </Link>
-                    </DropdownMenuItem>
-                  )}
-                  {role === 'admin' && (
-                     <DropdownMenuItem asChild>
-                       <Link href={`/${language}/admin`} className="w-full">
-                         <span>{T('header_nav_admin')}</span>
-                       </Link>
-                    </DropdownMenuItem>
-                  )}
+                <DropdownMenuItem asChild>
+                  <Link href={`/${language}/my-profile`} className="w-full cursor-pointer">
+                    <User className="mr-2 h-4 w-4 text-[#003561]" />
+                    <span>{t('header_nav_profile') || 'Moj profil'}</span>
+                  </Link>
+                </DropdownMenuItem>
+                {role === 'admin' && (
+                  <DropdownMenuItem asChild>
+                    <Link href={`/${language}/admin`} className="w-full cursor-pointer">
+                      <Shield className="mr-2 h-4 w-4 text-[#007A82]" />
+                      <span>{t('header_nav_admin') || 'Admin'}</span>
+                    </Link>
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={handleSignOut}>
+                <DropdownMenuItem onClick={handleSignOut} className="cursor-pointer">
                   <LogOut className="mr-2 h-4 w-4" />
-                  <span>{T('header_menu_logout')}</span>
+                  <span>{t('header_menu_logout') || 'Odjava'}</span>
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           ) : (
-             <TooltipProvider>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button onClick={handleSignIn} disabled={!isConfigured} variant="default" size="icon" className="bg-accent text-accent-foreground hover:bg-accent/90">
-                    <LogIn />
-                    <span className="sr-only">{T('header_button_signin')}</span>
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>
-                  <p>{T('header_button_signin')}</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
+            <Button
+              onClick={handleSignIn}
+              disabled={!isConfigured()}
+              variant="secondary"
+              size="sm"
+              className="h-9 rounded-full px-3.5 text-xs font-semibold gap-1.5"
+            >
+              <LogIn className="h-3.5 w-3.5" />
+              <span>{signInLabel}</span>
+            </Button>
           )}
         </div>
       </div>
     </header>
-    </>
   );
 }

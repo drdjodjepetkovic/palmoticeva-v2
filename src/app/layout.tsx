@@ -2,6 +2,7 @@
 "use client";
 
 import './globals.css';
+import { usePathname } from 'next/navigation';
 import { LanguageProvider, useLanguage } from '@/context/language-context';
 import { AuthProvider } from '@/context/auth-context';
 import { Toaster } from '@/components/ui/toaster';
@@ -15,11 +16,12 @@ import SplashScreen from '@/components/layout/splash-screen';
 import { EventBusProvider } from '@/context/event-bus-context';
 import { UserInteractionHub } from '@/components/user-interaction-hub';
 import { PwaInstallToast } from '@/components/pwa-install-toast';
+import { CLINIC_TRUTH, getYearsOfExperience } from '@/lib/data/clinic-truth';
 
 
 // 2026-04-18 — fontovi usaglašeni sa palmoticeva.com (PalmLondon repo): Outfit za body, Roboto Slab za naslove.
 const inter = Outfit({
-  subsets: ['latin'],
+  subsets: ['latin', 'latin-ext'],
   variable: '--font-body',
   display: 'swap',
 });
@@ -39,31 +41,51 @@ const pressStart2P = Press_Start_2P({
 });
 
 
-const APP_NAME = "Ginekologija Palmotićeva";
+const YEARS_OF_EXPERIENCE = getYearsOfExperience();
+const APP_NAME = "Palm +";
+const APP_TITLE = `Ginekologija Palmotićeva | ${YEARS_OF_EXPERIENCE} godina poverenja i savremene nege`;
 const APP_DESCRIPTION = "Ginekološka ordinacija Palmotićeva u centru Beograda: pregledi, vođenje trudnoće, histeroskopija, laparoskopija i estetska ginekologija uz savremenu tehnologiju.";
-const APP_URL = "https://ginekologija.palmoticeva.com";
-const OG_IMAGE_URL = "https://firebasestorage.googleapis.com/v0/b/palmoticeva-portal.firebasestorage.app/o/images%2Fog-image.jpg?alt=media&token=d309944a-579c-44a3-9562-b915606e3009";
+const APP_URL = CLINIC_TRUTH.siteUrl;
+const OG_IMAGE_URL = "https://firebasestorage.googleapis.com/v0/b/palmoticeva-portal.firebasestorage.app/o/images%2Fpalmoticeva-cekaonica-mural.png?alt=media";
 
 const jsonLd = {
   "@context": "https://schema.org",
   "@type": "MedicalClinic",
+  "@id": `${APP_URL}/#clinic`,
   "name": "Ginekološka ordinacija Palmotićeva",
   "description": APP_DESCRIPTION,
   "url": APP_URL,
-  "logo": "https://firebasestorage.googleapis.com/v0/b/palmoticeva-portal.firebasestorage.app/o/pwa%2Ficon-512x512.png?alt=media",
+  "sameAs": [CLINIC_TRUTH.mainSiteUrl],
+  "logo": "https://ginekologija.palmoticeva.com/pwa/icon-512x512.png",
   "image": OG_IMAGE_URL,
-  "telephone": "+381113226040",
+  "telephone": [
+    CLINIC_TRUTH.phones.primaryRaw,
+    CLINIC_TRUTH.phones.altRaw,
+  ],
+  "email": CLINIC_TRUTH.email,
+  "foundingDate": String(CLINIC_TRUTH.foundedYear),
   "address": {
     "@type": "PostalAddress",
-    "streetAddress": "Palmotićeva 33",
-    "addressLocality": "Beograd",
-    "postalCode": "11000",
-    "addressCountry": "RS"
+    "streetAddress": CLINIC_TRUTH.address.street,
+    "addressLocality": CLINIC_TRUTH.address.city,
+    "postalCode": CLINIC_TRUTH.address.postalCode,
+    "addressCountry": CLINIC_TRUTH.address.country,
+  },
+  "geo": {
+    "@type": "GeoCoordinates",
+    "latitude": CLINIC_TRUTH.address.geo.lat,
+    "longitude": CLINIC_TRUTH.address.geo.lng,
   },
   "founder": {
-    "@type": "Person",
-    "name": "Mr sci. med. Slobodanka Petković"
+    "@type": "Physician",
+    "name": CLINIC_TRUTH.doctors[0].fullName,
+    "identifier": `LKS ${CLINIC_TRUTH.doctors[0].licenseNumber}`,
   },
+  "employee": CLINIC_TRUTH.doctors.map((doc) => ({
+    "@type": "Physician",
+    "name": doc.fullName,
+    "identifier": `LKS ${doc.licenseNumber}`,
+  })),
   "openingHoursSpecification": [
     {
       "@type": "OpeningHoursSpecification",
@@ -85,7 +107,7 @@ const jsonLd = {
     }
   ],
   "priceRange": "$$$",
-  "medicalSpecialty": ["Gynecology", "Obstetrics", "Infertility"],
+  "medicalSpecialty": ["https://schema.org/Gynecologic", "https://schema.org/Obstetric"],
   "availableService": [
     { "@type": "MedicalProcedure", "name": "Histeroskopija" },
     { "@type": "MedicalProcedure", "name": "Laparoskopija" },
@@ -97,24 +119,36 @@ const jsonLd = {
     { "@type": "MedicalTest", "name": "Ultrazvučni pregled" }
   ],
   "isAcceptingNewPatients": true,
-  "paymentAccepted": ["Cash", "Credit Card"],
-  "currenciesAccepted": "RSD",
+  "paymentAccepted": ["Cash"],
+  "currenciesAccepted": CLINIC_TRUTH.currenciesAccepted,
   "knowsAbout": ["Women's Health", "Pregnancy", "Menopause", "Infertility"]
 };
 
 function RootLayoutContent({ children }: { children: React.ReactNode }) {
   const { language } = useLanguage();
+  const pathname = usePathname();
+  const canonicalUrl = `${APP_URL}${!pathname || pathname === '/' ? '/se-lat' : pathname}`;
   // 2026-04-18 — favicon sada dolazi iz lokalnog `src/app/favicon.ico` (Next.js App Router auto-pickup), kopiran iz PalmLondon repo-a.
   // Stari Firebase Storage URL ostavljen u istoriji za rollback ako bude trebalo.
   const iconUrl = "/favicon.ico";
+  const htmlLang =
+    language === 'se-lat'
+      ? 'sr-Latn'
+      : language === 'se'
+      ? 'sr-Cyrl'
+      : language === 'en'
+      ? 'en'
+      : language === 'ru'
+      ? 'ru'
+      : 'sr-Latn';
 
   return (
-    <html lang={language} suppressHydrationWarning>
+    <html lang={htmlLang} suppressHydrationWarning>
       <head>
         {/* --- CORE METADATA --- */}
-        <title>{`Ginekologija Palmotićeva | 27 godina poverenja i savremene nege`}</title>
+        <title>{APP_TITLE}</title>
         <meta name="description" content={APP_DESCRIPTION} />
-        <link rel="canonical" href={APP_URL} />
+        <link rel="canonical" href={canonicalUrl} />
 
         {/* --- PWA & APP METADATA --- */}
         <meta name="application-name" content={APP_NAME} />
@@ -127,6 +161,8 @@ function RootLayoutContent({ children }: { children: React.ReactNode }) {
 
         {/* --- FAVICONS & APPLE SPECIFIC ICONS --- */}
         <link rel="icon" type="image/x-icon" href={iconUrl} />
+        <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png" />
+        <link rel="icon" type="image/png" sizes="192x192" href="/pwa/icon-192x192.png" />
         <link rel="apple-touch-icon" href="/pwa/apple-touch-icon.png" />
         <link rel="apple-touch-icon" sizes="152x152" href="/pwa/icon-152x152.png" />
         <link rel="apple-touch-icon" sizes="167x167" href="/pwa/icon-167x167.png" />
@@ -146,18 +182,18 @@ function RootLayoutContent({ children }: { children: React.ReactNode }) {
         <link rel="apple-touch-startup-image" media="screen and (device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="/pwa/splash/apple-splash-750-1334.png" />
 
         {/* --- THEME & VIEWPORT --- */}
-        <meta name="theme-color" content="#FFFFFF" />
+        <meta name="theme-color" content="#003561" />
         <meta name="viewport" content="initial-scale=1, viewport-fit=cover, width=device-width" />
 
         {/* --- SOCIAL MEDIA & SEO (OPEN GRAPH / TWITTER CARDS) --- */}
         <meta property="og:type" content="website" />
-        <meta property="og:url" content={APP_URL} />
-        <meta property="og:title" content={`Ginekologija Palmotićeva | 27 godina poverenja i savremene nege`} />
+        <meta property="og:url" content={canonicalUrl} />
+        <meta property="og:title" content={APP_TITLE} />
         <meta property="og:description" content={APP_DESCRIPTION} />
         <meta property="og:image" content={OG_IMAGE_URL} />
 
         <meta name="twitter:card" content="summary_large_image" />
-        <meta name="twitter:title" content={`Ginekologija Palmotićeva | 27 godina poverenja i savremene nege`} />
+        <meta name="twitter:title" content={APP_TITLE} />
         <meta name="twitter:description" content={APP_DESCRIPTION} />
         <meta name="twitter:image" content={OG_IMAGE_URL} />
 
@@ -165,11 +201,11 @@ function RootLayoutContent({ children }: { children: React.ReactNode }) {
         <Script
           id="json-ld"
           type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c') }}
         />
       </head>
       <body className={cn(
-        "min-h-screen bg-background text-foreground antialiased",
+        "theme-london min-h-screen bg-background text-foreground antialiased",
         inter.variable,
         headlineFont.variable,
         pressStart2P.variable
