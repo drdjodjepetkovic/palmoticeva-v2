@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { format } from 'date-fns';
 import { enUS, sr, srLatn, ru, type Locale } from 'date-fns/locale';
 import { Stethoscope, Printer, Copy, Check, MessageCircle } from 'lucide-react';
@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/hooks/use-auth';
+import { useToast } from '@/hooks/use-toast';
 import { useEventBus } from '@/context/event-bus-context';
 import { UserEventType } from '@/lib/events';
 import { logAnalyticsEvent } from '@/lib/firebase/client';
@@ -93,6 +94,8 @@ const REPORT_COPY: Record<
     printPdf: string;
     copyText: string;
     copied: string;
+    copyFailedTitle: string;
+    copyFailedDesc: string;
     daysUnit: string;
     ongoing: string;
     trackingGap: string;
@@ -120,6 +123,8 @@ const REPORT_COPY: Record<
     printPdf: 'Štampaj / PDF',
     copyText: 'Kopiraj tekst',
     copied: 'Kopirano!',
+    copyFailedTitle: 'Kopiranje nije uspelo',
+    copyFailedDesc: 'Izaberite i kopirajte izveštaj ručno ili koristite dugme Štampaj / PDF.',
     daysUnit: 'dana',
     ongoing: 'u toku',
     trackingGap: 'pauza u unosu',
@@ -146,6 +151,8 @@ const REPORT_COPY: Record<
     printPdf: 'Штампај / ПДФ',
     copyText: 'Копирај текст',
     copied: 'Копирано!',
+    copyFailedTitle: 'Копирање није успело',
+    copyFailedDesc: 'Изаберите и копирајте извештај ручно или користите дугме Штампај / ПДФ.',
     daysUnit: 'дана',
     ongoing: 'у току',
     trackingGap: 'пауза у уносу',
@@ -172,6 +179,8 @@ const REPORT_COPY: Record<
     printPdf: 'Print / PDF',
     copyText: 'Copy summary',
     copied: 'Copied!',
+    copyFailedTitle: 'Could not copy automatically',
+    copyFailedDesc: 'Please use Print / PDF or share via WhatsApp.',
     daysUnit: 'days',
     ongoing: 'ongoing',
     trackingGap: 'tracking gap',
@@ -198,6 +207,8 @@ const REPORT_COPY: Record<
     printPdf: 'Печать / PDF',
     copyText: 'Копировать текст',
     copied: 'Скопировано!',
+    copyFailedTitle: 'Не удалось скопировать',
+    copyFailedDesc: 'Воспользуйтесь кнопкой Печать / PDF или отправкой в WhatsApp.',
     daysUnit: 'дн.',
     ongoing: 'идет',
     trackingGap: 'пауза в записях',
@@ -221,13 +232,33 @@ export function GynecologistReportDialog({
   language: LanguageCode;
 }) {
   const { user, userProfile } = useAuth();
+  const { toast } = useToast();
   const { emit } = useEventBus();
+  const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const langKey: LanguageCode = language in REPORT_COPY ? language : 'se-lat';
   const copy = REPORT_COPY[langKey];
   const locale = localeMap[langKey];
-  const today = getTodayBelgrade();
+  const today = useMemo(() => getTodayBelgrade(), []);
+
+  useEffect(() => {
+    if (open) {
+      document.body.classList.add('printing-clinical-report');
+    } else {
+      document.body.classList.remove('printing-clinical-report');
+    }
+    return () => {
+      document.body.classList.remove('printing-clinical-report');
+    };
+  }, [open]);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+    };
+  }, []);
 
   const patientName = userProfile?.displayName || user?.displayName || '—';
 
@@ -257,8 +288,16 @@ export function GynecologistReportDialog({
         }
 
         const bleedLabel = meta.isActuallyOngoing
-          ? `${meta.bleedingDays}. ${copy.daysUnit === 'days' ? 'day' : 'dan'}`
-          : `${meta.isEstimatedEnd ? '~' : ''}${meta.bleedingDays}d`;
+          ? langKey === 'en'
+            ? `Day ${meta.bleedingDays}`
+            : langKey === 'ru'
+            ? `${meta.bleedingDays}-й день`
+            : langKey === 'se'
+            ? `${meta.bleedingDays}. дан`
+            : `${meta.bleedingDays}. dan`
+          : `${meta.isEstimatedEnd ? '~' : ''}${meta.bleedingDays}${
+              langKey === 'ru' ? ' д.' : langKey === 'se' ? 'д' : 'd'
+            }`;
 
         return {
           id: cycle.id,
@@ -276,14 +315,15 @@ export function GynecologistReportDialog({
     const hasAnyEstimated = rows.some((r) => r.isEstimatedEnd);
     const lastPeriodDateStr = rows[0]?.startFormatted || '—';
 
-    // Aggregate symptoms logged in last 90 days
+    // Aggregate symptoms logged in last 90 days (excluding future dates)
     const symptomCounts: Record<string, number> = {};
     const labels = SYMPTOM_LABELS[langKey];
     Object.values(dailyEvents || {}).forEach((ev) => {
       if (!ev?.date) return;
       const evDate = new Date(`${ev.date}T12:00:00Z`);
       if (isNaN(evDate.getTime())) return;
-      if (Math.abs(diffCalendarDays(today, evDate)) > 90) return;
+      const ageDays = diffCalendarDays(today, evDate);
+      if (ageDays < 0 || ageDays > 90) return;
       Object.entries(ev).forEach(([key, val]) => {
         if (val === true && key !== 'id' && key !== 'date' && labels[key]) {
           symptomCounts[labels[key]] = (symptomCounts[labels[key]] || 0) + 1;
@@ -319,6 +359,7 @@ export function GynecologistReportDialog({
       `${copy.symptomsHeading}: ${
         summary.symptomSummary.length > 0 ? summary.symptomSummary.join(', ') : copy.noSymptoms
       }`,
+      ...(summary.hasAnyEstimated ? ['', copy.estimatedNote] : []),
     ];
     return lines.join('\n');
   }, [copy, patientName, today, summary, avgCycleLength, avgPeriodLength]);
@@ -331,24 +372,55 @@ export function GynecologistReportDialog({
   };
 
   const handleCopy = async () => {
+    let success = false;
     try {
-      await navigator.clipboard.writeText(plainTextReport);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(plainTextReport);
+        success = true;
+      }
+    } catch {
+      success = false;
+    }
+
+    if (!success) {
+      try {
+        const textarea = document.createElement('textarea');
+        textarea.value = plainTextReport;
+        textarea.setAttribute('readonly', '');
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        success = document.execCommand('copy');
+        document.body.removeChild(textarea);
+      } catch {
+        success = false;
+      }
+    }
+
+    if (success) {
       setCopied(true);
       logAnalyticsEvent('gynecologist_report_shared', { method: 'copy', language: langKey });
       emit(UserEventType.MascotReact, { mood: 'wink', tip: copy.sentWinkTip, durationMs: 3500 });
-      setTimeout(() => setCopied(false), 2500);
-    } catch {
-      // Clipboard blocked in some WebViews
+      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = setTimeout(() => setCopied(false), 2500);
+    } else {
+      toast({
+        variant: 'destructive',
+        title: copy.copyFailedTitle,
+        description: copy.copyFailedDesc,
+      });
     }
   };
 
   const handlePrint = () => {
     logAnalyticsEvent('gynecologist_report_shared', { method: 'print', language: langKey });
+    document.body.classList.add('printing-clinical-report');
     window.print();
   };
 
   return (
-    <Dialog>
+    <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <button
           type="button"
@@ -371,7 +443,7 @@ export function GynecologistReportDialog({
         </button>
       </DialogTrigger>
 
-      <DialogContent className="max-w-lg w-[calc(100vw-1.5rem)] max-h-[88vh] overflow-y-auto rounded-2xl border-0 p-5 sm:p-6">
+      <DialogContent className="printable-clinical-report max-w-lg w-[calc(100vw-1.5rem)] max-h-[88vh] overflow-y-auto rounded-2xl border-0 p-5 sm:p-6">
         <DialogHeader className="text-left">
           <DialogTitle className="font-headline text-xl font-normal text-[#003561]">
             {copy.dialogTitle}

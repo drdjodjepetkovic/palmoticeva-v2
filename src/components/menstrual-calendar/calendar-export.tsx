@@ -14,7 +14,16 @@ const contentIds = [
   'calendar_export_fertile',
   'calendar_export_period',
   'calendar_export_subtitle',
+  'calendar_export_google',
+  'calendar_export_ics',
 ];
+
+const EXPORT_ERRORS: Record<string, { title: string; fallback: string }> = {
+  'se-lat': { title: 'Greška pri izvozu', fallback: 'Izvoz kalendara nije uspeo.' },
+  se: { title: 'Грешка при извозу', fallback: 'Извоз календара није успео.' },
+  en: { title: 'Export error', fallback: 'Could not export calendar.' },
+  ru: { title: 'Ошибка экспорта', fallback: 'Не удалось экспортировать календарь.' },
+};
 
 const GOOGLE_ICON_URL =
   'https://firebasestorage.googleapis.com/v0/b/palmoticeva-portal.firebasestorage.app/o/images%2Fgoogle.jpg?alt=media&token=42d1844b-4c5c-4340-98b6-3b603d6d06d3';
@@ -33,8 +42,9 @@ export function CalendarExport({ cycles, avgCycleLength, avgPeriodLength }: Cale
   const { content, loading: contentLoading } = useContent(contentIds);
 
   const [loadingExport, setLoadingExport] = useState<string | null>(null);
+  const errCopy = EXPORT_ERRORS[language] || EXPORT_ERRORS['se-lat'];
 
-  const t = (key: string) => content[key] || `[${key}]`;
+  const t = (key: string, fallback?: string) => content[key] || fallback || key;
 
   const handleExport = async (
     exportType: 'google-period' | 'google-fertile' | 'ics-period' | 'ics-fertile'
@@ -67,14 +77,14 @@ export function CalendarExport({ cycles, avgCycleLength, avgPeriodLength }: Cale
           document.body.appendChild(a);
           a.click();
           document.body.removeChild(a);
-          URL.revokeObjectURL(urlToOpen);
+          setTimeout(() => URL.revokeObjectURL(urlToOpen), 1000);
         } else {
           throw new Error('Could not generate ICS file.');
         }
       }
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Greška pri izvozu.';
-      toast({ variant: 'destructive', title: 'Greška pri izvozu', description: message });
+      const message = error instanceof Error ? error.message : errCopy.fallback;
+      toast({ variant: 'destructive', title: errCopy.title, description: message });
     } finally {
       setLoadingExport(null);
     }
@@ -101,7 +111,7 @@ export function CalendarExport({ cycles, avgCycleLength, avgPeriodLength }: Cale
           ) : (
             <Image src={GOOGLE_ICON_URL} alt="Google Calendar" width={20} height={20} />
           )}
-          Google Kalendar
+          {t('calendar_export_google', 'Google Calendar')}
         </Button>
         <Button
           variant="outline"
@@ -114,7 +124,7 @@ export function CalendarExport({ cycles, avgCycleLength, avgPeriodLength }: Cale
           ) : (
             <Image src={APPLE_ICON_URL} alt="Apple Calendar" width={20} height={20} />
           )}
-          Apple / Outlook
+          {t('calendar_export_ics', 'Apple / Outlook')}
         </Button>
       </div>
       <div className="space-y-3">
@@ -136,7 +146,7 @@ export function CalendarExport({ cycles, avgCycleLength, avgPeriodLength }: Cale
           ) : (
             <Image src={GOOGLE_ICON_URL} alt="Google Calendar" width={20} height={20} />
           )}
-          Google Kalendar
+          {t('calendar_export_google', 'Google Calendar')}
         </Button>
         <Button
           variant="outline"
@@ -149,7 +159,7 @@ export function CalendarExport({ cycles, avgCycleLength, avgPeriodLength }: Cale
           ) : (
             <Image src={APPLE_ICON_URL} alt="Apple Calendar" width={20} height={20} />
           )}
-          Apple / Outlook
+          {t('calendar_export_ics', 'Apple / Outlook')}
         </Button>
       </div>
     </div>

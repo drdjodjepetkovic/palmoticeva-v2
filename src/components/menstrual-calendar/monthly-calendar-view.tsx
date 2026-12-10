@@ -200,7 +200,9 @@ export function MonthlyCalendarView({
           <ChevronLeft className="h-5 w-5" />
         </Button>
         <h3 className="text-base sm:text-lg font-semibold capitalize">
-          {format(currentMonth, 'MMMM yyyy', { locale: localeMap[language] || srLatn })}
+          {format(currentMonth, language === 'ru' ? 'LLLL yyyy' : 'MMMM yyyy', {
+            locale: localeMap[language] || srLatn,
+          })}
         </h3>
         <Button
           type="button"

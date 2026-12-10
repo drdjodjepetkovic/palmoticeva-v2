@@ -20,6 +20,40 @@ import {
 const LATE_MIN_DAYS = 5;
 const LATE_MAX_DAYS = 21;
 
+const CRON_PUSH_COPY: Record<string, { title: string; body: string }> = {
+  'se-lat': {
+    title: 'Podsetnik iz Palmotićeve',
+    body: 'Primetili smo da Vam ciklus kasni. Da li ste zaboravili da unesete početak menstruacije?',
+  },
+  se: {
+    title: 'Подсетник из Палмотићеве',
+    body: 'Приметили смо да Вам циклус касни. Да ли сте заборавили да унесете почетак менструације?',
+  },
+  en: {
+    title: 'Palmotićeva Reminder',
+    body: 'Your cycle looks delayed. Did you forget to log the start of your period?',
+  },
+  ru: {
+    title: 'Напоминание «Палмотичева»',
+    body: 'Похоже, ваш цикл задерживается. Возможно, вы забыли отметить начало менструации?',
+  },
+};
+
+function getUserTokens(profile: UserProfile): string[] {
+  const tokenSet = new Set<string>();
+  if (Array.isArray(profile.fcmTokens)) {
+    for (const tk of profile.fcmTokens) {
+      if (typeof tk === 'string' && tk.trim().length > 0) {
+        tokenSet.add(tk.trim());
+      }
+    }
+  }
+  if (typeof profile.fcmToken === 'string' && profile.fcmToken.trim().length > 0) {
+    tokenSet.add(profile.fcmToken.trim());
+  }
+  return Array.from(tokenSet);
+}
+
 type UserWithCycleData = {
   profile: UserProfile & { lastLateNotifCycleKey?: string };
   cycles: Cycle[];
@@ -143,7 +177,9 @@ export async function checkLateCyclesAndNotify(options?: {
     const notificationsToCreate: {
       userId: string;
       cycleKey: string;
-      fcmToken: string;
+      lang: string;
+      tokens: string[];
+      primaryToken: string | null;
       notification: Omit<Notification, 'id'>;
     }[] = [];
     const candidates: CronCandidatePreview[] = [];
@@ -167,6 +203,15 @@ export async function checkLateCyclesAndNotify(options?: {
       const daysLate = diffCalendarDays(today, expectedNextPeriodStart);
 
       if (daysLate >= LATE_MIN_DAYS && daysLate <= LATE_MAX_DAYS) {
+        const tokens = getUserTokens(userData.profile);
+        if (tokens.length === 0) continue;
+
+        const prefLang =
+          userData.profile.preferredLanguage && userData.profile.preferredLanguage in CRON_PUSH_COPY
+            ? userData.profile.preferredLanguage
+            : 'se-lat';
+        const localized = CRON_PUSH_COPY[prefLang];
+
         candidates.push({
           uid: userData.profile.uid,
           displayName: userData.profile.displayName || userData.profile.email || userData.profile.uid,
@@ -177,7 +222,7 @@ export async function checkLateCyclesAndNotify(options?: {
         const notification: Omit<Notification, 'id'> = {
           userId: userData.profile.uid,
           type: 'cycle_late',
-          text: 'Primetili smo da Vam ciklus kasni. Da li ste zaboravili da unesete početak menstruacije?',
+          text: localized.body,
           link: '/menstrual-calendar',
           createdAt: Timestamp.now().toDate().toISOString(),
           read: false,
@@ -186,7 +231,9 @@ export async function checkLateCyclesAndNotify(options?: {
         notificationsToCreate.push({
           userId: userData.profile.uid,
           cycleKey,
-          fcmToken: userData.profile.fcmToken!,
+          lang: prefLang,
+          tokens,
+          primaryToken: userData.profile.fcmToken || null,
           notification,
         });
       }
@@ -227,58 +274,104 @@ export async function checkLateCyclesAndNotify(options?: {
       }
     }
 
-    // 5. Send Web Push notifications (chunked <= 500 per FCM sendEach limit) & clean dead tokens
+    // 5. Send Web Push notifications to ALL registered devices per user (chunked <= 400 per FCM sendEach) & clean dead tokens
     if (notificationsToCreate.length > 0) {
-      const staleTokenUids: string[] = [];
-      const FCM_CHUNK = 400;
+      const flatTargets: {
+        userId: string;
+        token: string;
+        primaryToken: string | null;
+        allUserTokens: string[];
+        lang: string;
+        cycleKey: string;
+      }[] = [];
 
-      for (let i = 0; i < notificationsToCreate.length; i += FCM_CHUNK) {
-        const slice = notificationsToCreate.slice(i, i + FCM_CHUNK);
-        const messages = slice.map((item) => ({
-          token: item.fcmToken,
-          data: {
-            title: 'Podsetnik iz Palmotićeve',
-            body: 'Primetili smo da Vam ciklus kasni. Da li ste zaboravili da unesete početak menstruacije?',
-            link: '/se-lat/menstrual-calendar',
-            tag: `palm-cycle-${item.cycleKey}`,
-          },
-          webpush: {
-            headers: {
-              Urgency: 'high',
-              TTL: '86400',
-            },
-          },
-        }));
-
-        const response = await messagingAdmin.sendEach(messages);
-        notifiedUsersCount += response.successCount;
-
-        if (response.failureCount > 0) {
-          response.responses.forEach((resp, idx) => {
-            if (!resp.success) {
-              const code = resp.error?.code || '';
-              console.error(`[cron] Push failed for ${slice[idx].userId}:`, code, resp.error?.message);
-              if (
-                code === 'messaging/registration-token-not-registered' ||
-                code === 'messaging/invalid-registration-token'
-              ) {
-                staleTokenUids.push(slice[idx].userId);
-              }
-            }
+      for (const item of notificationsToCreate) {
+        for (const token of item.tokens) {
+          flatTargets.push({
+            userId: item.userId,
+            token,
+            primaryToken: item.primaryToken,
+            allUserTokens: item.tokens,
+            lang: item.lang,
+            cycleKey: item.cycleKey,
           });
         }
       }
 
-      // Remove dead FCM tokens so future runs stay fast and clean
-      if (staleTokenUids.length > 0) {
-        for (let i = 0; i < staleTokenUids.length; i += 400) {
+      const deadTokensByUid = new Map<
+        string,
+        { deadTokens: Set<string>; primaryToken: string | null; allUserTokens: string[] }
+      >();
+      const notifiedUidSet = new Set<string>();
+      const FCM_CHUNK = 400;
+
+      for (let i = 0; i < flatTargets.length; i += FCM_CHUNK) {
+        const slice = flatTargets.slice(i, i + FCM_CHUNK);
+        const messages = slice.map((target) => {
+          const localized = CRON_PUSH_COPY[target.lang] || CRON_PUSH_COPY['se-lat'];
+          return {
+            token: target.token,
+            data: {
+              title: localized.title,
+              body: localized.body,
+              link: `/${target.lang}/menstrual-calendar`,
+              tag: `palm-cycle-${target.cycleKey}`,
+            },
+            webpush: {
+              headers: {
+                Urgency: 'high',
+                TTL: '86400',
+              },
+            },
+          };
+        });
+
+        const response = await messagingAdmin.sendEach(messages);
+
+        response.responses.forEach((resp, idx) => {
+          const target = slice[idx];
+          if (resp.success) {
+            notifiedUidSet.add(target.userId);
+          } else {
+            const code = resp.error?.code || '';
+            console.error(`[cron] Push failed for ${target.userId}:`, code, resp.error?.message);
+            if (
+              code === 'messaging/registration-token-not-registered' ||
+              code === 'messaging/invalid-registration-token'
+            ) {
+              const entry = deadTokensByUid.get(target.userId) || {
+                deadTokens: new Set<string>(),
+                primaryToken: target.primaryToken,
+                allUserTokens: target.allUserTokens,
+              };
+              entry.deadTokens.add(target.token);
+              deadTokensByUid.set(target.userId, entry);
+            }
+          }
+        });
+      }
+
+      notifiedUsersCount = notifiedUidSet.size;
+
+      // Remove ONLY dead FCM tokens from fcmTokens[] and update primary fcmToken safely
+      if (deadTokensByUid.size > 0) {
+        const entries = Array.from(deadTokensByUid.entries());
+        for (let i = 0; i < entries.length; i += 400) {
           const batch = dbAdmin.batch();
-          staleTokenUids.slice(i, i + 400).forEach((uid) => {
-            batch.update(dbAdmin.collection('users').doc(uid), { fcmToken: null });
+          entries.slice(i, i + 400).forEach(([uid, info]) => {
+            const deadArr = Array.from(info.deadTokens);
+            const remaining = info.allUserTokens.filter((tk) => !info.deadTokens.has(tk));
+            const updates: Record<string, unknown> = {
+              fcmTokens: FieldValue.arrayRemove(...deadArr),
+            };
+            if (info.primaryToken && info.deadTokens.has(info.primaryToken)) {
+              updates.fcmToken = remaining[0] || null;
+            }
+            batch.update(dbAdmin.collection('users').doc(uid), updates);
+            invalidTokensCleaned += deadArr.length;
           });
           await batch.commit();
         }
-        invalidTokensCleaned = staleTokenUids.length;
       }
     }
 

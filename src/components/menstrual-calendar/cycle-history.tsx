@@ -68,6 +68,7 @@ function formatGapQuestion(date: Date, language: LanguageCode): string {
 function CycleHistoryItem({
   cycle,
   nextCycle,
+  hasIrregularInGap,
   avgPeriodLength,
   avgCycleLength,
   t,
@@ -77,6 +78,7 @@ function CycleHistoryItem({
 }: {
   cycle: Cycle;
   nextCycle?: Cycle;
+  hasIrregularInGap: boolean;
   avgPeriodLength: number;
   avgCycleLength: number;
   t: (key: string) => string;
@@ -161,7 +163,7 @@ function CycleHistoryItem({
     : '';
 
   const gapSuggestedDate = addCalendarDays(cycle.startDate, Math.round(avgCycleLength || 28));
-  const monthDateForQuestion = addCalendarDays(cycle.startDate, Math.round((avgCycleLength || 28) / 2));
+  const showGapPrompt = isGap && !hasIrregularInGap && diffCalendarDays(gapSuggestedDate, today) <= 0;
 
   return (
     <div className="space-y-2">
@@ -190,12 +192,12 @@ function CycleHistoryItem({
         </div>
       </div>
 
-      {isGap && (
+      {showGapPrompt && (
         <div className="p-3.5 rounded-xl border border-dashed border-[#F2C94C] bg-[#FDF4D7]/80">
           <div className="flex flex-col md:flex-row items-center justify-between gap-2">
             <div className="text-center md:text-left">
               <p className="font-semibold text-sm text-[#003561]">
-                {formatGapQuestion(monthDateForQuestion, langKey)}
+                {formatGapQuestion(gapSuggestedDate, langKey)}
               </p>
               <p className="text-xs text-[#42474f]">
                 {langKey === 'en'
@@ -269,11 +271,21 @@ export function CycleHistory({
               break;
             }
           }
+          const hasIrregularInGap = Boolean(
+            nextCycle &&
+              sortedCycles.some(
+                (c) =>
+                  c.type === 'irregular' &&
+                  diffCalendarDays(c.startDate, cycle.startDate) > 0 &&
+                  diffCalendarDays(nextCycle!.startDate, c.startDate) > 0
+              )
+          );
           return (
             <CycleHistoryItem
               key={cycle.id}
               cycle={cycle}
               nextCycle={nextCycle}
+              hasIrregularInGap={hasIrregularInGap}
               avgPeriodLength={avgPeriodLength}
               avgCycleLength={avgCycleLength}
               t={t}

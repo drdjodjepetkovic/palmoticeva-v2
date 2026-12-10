@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { doc, updateDoc } from 'firebase/firestore';
 import {
@@ -21,7 +21,7 @@ import { PREP_CHECKLISTS } from '@/lib/data/prep-checklists';
 import { CLINIC_TRUTH } from '@/lib/data/clinic-truth';
 import type { LanguageCode } from '@/types/content';
 
-const STORAGE_KEY = 'palm_prep_checklists_v1';
+const STORAGE_KEY_PREFIX = 'palm_prep_checklists_v1';
 
 const PAGE_COPY: Record<
   LanguageCode,
@@ -91,22 +91,27 @@ export default function PrepChecklistsPage() {
 
   const [activeId, setActiveId] = useState<string>(PREP_CHECKLISTS[0].id);
   const [checkedMap, setCheckedMap] = useState<Record<string, string[]>>({});
+  const pendingWritesRef = useRef(0);
+  const storageKey = `${STORAGE_KEY_PREFIX}_${user?.uid || 'guest'}`;
 
-  // Hydrate from Firestore (if logged in) or localStorage
+  // Hydrate from Firestore (if logged in) or user-scoped localStorage
   useEffect(() => {
-    if (userProfile?.prepChecklists && typeof userProfile.prepChecklists === 'object') {
+    if (pendingWritesRef.current > 0) return;
+    if (user && userProfile?.prepChecklists && typeof userProfile.prepChecklists === 'object') {
       setCheckedMap(userProfile.prepChecklists);
       return;
     }
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
+      const saved = localStorage.getItem(storageKey);
       if (saved) {
         setCheckedMap(JSON.parse(saved));
+      } else {
+        setCheckedMap({});
       }
     } catch {
-      // Ignore storage errors
+      setCheckedMap({});
     }
-  }, [userProfile?.prepChecklists]);
+  }, [user, userProfile?.prepChecklists, storageKey]);
 
   useEffect(() => {
     logAnalyticsEvent('prep_checklist_opened', { language: langKey });
@@ -115,15 +120,18 @@ export default function PrepChecklistsPage() {
   const persistMap = async (nextMap: Record<string, string[]>) => {
     setCheckedMap(nextMap);
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(nextMap));
+      localStorage.setItem(storageKey, JSON.stringify(nextMap));
     } catch {
       // Ignore storage errors
     }
     if (user) {
+      pendingWritesRef.current += 1;
       try {
         await updateDoc(doc(db, 'users', user.uid), { prepChecklists: nextMap });
       } catch (err) {
         console.error('Failed to sync prepChecklists to Firestore:', err);
+      } finally {
+        pendingWritesRef.current = Math.max(0, pendingWritesRef.current - 1);
       }
     }
   };
@@ -168,10 +176,12 @@ export default function PrepChecklistsPage() {
 
       <div className="container mx-auto px-4 md:px-6 max-w-3xl py-6 space-y-5">
         {/* Procedure selector pills */}
-        <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1">
+        <div className="flex gap-2 overflow-x-auto sm:overflow-visible sm:flex-wrap pb-1 -mx-1 px-1">
           {PREP_CHECKLISTS.map((list) => {
             const isActive = list.id === activeChecklist.id;
-            const listDone = (checkedMap[list.id] || []).length;
+            const listDone = (checkedMap[list.id] || []).filter((id) =>
+              list.items.some((i) => i.id === id)
+            ).length;
             const isComplete = listDone === list.items.length && list.items.length > 0;
             return (
               <button

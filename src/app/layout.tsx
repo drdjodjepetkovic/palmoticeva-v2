@@ -15,6 +15,7 @@ import SplashScreen from '@/components/layout/splash-screen';
 import { EventBusProvider } from '@/context/event-bus-context';
 import { UserInteractionHub } from '@/components/user-interaction-hub';
 import { PwaInstallToast } from '@/components/pwa-install-toast';
+import AppWalkthrough from '@/components/onboarding/app-walkthrough';
 import { CLINIC_TRUTH, getYearsOfExperience } from '@/lib/data/clinic-truth';
 
 
@@ -60,7 +61,6 @@ const jsonLd = {
   "telephone": [
     CLINIC_TRUTH.phones.primaryRaw,
     CLINIC_TRUTH.phones.altRaw,
-    CLINIC_TRUTH.phones.whatsappRaw,
   ],
   "email": CLINIC_TRUTH.email,
   "foundingDate": String(CLINIC_TRUTH.foundedYear),
@@ -129,9 +129,19 @@ function RootLayoutContent({ children }: { children: React.ReactNode }) {
   // 2026-04-18 — favicon sada dolazi iz lokalnog `src/app/favicon.ico` (Next.js App Router auto-pickup), kopiran iz PalmLondon repo-a.
   // Stari Firebase Storage URL ostavljen u istoriji za rollback ako bude trebalo.
   const iconUrl = "/favicon.ico";
+  const htmlLang =
+    language === 'se-lat'
+      ? 'sr-Latn'
+      : language === 'se'
+      ? 'sr-Cyrl'
+      : language === 'en'
+      ? 'en'
+      : language === 'ru'
+      ? 'ru'
+      : 'sr-Latn';
 
   return (
-    <html lang={language} suppressHydrationWarning>
+    <html lang={htmlLang} suppressHydrationWarning>
       <head>
         {/* --- CORE METADATA --- */}
         <title>{APP_TITLE}</title>
@@ -202,6 +212,7 @@ function RootLayoutContent({ children }: { children: React.ReactNode }) {
         {/* <Suspense fallback={<SplashScreen />}> */}
         <UserInteractionHub />
         <PwaInstallToast />
+        <AppWalkthrough />
         <Suspense fallback={null}>
           <TourHandler />
         </Suspense>

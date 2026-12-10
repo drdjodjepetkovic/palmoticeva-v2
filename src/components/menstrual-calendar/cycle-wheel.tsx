@@ -2,7 +2,7 @@
 
 import { useMemo, useCallback } from 'react';
 import { useLanguage } from '@/context/language-context';
-import { format, isSameDay } from 'date-fns';
+import { format } from 'date-fns';
 import { enUS, sr, srLatn, ru } from 'date-fns/locale';
 import type { LanguageCode as ContentLanguageCode } from '@/types/content';
 import type { Cycle } from '@/types/user';
@@ -13,6 +13,7 @@ import {
   addCalendarDays,
   diffCalendarDays,
   getTodayBelgrade,
+  isSameCalendarDay,
   toBelgradeDateKey,
 } from '@/lib/cycle-utils';
 
@@ -116,7 +117,7 @@ export function CycleWheel({
   const center = size / 2;
   const strokeWidth = 28;
   const radius = center - strokeWidth / 2 - 4;
-  const today = getTodayBelgrade();
+  const today = useMemo(() => getTodayBelgrade(), []);
   const todayKey = toBelgradeDateKey(today);
 
   const currentCycleDay = activeCycle
@@ -198,7 +199,7 @@ export function CycleWheel({
       const periodDayNumber = activeCycle
         ? Math.max(1, diffCalendarDays(today, activeCycle.startDate) + 1)
         : 1;
-      const isEnd = activeCycle?.endDate && isSameDay(today, activeCycle.endDate);
+      const isEnd = activeCycle?.endDate && isSameCalendarDay(today, activeCycle.endDate);
       if (periodDayNumber === 1) {
         return {
           title: t('firstDayOfPeriod'),

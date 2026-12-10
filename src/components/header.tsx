@@ -46,6 +46,7 @@ const NavLink = ({ href, children }: { href: string; children: React.ReactNode }
   return (
     <Link
       href={fullHref}
+      aria-current={isActive ? 'page' : undefined}
       className={`text-sm font-medium transition-colors whitespace-nowrap py-1 border-b-2 no-underline ${
         isActive
           ? 'text-white border-[#F2C94C]'
@@ -93,6 +94,22 @@ export default function Header() {
 
   const signInLabel =
     language === 'en' ? 'Sign in' : language === 'ru' ? 'Войти' : language === 'se' ? 'Пријава' : 'Prijava';
+  const mainNavAria =
+    language === 'en'
+      ? 'Main navigation'
+      : language === 'ru'
+      ? 'Основная навигация'
+      : language === 'se'
+      ? 'Главна навигација'
+      : 'Glavna navigacija';
+  const verifiedAria =
+    language === 'en'
+      ? 'Verified patient'
+      : language === 'ru'
+      ? 'Верифицированная пациентка'
+      : language === 'se'
+      ? 'Верификована пацијенткиња'
+      : 'Verifikovana pacijentkinja';
 
   return (
     <header className="bg-[#003561] border-b border-white/10 sticky top-0 z-50">
@@ -104,7 +121,7 @@ export default function Header() {
             </span>
           </Link>
 
-          <nav aria-label="Glavna navigacija" className="hidden md:flex items-center gap-5">
+          <nav aria-label={mainNavAria} className="hidden md:flex items-center gap-5">
             <NavLink href="/">{t('header_nav_home') || 'Početna'}</NavLink>
             <NavLink href="/menstrual-calendar">{t('header_nav_calendar') || 'Kalendar'}</NavLink>
             <NavLink href="/pricelist">{t('header_nav_pricelist') || 'Cenovnik'}</NavLink>
@@ -139,7 +156,7 @@ export default function Header() {
                   {(role === 'verified' || role === 'admin') && (
                     <BadgeCheck
                       className="absolute -bottom-0.5 -right-0.5 h-4 w-4 text-[#2563EB] bg-white rounded-full p-[1px] shadow-sm"
-                      aria-label="Verifikovana pacijentkinja"
+                      aria-label={verifiedAria}
                     />
                   )}
                 </button>

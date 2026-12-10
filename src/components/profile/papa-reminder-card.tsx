@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { addMonths, differenceInMonths, format } from 'date-fns';
 import { enUS, sr, srLatn, ru, type Locale } from 'date-fns/locale';
@@ -12,8 +12,16 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Calendar } from '@/components/ui/calendar';
 import { useAuth } from '@/hooks/use-auth';
 import { useLanguage } from '@/context/language-context';
+import { useToast } from '@/hooks/use-toast';
 import { db, logAnalyticsEvent } from '@/lib/firebase/client';
-import { diffCalendarDays, fromPickerDate, getTodayBelgrade } from '@/lib/cycle-utils';
+import {
+  addCalendarDays,
+  diffCalendarDays,
+  fromPickerDate,
+  getTodayBelgrade,
+  safeToDate,
+  toCalendarDate,
+} from '@/lib/cycle-utils';
 import type { LanguageCode } from '@/types/content';
 
 const localeMap: Record<LanguageCode, Locale> = {
@@ -37,8 +45,11 @@ const PAPA_COPY: Record<
     okTitle: (monthsLeft: number) => string;
     okDesc: (nextDate: string) => string;
     bookBtn: string;
+    bookServiceQuery: string;
     addCalendarBtn: string;
     icsSummary: string;
+    saveErrorTitle: string;
+    saveErrorDesc: string;
   }
 > = {
   'se-lat': {
@@ -54,8 +65,11 @@ const PAPA_COPY: Record<
     okTitle: (m) => (m <= 1 ? 'Kontrola za oko mesec dana' : `Sledeća kontrola za ${m} mes.`),
     okDesc: (d) => `Preporučeni termin kontrole: ${d}`,
     bookBtn: 'Zakaži PAPA pregled',
+    bookServiceQuery: 'Brisevi / PAPA',
     addCalendarBtn: 'Podsetnik (.ics)',
     icsSummary: 'Godišnja PAPA kontrola — Palmotićeva',
+    saveErrorTitle: 'Greška pri čuvanju',
+    saveErrorDesc: 'Datum PAPA testa nije sačuvan. Pokušajte ponovo.',
   },
   se: {
     eyebrow: 'Годишњи ПАПА подсетник',
@@ -70,8 +84,11 @@ const PAPA_COPY: Record<
     okTitle: (m) => (m <= 1 ? 'Контрола за око месец дана' : `Следећа контрола за ${m} мес.`),
     okDesc: (d) => `Препоручени термин контроле: ${d}`,
     bookBtn: 'Закажи ПАПА преглед',
+    bookServiceQuery: 'Брисеви / ПАПА',
     addCalendarBtn: 'Подсетник (.ics)',
     icsSummary: 'Годишња ПАПА контрола — Палмотићева',
+    saveErrorTitle: 'Грешка при чувању',
+    saveErrorDesc: 'Датум ПАПА теста није сачуван. Покушајте поново.',
   },
   en: {
     eyebrow: 'Annual PAP Reminder',
@@ -86,8 +103,11 @@ const PAPA_COPY: Record<
     okTitle: (m) => (m <= 1 ? 'Due in about 1 month' : `Next checkup in ${m} months`),
     okDesc: (d) => `Suggested next checkup: ${d}`,
     bookBtn: 'Book PAP exam',
+    bookServiceQuery: 'Swabs / PAP test',
     addCalendarBtn: 'Calendar (.ics)',
     icsSummary: 'Annual PAP Checkup — Palmotićeva Clinic',
+    saveErrorTitle: 'Could not save',
+    saveErrorDesc: 'Your PAP date could not be saved. Please try again.',
   },
   ru: {
     eyebrow: 'Ежегодное напоминание ПАП-теста',
@@ -102,25 +122,18 @@ const PAPA_COPY: Record<
     okTitle: (m) => (m <= 1 ? 'Контроль примерно через месяц' : `Следующий контроль через ${m} мес.`),
     okDesc: (d) => `Рекомендуемая дата: ${d}`,
     bookBtn: 'Записаться на ПАП-тест',
+    bookServiceQuery: 'Мазки / ПАП-тест',
     addCalendarBtn: 'В календарь (.ics)',
     icsSummary: 'Ежегодный ПАП-тест — клиника «Палмотичева»',
+    saveErrorTitle: 'Ошибка сохранения',
+    saveErrorDesc: 'Не удалось сохранить дату ПАП-теста. Попробуйте снова.',
   },
 };
-
-function resolveDate(raw: any): Date | null {
-  if (!raw) return null;
-  if (raw instanceof Date && !isNaN(raw.getTime())) return raw;
-  if (typeof raw?.toDate === 'function') {
-    const d = raw.toDate();
-    return isNaN(d.getTime()) ? null : d;
-  }
-  const parsed = new Date(raw);
-  return isNaN(parsed.getTime()) ? null : parsed;
-}
 
 export function PapaReminderCard() {
   const { user, userProfile } = useAuth();
   const { language } = useLanguage();
+  const { toast } = useToast();
   const [pickerOpen, setPickerOpen] = useState(false);
   const [localDate, setLocalDate] = useState<Date | null>(null);
   const [saving, setSaving] = useState(false);
@@ -130,10 +143,20 @@ export function PapaReminderCard() {
   const locale = localeMap[langKey];
   const today = useMemo(() => getTodayBelgrade(), []);
 
-  const lastPapaDate = localDate || resolveDate(userProfile?.lastPapaDate);
+  const profilePapaDate = useMemo(() => {
+    const d = safeToDate(userProfile?.lastPapaDate);
+    return d ? toCalendarDate(d) : null;
+  }, [userProfile?.lastPapaDate]);
+
+  useEffect(() => {
+    setLocalDate(profilePapaDate);
+  }, [profilePapaDate, user?.uid]);
+
+  const lastPapaDate = localDate;
 
   const handleSelectDate = async (picked: Date | undefined) => {
     if (!picked || !user) return;
+    const prevDate = localDate;
     const normalized = fromPickerDate(picked);
     setLocalDate(normalized);
     setPickerOpen(false);
@@ -145,6 +168,12 @@ export function PapaReminderCard() {
       logAnalyticsEvent('papa_date_updated', { source: 'manual', language: langKey });
     } catch (err) {
       console.error('Failed to update lastPapaDate:', err);
+      setLocalDate(prevDate);
+      toast({
+        variant: 'destructive',
+        title: copy.saveErrorTitle,
+        description: copy.saveErrorDesc,
+      });
     } finally {
       setSaving(false);
     }
@@ -152,7 +181,7 @@ export function PapaReminderCard() {
 
   const handleDownloadIcs = (targetDate: Date) => {
     const startCompact = format(targetDate, 'yyyyMMdd');
-    const nextDay = new Date(targetDate.getTime() + 86_400_000);
+    const nextDay = addCalendarDays(targetDate, 1);
     const endCompact = format(nextDay, 'yyyyMMdd');
     const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
     const ics = [
@@ -177,7 +206,7 @@ export function PapaReminderCard() {
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
     logAnalyticsEvent('papa_reminder_ics_exported', { language: langKey });
   };
 
@@ -225,10 +254,11 @@ export function PapaReminderCard() {
     );
   }
 
-  const nextDueDate = addMonths(lastPapaDate, 12);
+  const nextDueDate = toCalendarDate(addMonths(lastPapaDate, 12));
+  const daysUntilDue = diffCalendarDays(nextDueDate, today);
   const monthsElapsed = Math.max(0, differenceInMonths(today, lastPapaDate));
-  const monthsRemaining = Math.max(0, 12 - monthsElapsed);
-  const isDueSoon = monthsElapsed >= 10;
+  const monthsRemaining = Math.max(1, 12 - monthsElapsed);
+  const isDueSoon = daysUntilDue <= 30;
 
   return (
     <Card
@@ -267,15 +297,16 @@ export function PapaReminderCard() {
                 type="button"
                 disabled={saving}
                 aria-label={copy.changeDate}
-                className="text-[#4a5b6d] hover:text-[#003561] p-1.5 rounded-lg hover:bg-black/5 shrink-0"
+                className="text-[#4a5b6d] hover:text-[#003561] h-10 w-10 flex items-center justify-center rounded-xl hover:bg-black/5 shrink-0"
               >
-                <Pencil className="h-3.5 w-3.5" />
+                <Pencil className="h-4 w-4" />
               </button>
             </PopoverTrigger>
             <PopoverContent className="w-auto p-0" align="end">
               <Calendar
                 mode="single"
                 selected={lastPapaDate}
+                defaultMonth={lastPapaDate}
                 onSelect={handleSelectDate}
                 disabled={(d) => diffCalendarDays(fromPickerDate(d), today) > 0}
                 locale={locale}
@@ -290,7 +321,7 @@ export function PapaReminderCard() {
           {isDueSoon ? (
             <Button asChild size="sm" className="h-9 rounded-xl text-xs">
               <Link
-                href={`/${language}/appointments?usluga=${encodeURIComponent('Brisevi / PAPA')}`}
+                href={`/${langKey}/appointments?usluga=${encodeURIComponent(copy.bookServiceQuery)}`}
                 className="no-underline"
               >
                 <CalendarPlus className="h-3.5 w-3.5 mr-1.5" />

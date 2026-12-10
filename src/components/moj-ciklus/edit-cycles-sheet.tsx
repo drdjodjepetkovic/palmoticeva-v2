@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { format, isValid } from 'date-fns';
@@ -26,6 +26,7 @@ import { DialogFooter, DialogClose } from '../ui/dialog';
 import { Card } from '@/components/ui/card';
 import { useToast } from '@/hooks/use-toast';
 import {
+  addCalendarDays,
   diffCalendarDays,
   fromPickerDate,
   getTodayBelgrade,
@@ -39,8 +40,125 @@ const localeMap: Record<LanguageCode, Locale> = {
   'se-lat': srLatn,
 };
 
+const SHEET_COPY: Record<
+  LanguageCode,
+  {
+    errorTitle: string;
+    futureError: string;
+    endBeforeStart: string;
+    overlapTitle: string;
+    overlapNewDesc: string;
+    overlapEditDesc: string;
+    endDatePlaceholder: string;
+    addBtn: string;
+    emptyState: string;
+    closeBtn: string;
+    saveBtn: string;
+    cancelBtn: string;
+    deleteBtn: string;
+    editAria: string;
+    deleteAria: string;
+    deleteConfirmTitle: string;
+    deleteConfirmDesc: string;
+    daysUnit: (n: number) => string;
+  }
+> = {
+  'se-lat': {
+    errorTitle: 'Greška',
+    futureError: 'Datum ciklusa ne može biti u budućnosti.',
+    endBeforeStart: 'Datum kraja ne može biti pre datuma početka.',
+    overlapTitle: 'Greška: Preklapanje datuma',
+    overlapNewDesc: 'Novi ciklus se preklapa sa postojećim. Molimo proverite datume.',
+    overlapEditDesc: 'Izmenjeni ciklus se preklapa sa postojećim.',
+    endDatePlaceholder: 'Završni datum (opciono)',
+    addBtn: 'Dodaj',
+    emptyState: 'Nema unetih ciklusa.',
+    closeBtn: 'Zatvori',
+    saveBtn: 'Sačuvaj',
+    cancelBtn: 'Otkaži',
+    deleteBtn: 'Obriši',
+    editAria: 'Izmeni ciklus',
+    deleteAria: 'Obriši ciklus',
+    deleteConfirmTitle: 'Da li ste sigurni?',
+    deleteConfirmDesc: 'Ova akcija će trajno obrisati ciklus.',
+    daysUnit: (n) => (n % 10 === 1 && n % 100 !== 11 ? `${n} dan` : `${n} dana`),
+  },
+  se: {
+    errorTitle: 'Грешка',
+    futureError: 'Датум циклуса не може бити у будућности.',
+    endBeforeStart: 'Датум краја не може бити пре датума почетка.',
+    overlapTitle: 'Грешка: Преклапање датума',
+    overlapNewDesc: 'Нови циклус се преклапа са постојећим. Молимо проверите датуме.',
+    overlapEditDesc: 'Измењени циклус се преклапа са постојећим.',
+    endDatePlaceholder: 'Завршни датум (опционо)',
+    addBtn: 'Додај',
+    emptyState: 'Нема унетих циклуса.',
+    closeBtn: 'Затвори',
+    saveBtn: 'Сачувај',
+    cancelBtn: 'Откажи',
+    deleteBtn: 'Обриши',
+    editAria: 'Измени циклус',
+    deleteAria: 'Обриши циклус',
+    deleteConfirmTitle: 'Да ли сте сигурни?',
+    deleteConfirmDesc: 'Ова акција ће трајно обрисати циклус.',
+    daysUnit: (n) => (n % 10 === 1 && n % 100 !== 11 ? `${n} дан` : `${n} дана`),
+  },
+  en: {
+    errorTitle: 'Error',
+    futureError: 'Cycle date cannot be in the future.',
+    endBeforeStart: 'End date cannot be before start date.',
+    overlapTitle: 'Overlapping dates',
+    overlapNewDesc: 'This cycle overlaps with an existing entry. Please check the dates.',
+    overlapEditDesc: 'The updated cycle overlaps with an existing entry.',
+    endDatePlaceholder: 'End date (optional)',
+    addBtn: 'Add',
+    emptyState: 'No cycles logged yet.',
+    closeBtn: 'Close',
+    saveBtn: 'Save',
+    cancelBtn: 'Cancel',
+    deleteBtn: 'Delete',
+    editAria: 'Edit cycle',
+    deleteAria: 'Delete cycle',
+    deleteConfirmTitle: 'Are you sure?',
+    deleteConfirmDesc: 'This action will permanently delete this cycle.',
+    daysUnit: (n) => (n === 1 ? '1 day' : `${n} days`),
+  },
+  ru: {
+    errorTitle: 'Ошибка',
+    futureError: 'Дата цикла не может быть в будущем.',
+    endBeforeStart: 'Дата окончания не может быть раньше даты начала.',
+    overlapTitle: 'Пересечение дат',
+    overlapNewDesc: 'Новый цикл пересекается с уже существующим. Проверьте даты.',
+    overlapEditDesc: 'Измененный цикл пересекается с существующим.',
+    endDatePlaceholder: 'Дата окончания (необязательно)',
+    addBtn: 'Добавить',
+    emptyState: 'Циклы еще не добавлены.',
+    closeBtn: 'Закрыть',
+    saveBtn: 'Сохранить',
+    cancelBtn: 'Отмена',
+    deleteBtn: 'Удалить',
+    editAria: 'Редактировать цикл',
+    deleteAria: 'Удалить цикл',
+    deleteConfirmTitle: 'Вы уверены?',
+    deleteConfirmDesc: 'Это действие навсегда удалит цикл.',
+    daysUnit: (n) => {
+      const mod10 = n % 10;
+      const mod100 = n % 100;
+      if (mod10 === 1 && mod100 !== 11) return `${n} день`;
+      if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${n} дня`;
+      return `${n} дней`;
+    },
+  },
+};
+
 function rangesOverlap(aStart: Date, aEnd: Date, bStart: Date, bEnd: Date): boolean {
   return diffCalendarDays(aStart, bEnd) <= 0 && diffCalendarDays(bStart, aEnd) <= 0;
+}
+
+function getEffectiveEnd(cycle: Cycle, avgPeriodLength: number): Date {
+  if (cycle.endDate) return toCalendarDate(cycle.endDate);
+  const span = Math.max(1, Math.min(15, avgPeriodLength || 5)) - 1;
+  return addCalendarDays(toCalendarDate(cycle.startDate), span);
 }
 
 function AddNewCycleForm({
@@ -48,19 +166,23 @@ function AddNewCycleForm({
   language,
   t,
   existingCycles,
+  avgPeriodLength,
 }: {
   onAdd: (start: Date, end: Date | null) => void;
   language: LanguageCode;
   t: (key: string) => string;
   existingCycles: Cycle[];
+  avgPeriodLength: number;
 }) {
   const [startDate, setStartDate] = useState<Date | undefined>();
   const [endDate, setEndDate] = useState<Date | undefined>();
   const [isStartOpen, setIsStartOpen] = useState(false);
   const [isEndOpen, setIsEndOpen] = useState(false);
-  const locale = localeMap[language] || srLatn;
+  const langKey: LanguageCode = language in SHEET_COPY ? language : 'se-lat';
+  const copy = SHEET_COPY[langKey];
+  const locale = localeMap[langKey] || srLatn;
   const { toast } = useToast();
-  const today = getTodayBelgrade();
+  const today = useMemo(() => getTodayBelgrade(), []);
 
   const handleAdd = () => {
     if (!startDate) return;
@@ -70,21 +192,31 @@ function AddNewCycleForm({
 
     if (diffCalendarDays(newStart, today) > 0 || diffCalendarDays(newEnd, today) > 0) {
       toast({
-        title: 'Greška',
-        description: 'Datum ciklusa ne može biti u budućnosti.',
+        title: copy.errorTitle,
+        description: copy.futureError,
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    if (endDate && diffCalendarDays(newEnd, newStart) < 0) {
+      toast({
+        title: copy.errorTitle,
+        description: copy.endBeforeStart,
         variant: 'destructive',
       });
       return;
     }
 
     for (const cycle of existingCycles) {
+      if (cycle.type !== 'regular') continue;
       const existingStart = toCalendarDate(cycle.startDate);
-      const existingEnd = cycle.endDate ? toCalendarDate(cycle.endDate) : existingStart;
+      const existingEnd = getEffectiveEnd(cycle, avgPeriodLength);
 
       if (rangesOverlap(newStart, newEnd, existingStart, existingEnd)) {
         toast({
-          title: 'Greška: Preklapanje datuma',
-          description: 'Novi ciklus se preklapa sa postojećim. Molimo proverite datume.',
+          title: copy.overlapTitle,
+          description: copy.overlapNewDesc,
           variant: 'destructive',
         });
         return;
@@ -117,7 +249,11 @@ function AddNewCycleForm({
               mode="single"
               selected={startDate}
               onSelect={(d) => {
-                setStartDate(d ? fromPickerDate(d) : undefined);
+                const picked = d ? fromPickerDate(d) : undefined;
+                setStartDate(picked);
+                if (picked && endDate && diffCalendarDays(endDate, picked) < 0) {
+                  setEndDate(undefined);
+                }
                 setIsStartOpen(false);
               }}
               initialFocus
@@ -135,7 +271,7 @@ function AddNewCycleForm({
               className="w-full justify-start text-left bg-white dark:bg-slate-900 border-gray-300 dark:border-slate-600 font-normal"
             >
               <CalendarIcon className="mr-2 h-4 w-4" />
-              {endDate ? format(endDate, 'dd. MM. yyyy.', { locale }) : 'Završni datum (opciono)'}
+              {endDate ? format(endDate, 'dd. MM. yyyy.', { locale }) : copy.endDatePlaceholder}
             </Button>
           </PopoverTrigger>
           <PopoverContent className="w-auto p-0">
@@ -162,7 +298,7 @@ function AddNewCycleForm({
         </Popover>
 
         <Button onClick={handleAdd} disabled={!startDate}>
-          Dodaj
+          {copy.addBtn}
         </Button>
       </div>
     </div>
@@ -171,11 +307,13 @@ function AddNewCycleForm({
 
 export function EditCyclesSheet({
   cycles,
+  avgPeriodLength = 5,
   onCyclesUpdate,
   t,
   language,
 }: {
   cycles: Cycle[];
+  avgPeriodLength?: number;
   onCyclesUpdate: (cycles: Cycle[]) => void;
   t: (key: string) => string;
   language: LanguageCode;
@@ -183,7 +321,9 @@ export function EditCyclesSheet({
   const [internalCycles, setInternalCycles] = useState<Cycle[]>([]);
   const [editingCycleId, setEditingCycleId] = useState<string | null>(null);
   const { toast } = useToast();
-  const today = getTodayBelgrade();
+  const langKey: LanguageCode = language in SHEET_COPY ? language : 'se-lat';
+  const copy = SHEET_COPY[langKey];
+  const today = useMemo(() => getTodayBelgrade(), []);
 
   useEffect(() => {
     setInternalCycles(
@@ -197,8 +337,8 @@ export function EditCyclesSheet({
 
     if (diffCalendarDays(newStart, today) > 0 || diffCalendarDays(newEnd, today) > 0) {
       toast({
-        title: 'Greška',
-        description: 'Datum ciklusa ne može biti u budućnosti.',
+        title: copy.errorTitle,
+        description: copy.futureError,
         variant: 'destructive',
       });
       return;
@@ -206,32 +346,34 @@ export function EditCyclesSheet({
 
     if (updatedCycle.endDate && diffCalendarDays(newEnd, newStart) < 0) {
       toast({
-        title: 'Greška',
-        description: 'Datum kraja ne može biti pre datuma početka.',
+        title: copy.errorTitle,
+        description: copy.endBeforeStart,
         variant: 'destructive',
       });
       return;
     }
 
     for (const cycle of internalCycles) {
-      if (cycle.id === updatedCycle.id) continue;
+      if (cycle.id === updatedCycle.id || cycle.type !== 'regular') continue;
       const existingStart = toCalendarDate(cycle.startDate);
-      const existingEnd = cycle.endDate ? toCalendarDate(cycle.endDate) : existingStart;
+      const existingEnd = getEffectiveEnd(cycle, avgPeriodLength);
       if (rangesOverlap(newStart, newEnd, existingStart, existingEnd)) {
         toast({
-          title: 'Greška: Preklapanje datuma',
-          description: 'Izmenjeni ciklus se preklapa sa postojećim.',
+          title: copy.overlapTitle,
+          description: copy.overlapEditDesc,
           variant: 'destructive',
         });
         return;
       }
     }
 
-    const updated = internalCycles.map((c) =>
-      c.id === updatedCycle.id
-        ? { ...updatedCycle, startDate: newStart, endDate: updatedCycle.endDate ? newEnd : null }
-        : c
-    );
+    const updated = internalCycles
+      .map((c) =>
+        c.id === updatedCycle.id
+          ? { ...updatedCycle, startDate: newStart, endDate: updatedCycle.endDate ? newEnd : null }
+          : c
+      )
+      .sort((a, b) => diffCalendarDays(a.startDate, b.startDate));
     onCyclesUpdate(updated);
     setEditingCycleId(null);
   };
@@ -243,11 +385,16 @@ export function EditCyclesSheet({
       endDate,
       type: 'regular',
     };
-    onCyclesUpdate([newCycle, ...internalCycles]);
+    const updated = [...internalCycles, newCycle].sort((a, b) =>
+      diffCalendarDays(a.startDate, b.startDate)
+    );
+    onCyclesUpdate(updated);
   };
 
   const handleDelete = (cycleId: string) => {
-    const updated = internalCycles.filter((c) => c.id !== cycleId);
+    const updated = internalCycles
+      .filter((c) => c.id !== cycleId)
+      .sort((a, b) => diffCalendarDays(a.startDate, b.startDate));
     onCyclesUpdate(updated);
   };
 
@@ -260,9 +407,10 @@ export function EditCyclesSheet({
       <div className="px-1">
         <AddNewCycleForm
           onAdd={handleAddNew}
-          language={language}
+          language={langKey}
           t={t}
           existingCycles={internalCycles}
+          avgPeriodLength={avgPeriodLength}
         />
       </div>
 
@@ -278,17 +426,17 @@ export function EditCyclesSheet({
                 onSave={handleUpdate}
                 onCancel={() => setEditingCycleId(null)}
                 onDelete={handleDelete}
-                language={language}
+                language={langKey}
               />
             ))
           ) : (
-            <p className="text-center text-muted-foreground py-4">Nema unetih ciklusa.</p>
+            <p className="text-center text-muted-foreground py-4">{copy.emptyState}</p>
           )}
         </div>
       </ScrollArea>
       <DialogFooter className="bg-gray-50 dark:bg-slate-900/50 -mx-6 -mb-6 mt-auto px-6 py-4 rounded-b-lg justify-end border-t">
         <DialogClose asChild>
-          <Button variant="secondary">Zatvori</Button>
+          <Button variant="secondary">{copy.closeBtn}</Button>
         </DialogClose>
       </DialogFooter>
     </div>
@@ -319,8 +467,10 @@ function CycleEditItem({
   const [isStartOpen, setIsStartOpen] = useState(false);
   const [isEndOpen, setIsEndOpen] = useState(false);
 
-  const locale = localeMap[language] || srLatn;
-  const today = getTodayBelgrade();
+  const langKey: LanguageCode = language in SHEET_COPY ? language : 'se-lat';
+  const copy = SHEET_COPY[langKey];
+  const locale = localeMap[langKey] || srLatn;
+  const today = useMemo(() => getTodayBelgrade(), []);
   const duration =
     cycle.endDate && cycle.startDate && isValid(cycle.endDate) && isValid(cycle.startDate)
       ? diffCalendarDays(cycle.endDate, cycle.startDate) + 1
@@ -356,7 +506,13 @@ function CycleEditItem({
                     mode="single"
                     selected={tempStartDate}
                     onSelect={(d) => {
-                      if (d) setTempStartDate(fromPickerDate(d));
+                      if (d) {
+                        const picked = fromPickerDate(d);
+                        setTempStartDate(picked);
+                        if (tempEndDate && diffCalendarDays(tempEndDate, picked) < 0) {
+                          setTempEndDate(null);
+                        }
+                      }
                       setIsStartOpen(false);
                     }}
                     disabled={(date) => diffCalendarDays(fromPickerDate(date), today) > 0}
@@ -400,12 +556,13 @@ function CycleEditItem({
             </div>
             <div className="flex justify-end items-center gap-1 sm:gap-2 mt-1">
               <Button onClick={handleSave} size="sm">
-                Sačuvaj
+                {copy.saveBtn}
               </Button>
               <Button
                 onClick={onCancel}
                 size="icon"
                 variant="ghost"
+                aria-label={copy.cancelBtn}
                 className="text-destructive hover:text-destructive h-8 w-8"
               >
                 <X className="w-5 h-5" />
@@ -419,14 +576,18 @@ function CycleEditItem({
                 {format(cycle.startDate, 'dd. MM. yyyy.', { locale })} -{' '}
                 {cycle.endDate ? format(cycle.endDate, 'dd. MM. yyyy.', { locale }) : '...'}
               </p>
-              {duration && <p className="text-sm text-slate-500 dark:text-slate-400">{duration} dana</p>}
+              {duration !== null && duration > 0 && (
+                <p className="text-sm text-slate-500 dark:text-slate-400">
+                  {copy.daysUnit(duration)}
+                </p>
+              )}
             </div>
             <div className="flex items-center space-x-1 flex-shrink-0 ml-2">
               <Button
                 variant="ghost"
                 size="icon"
-                aria-label="Izmeni ciklus"
-                className="text-slate-500 hover:text-pink-600"
+                aria-label={copy.editAria}
+                className="text-slate-500 hover:text-[#003561]"
                 onClick={() => onEditClick(cycle.id)}
               >
                 <Pencil className="w-4 h-4" />
@@ -436,7 +597,7 @@ function CycleEditItem({
                   <Button
                     variant="ghost"
                     size="icon"
-                    aria-label="Obriši ciklus"
+                    aria-label={copy.deleteAria}
                     className="text-slate-500 hover:text-rose-600"
                   >
                     <Trash2 className="w-4 h-4" />
@@ -444,16 +605,16 @@ function CycleEditItem({
                 </AlertDialogTrigger>
                 <AlertDialogContent>
                   <AlertDialogHeader>
-                    <AlertDialogTitle>Da li ste sigurni?</AlertDialogTitle>
-                    <AlertDialogDescription>Ova akcija će trajno obrisati ciklus.</AlertDialogDescription>
+                    <AlertDialogTitle>{copy.deleteConfirmTitle}</AlertDialogTitle>
+                    <AlertDialogDescription>{copy.deleteConfirmDesc}</AlertDialogDescription>
                   </AlertDialogHeader>
                   <AlertDialogFooter>
-                    <AlertDialogCancel>Otkaži</AlertDialogCancel>
+                    <AlertDialogCancel>{copy.cancelBtn}</AlertDialogCancel>
                     <AlertDialogAction
                       onClick={() => onDelete(cycle.id)}
                       className="bg-destructive hover:bg-destructive/90"
                     >
-                      Obriši
+                      {copy.deleteBtn}
                     </AlertDialogAction>
                   </AlertDialogFooter>
                 </AlertDialogContent>

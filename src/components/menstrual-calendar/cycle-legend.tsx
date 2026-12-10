@@ -86,12 +86,28 @@ const LEGEND_COPY: Record<
   },
 };
 
+function formatDaysCount(count: number, lang: LanguageCode): string {
+  const abs = Math.abs(count);
+  const copy = LEGEND_COPY[lang] || LEGEND_COPY['se-lat'];
+  if (lang === 'en') {
+    return `${abs} ${abs === 1 ? 'day' : 'days'}`;
+  }
+  if (lang === 'ru') {
+    const mod10 = abs % 10;
+    const mod100 = abs % 100;
+    if (mod10 === 1 && mod100 !== 11) return `${abs} день`;
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${abs} дня`;
+    return `${abs} дней`;
+  }
+  const noun = abs % 10 === 1 && abs % 100 !== 11 ? copy.dayOne : copy.daysMany;
+  return `${abs} ${noun}`;
+}
+
 function formatCountdown(daysUntil: number, lang: LanguageCode): string {
   const copy = LEGEND_COPY[lang] || LEGEND_COPY['se-lat'];
   if (daysUntil === 0) return copy.today;
   if (daysUntil === 1) return copy.tomorrow;
-  const noun = daysUntil % 10 === 1 && daysUntil % 100 !== 11 ? copy.dayOne : copy.daysMany;
-  return `${copy.inPrefix} ${daysUntil} ${noun}`;
+  return `${copy.inPrefix} ${formatDaysCount(daysUntil, lang)}`;
 }
 
 export function CycleLegend({
@@ -108,7 +124,7 @@ export function CycleLegend({
   const langKey: LanguageCode = language in LEGEND_COPY ? language : 'se-lat';
   const locale = localeMap[langKey];
   const copy = LEGEND_COPY[langKey];
-  const today = getTodayBelgrade();
+  const today = useMemo(() => getTodayBelgrade(), []);
 
   const lastCycle = useMemo(() => {
     const regularCycles = cycles.filter((c) => c.type === 'regular');
@@ -120,7 +136,8 @@ export function CycleLegend({
 
   if (!lastCycle || !avgCycleLength) return null;
 
-  const nextPredictedPeriodStart = addCalendarDays(lastCycle.startDate, avgCycleLength);
+  const safeAvgCycle = Math.max(15, Math.min(60, Math.round(avgCycleLength || 28)));
+  const nextPredictedPeriodStart = addCalendarDays(lastCycle.startDate, safeAvgCycle);
   const ovulationDate = addCalendarDays(nextPredictedPeriodStart, -14);
   const fertileStart = addCalendarDays(ovulationDate, -4);
   const fertileEnd = addCalendarDays(ovulationDate, 1);
@@ -184,12 +201,7 @@ export function CycleLegend({
               {format(nextPredictedPeriodStart, 'd. MMM', { locale })}
             </span>
             <span className="text-xs text-[#C86D6D] font-medium ml-1.5">
-              ({copy.latePrefix}{' '}
-              {Math.abs(daysToExpected)}{' '}
-              {Math.abs(daysToExpected) % 10 === 1 && Math.abs(daysToExpected) % 100 !== 11
-                ? copy.dayOne
-                : copy.daysMany}
-              )
+              ({copy.latePrefix} {formatDaysCount(daysToExpected, langKey)})
             </span>
           </div>
         </div>

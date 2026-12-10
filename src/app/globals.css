@@ -217,3 +217,44 @@
     transform: scale(1.05);
   }
 }
+
+/* Clean 1-page clinical PDF printing for GynecologistReportDialog */
+@media print {
+  @page {
+    margin: 14mm;
+  }
+  body.printing-clinical-report {
+    background: #ffffff !important;
+    min-height: 0 !important;
+  }
+  body.printing-clinical-report > :not([role="dialog"]):not([data-radix-portal]) {
+    display: none !important;
+  }
+  body.printing-clinical-report [data-radix-portal] > :not([role="dialog"]),
+  body.printing-clinical-report .fixed.inset-0 {
+    display: none !important;
+  }
+  body.printing-clinical-report .printable-clinical-report {
+    position: static !important;
+    inset: auto !important;
+    left: auto !important;
+    top: auto !important;
+    transform: none !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: none !important;
+    height: auto !important;
+    overflow: visible !important;
+    box-shadow: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  body.printing-clinical-report .printable-clinical-report > button:last-child {
+    display: none !important;
+  }
+}

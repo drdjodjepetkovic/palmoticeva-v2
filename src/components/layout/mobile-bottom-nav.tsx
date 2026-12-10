@@ -7,11 +7,14 @@ import { CalendarHeart, CalendarPlus, Home, User } from 'lucide-react';
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 
-const TAB_LABELS: Record<string, { home: string; calendar: string; book: string; profile: string }> = {
-  'se-lat': { home: 'Početna', calendar: 'Kalendar', book: 'Zakaži', profile: 'Profil' },
-  se: { home: 'Почетна', calendar: 'Календар', book: 'Закажи', profile: 'Профил' },
-  en: { home: 'Home', calendar: 'Calendar', book: 'Book', profile: 'Profile' },
-  ru: { home: 'Главная', calendar: 'Календарь', book: 'Запись', profile: 'Профиль' },
+const TAB_LABELS: Record<
+  string,
+  { home: string; calendar: string; book: string; profile: string; navAria: string }
+> = {
+  'se-lat': { home: 'Početna', calendar: 'Kalendar', book: 'Zakaži', profile: 'Profil', navAria: 'Brza navigacija' },
+  se: { home: 'Почетна', calendar: 'Календар', book: 'Закажи', profile: 'Профил', navAria: 'Брза навигација' },
+  en: { home: 'Home', calendar: 'Calendar', book: 'Book', profile: 'Profile', navAria: 'Quick navigation' },
+  ru: { home: 'Главная', calendar: 'Календарь', book: 'Запись', profile: 'Профиль', navAria: 'Быстрая навигация' },
 };
 
 export function MobileBottomNav() {
@@ -31,7 +34,7 @@ export function MobileBottomNav() {
 
   return (
     <nav
-      aria-label="Brza navigacija"
+      aria-label={labels.navAria}
       className="fixed bottom-0 left-0 right-0 md:hidden bg-[#003561] text-white shadow-[0_-4px_18px_rgba(0,32,64,0.22)] z-50 pb-[env(safe-area-inset-bottom)] print:hidden"
     >
       <div className="grid h-16 grid-cols-4">
@@ -47,6 +50,7 @@ export function MobileBottomNav() {
             <Link
               href={fullPath}
               key={item.href}
+              aria-current={isActive ? 'page' : undefined}
               className={cn(
                 "relative flex flex-col items-center justify-center text-center text-[11px] font-medium transition-colors no-underline",
                 isActive ? "text-[#F2C94C] font-semibold" : "text-white/75 hover:text-white"

@@ -445,6 +445,13 @@ export default function AiAssistant({
     ru: 'Рекомендуем прочитать:',
   };
 
+  const sendAriaLabel: Record<string, string> = {
+    'se-lat': 'Pošalji pitanje',
+    se: 'Пошаљи питање',
+    en: 'Send question',
+    ru: 'Отправить вопрос',
+  };
+
   const renderMascotAvatar = () => (
     <div className="w-8 h-8 rounded-full bg-[#003561] p-0.5 flex items-center justify-center flex-shrink-0 ring-1 ring-[#F2C94C]/70 overflow-hidden shadow-sm">
       <img
@@ -497,22 +504,22 @@ export default function AiAssistant({
           </span>
         </div>
       )}
-      <CardContent className="p-4 sm:p-5 flex-1 flex flex-col min-h-0">
-        <ScrollArea className="flex-1 pr-3 -mr-3" ref={scrollAreaRef as any}>
-          <div className="space-y-4">
+      <CardContent className="p-3.5 sm:p-5 flex-1 flex flex-col min-h-0 min-w-0 max-w-full overflow-hidden">
+        <ScrollArea className="flex-1 min-w-0 max-w-full pr-2 -mr-2 [&_[data-radix-scroll-area-viewport]>div]:!block [&_[data-radix-scroll-area-viewport]>div]:w-full" ref={scrollAreaRef as any}>
+          <div className="space-y-4 min-w-0 max-w-full">
             {messages.map((message, index) => (
               <div
                 key={index}
                 className={cn(
-                  "flex items-start gap-2.5",
+                  "flex items-start gap-2 sm:gap-2.5 min-w-0 max-w-full",
                   message.role === 'user' && "justify-end"
                 )}
               >
                 {message.role === 'model' && !embedded && renderMascotAvatar()}
 
                 <div className={cn(
-                  "rounded-2xl px-4 py-3",
-                  embedded && message.role === 'model' ? "max-w-[92%]" : "max-w-[85%]",
+                  "rounded-2xl px-3.5 sm:px-4 py-3 min-w-0 overflow-hidden",
+                  embedded && message.role === 'model' ? "max-w-[94%]" : "max-w-[85%]",
                   message.role === 'user'
                     ? "bg-[#003561] text-white rounded-tr-sm"
                     : "bg-[#EAF3F8]/80 text-[#191c1f] rounded-tl-sm"
@@ -520,14 +527,14 @@ export default function AiAssistant({
                 >
                   <div
                     className={cn(
-                      "text-sm prose max-w-none prose-p:my-0 prose-ul:my-2 prose-li:my-0",
+                      "text-sm prose max-w-none break-words [overflow-wrap:anywhere] prose-p:my-0 prose-ul:my-2 prose-li:my-0",
                       message.role === 'user' && "prose-invert text-white"
                     )}
                     dangerouslySetInnerHTML={{ __html: convertMarkdownToHtml(message.text) }}
                     onClick={handleBookingClick}
                   />
                   {message.role === 'model' && message.recommendations && message.recommendations.length > 0 && (
-                    <div className="mt-4 space-y-2">
+                    <div className="mt-4 space-y-2 min-w-0">
                       <p className="text-[11px] font-semibold text-[#42474f] uppercase tracking-wider">
                         {recommendedLabel[language] || recommendedLabel['se-lat']}
                       </p>
@@ -535,28 +542,35 @@ export default function AiAssistant({
                         {message.recommendations.map((rec, i) => (
                           <div
                             key={i}
-                            className="bg-white rounded-xl p-3 cursor-pointer shadow-sm hover:shadow-md transition-all group"
+                            className="bg-white rounded-xl p-3 cursor-pointer shadow-sm hover:shadow-md transition-all group min-w-0"
                             onClick={() => {
                               onNavigate?.();
                               router.push(`/${language}/articles/${rec.slug}`);
                             }}
                           >
-                            <div className="flex items-center justify-between">
-                              <h4 className="font-headline font-semibold text-sm text-[#003561] group-hover:text-[#007A82] transition-colors">{rec.title}</h4>
-                              <Send className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity text-[#007A82] -rotate-45" />
+                            <div className="flex items-center justify-between gap-2">
+                              <h4 className="font-headline font-semibold text-sm text-[#003561] group-hover:text-[#007A82] transition-colors break-words">{rec.title}</h4>
+                              <Send className="w-3 h-3 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity text-[#007A82] -rotate-45" />
                             </div>
-                            <p className="text-xs text-[#42474f] mt-1">{rec.reason}</p>
+                            <p className="text-xs text-[#42474f] mt-1 break-words">{rec.reason}</p>
                           </div>
                         ))}
                       </div>
                     </div>
                   )}
                   {message.role === 'model' && message.followUpQuestions && message.followUpQuestions.length > 0 && (
-                    <div className="mt-3 flex flex-wrap gap-2">
+                    <div className="mt-3 flex flex-wrap gap-2 max-w-full">
                       {message.followUpQuestions?.map((q, i) => (
-                        q && <Badge key={i} variant="secondary" className="cursor-pointer bg-white text-[#003561] hover:bg-[#003561] hover:text-white border border-[#003561]/10 shadow-sm font-medium px-3 py-1 rounded-full transition-colors" onClick={() => handleFollowUpClick(q)}>
-                          {q}
-                        </Badge>
+                        q && (
+                          <Badge
+                            key={i}
+                            variant="secondary"
+                            className="cursor-pointer bg-white text-[#003561] hover:bg-[#003561] hover:text-white border border-[#003561]/10 shadow-sm font-medium px-3 py-1.5 rounded-2xl transition-colors whitespace-normal text-left leading-snug max-w-full break-words"
+                            onClick={() => handleFollowUpClick(q)}
+                          >
+                            {q}
+                          </Badge>
+                        )
                       ))}
                     </div>
                   )}
@@ -582,18 +596,25 @@ export default function AiAssistant({
               </div>
             )}
             {messages.length === 0 && !isLoading && (
-              <div className="flex items-start gap-2.5">
+              <div className="flex items-start gap-2.5 min-w-0 max-w-full">
                 {!embedded && renderMascotAvatar()}
                 <div className={cn(
-                  "rounded-2xl rounded-tl-sm px-4 py-3.5 bg-[#EAF3F8]/80",
-                  embedded ? "max-w-[94%]" : "max-w-[88%]"
+                  "rounded-2xl rounded-tl-sm px-3.5 sm:px-4 py-3.5 bg-[#EAF3F8]/80 min-w-0 overflow-hidden",
+                  embedded ? "max-w-[96%]" : "max-w-[88%]"
                 )}>
-                  <p className="text-sm text-[#191c1f] leading-relaxed">{getPersonalizedGreeting()}</p>
-                  <div className="mt-3 flex flex-wrap gap-2">
+                  <p className="text-sm text-[#191c1f] leading-relaxed break-words">{getPersonalizedGreeting()}</p>
+                  <div className="mt-3 flex flex-wrap gap-2 max-w-full">
                     {initialFollowUps.map((q, i) => (
-                      q && <Badge key={i} variant="secondary" className="cursor-pointer bg-white text-[#003561] hover:bg-[#003561] hover:text-white border border-[#003561]/10 shadow-sm font-medium px-3 py-1 rounded-full transition-colors" onClick={() => handleFollowUpClick(q)}>
-                        {q}
-                      </Badge>
+                      q && (
+                        <Badge
+                          key={i}
+                          variant="secondary"
+                          className="cursor-pointer bg-white text-[#003561] hover:bg-[#003561] hover:text-white border border-[#003561]/10 shadow-sm font-medium px-3 py-1.5 rounded-2xl transition-colors whitespace-normal text-left leading-snug max-w-full break-words"
+                          onClick={() => handleFollowUpClick(q)}
+                        >
+                          {q}
+                        </Badge>
+                      )
                     ))}
                   </div>
                 </div>
@@ -601,16 +622,22 @@ export default function AiAssistant({
             )}
           </div>
         </ScrollArea>
-        <form onSubmit={handleSubmit} className="mt-4 flex items-center gap-2">
+        <form onSubmit={handleSubmit} className="mt-3 sm:mt-4 flex items-center gap-2 min-w-0">
           <VoiceInput onTranscript={(t) => handleSend(t)} disabled={isLoading} />
           <Input
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder={T('aiPlaceholder', language === 'en' ? 'Ask a question...' : language === 'ru' ? 'Задайте вопрос...' : language === 'se' ? 'Поставите питање...' : 'Postavite pitanje...')}
             disabled={isLoading}
-            className="flex-1 bg-[#F2F6FA] border border-[#003561]/10 rounded-xl h-11 focus-visible:ring-[#00A3AD]"
+            className="flex-1 min-w-0 bg-[#F2F6FA] border border-[#003561]/10 rounded-xl h-11 focus-visible:ring-[#00A3AD]"
           />
-          <Button type="submit" size="icon" className="h-11 w-11 shrink-0" disabled={isLoading || !input.trim()} aria-label="Pošalji pitanje">
+          <Button
+            type="submit"
+            size="icon"
+            className="h-11 w-11 shrink-0"
+            disabled={isLoading || !input.trim()}
+            aria-label={sendAriaLabel[language] || sendAriaLabel['se-lat']}
+          >
             <Send className="h-4 w-4" />
           </Button>
         </form>

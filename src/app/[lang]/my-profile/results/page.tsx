@@ -18,8 +18,10 @@ import {
   MessageCircle,
   ArrowRight,
   ExternalLink,
+  LogIn,
 } from 'lucide-react';
-import { db, logAnalyticsEvent, storage } from '@/lib/firebase/client';
+import { auth, db, googleProvider, isConfigured, logAnalyticsEvent, storage } from '@/lib/firebase/client';
+import { signInWithPopup } from 'firebase/auth';
 import { getDownloadURL, getMetadata, listAll, ref } from 'firebase/storage';
 import { arrayUnion, doc, updateDoc } from 'firebase/firestore';
 import { Button } from '@/components/ui/button';
@@ -97,6 +99,13 @@ const LOCK_COPY: Record<
     newBadge: string;
     openBtn: string;
     shareCopied: string;
+    downloadAria: string;
+    shareAria: string;
+    signInBtn: string;
+    errorTitle: string;
+    fetchErrorPrefix: string;
+    verifyErrorFallback: string;
+    waVerifyText: (name: string, phone: string, email: string) => string;
   }
 > = {
   'se-lat': {
@@ -110,6 +119,14 @@ const LOCK_COPY: Record<
     newBadge: 'NOVO',
     openBtn: 'Otvori',
     shareCopied: 'Link nalaza je kopiran.',
+    downloadAria: 'Preuzmi PDF nalaz',
+    shareAria: 'Podeli nalaz',
+    signInBtn: 'Prijavi se Google nalogom',
+    errorTitle: 'Greška',
+    fetchErrorPrefix: 'Greška prilikom preuzimanja fajlova:',
+    verifyErrorFallback: 'Greška prilikom slanja zahteva.',
+    waVerifyText: (name, phone, email) =>
+      `Poštovani, molim za verifikaciju mog Palm + profila za pristup nalazima.\nIme: ${name}\nTelefon: ${phone || '—'}\nEmail: ${email}`,
   },
   se: {
     title: 'Налази су заштићени и доступни верификованим пацијенткињама',
@@ -122,6 +139,14 @@ const LOCK_COPY: Record<
     newBadge: 'НОВО',
     openBtn: 'Отвори',
     shareCopied: 'Линк налаза је копиран.',
+    downloadAria: 'Преузми ПДФ налаз',
+    shareAria: 'Подели налаз',
+    signInBtn: 'Пријави се Google налогом',
+    errorTitle: 'Грешка',
+    fetchErrorPrefix: 'Грешка приликом преузимања фајлова:',
+    verifyErrorFallback: 'Грешка приликом слања захтева.',
+    waVerifyText: (name, phone, email) =>
+      `Поштовани, молим за верификацију мог Palm + профила за приступ налазима.\nИме: ${name}\nТелефон: ${phone || '—'}\nЕмаил: ${email}`,
   },
   en: {
     title: 'PDF results are protected for verified patients',
@@ -134,6 +159,14 @@ const LOCK_COPY: Record<
     newBadge: 'NEW',
     openBtn: 'Open',
     shareCopied: 'Report link copied.',
+    downloadAria: 'Download PDF report',
+    shareAria: 'Share report',
+    signInBtn: 'Sign in with Google',
+    errorTitle: 'Error',
+    fetchErrorPrefix: 'Error loading files:',
+    verifyErrorFallback: 'Could not submit verification request.',
+    waVerifyText: (name, phone, email) =>
+      `Hello, please verify my Palm + profile for access to medical reports.\nName: ${name}\nPhone: ${phone || '—'}\nEmail: ${email}`,
   },
   ru: {
     title: 'Анализы доступны верифицированным пациенткам',
@@ -146,6 +179,14 @@ const LOCK_COPY: Record<
     newBadge: 'НОВОЕ',
     openBtn: 'Открыть',
     shareCopied: 'Ссылка скопирована.',
+    downloadAria: 'Скачать PDF-анализ',
+    shareAria: 'Поделиться анализом',
+    signInBtn: 'Войти через Google',
+    errorTitle: 'Ошибка',
+    fetchErrorPrefix: 'Ошибка загрузки файлов:',
+    verifyErrorFallback: 'Не удалось отправить запрос.',
+    waVerifyText: (name, phone, email) =>
+      `Здравствуйте, прошу подтвердить мой профиль Palm + для доступа к анализам.\nИмя: ${name}\nТелефон: ${phone || '—'}\nEmail: ${email}`,
   },
 };
 
@@ -226,11 +267,13 @@ export default function MyResultsPage() {
       return;
     }
 
+    let cancelled = false;
     setIsLoadingFiles(true);
     setError(null);
     const userFolderRef = ref(storage, `files/${user.uid}`);
     listAll(userFolderRef)
       .then(async (res) => {
+        if (cancelled) return;
         if (res.items.length === 0) {
           setFiles([]);
           return;
@@ -250,19 +293,37 @@ export default function MyResultsPage() {
             };
           })
         );
+        if (cancelled) return;
         loaded.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
         setFiles(loaded);
       })
       .catch((err: { code?: string; message?: string }) => {
+        if (cancelled) return;
         if (err?.code === 'storage/object-not-found') {
           setFiles([]);
         } else {
           console.error('Error fetching user files:', err);
-          setError(`Greška prilikom preuzimanja fajlova: ${err?.message || 'Nepoznata greška.'}`);
+          setError(`${lockCopy.fetchErrorPrefix} ${err?.message || ''}`.trim());
         }
       })
-      .finally(() => setIsLoadingFiles(false));
-  }, [isVerified, loading, user]);
+      .finally(() => {
+        if (!cancelled) setIsLoadingFiles(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isVerified, loading, user, lockCopy.fetchErrorPrefix]);
+
+  const handleGuestSignIn = async () => {
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (err: any) {
+      if (err?.code !== 'auth/popup-closed-by-user' && err?.code !== 'auth/cancelled-popup-request') {
+        console.error('Sign in failed:', err);
+      }
+    }
+  };
 
   const markFileSeen = async (fileName: string) => {
     if (!user || seenSet.has(fileName)) return;
@@ -282,8 +343,8 @@ export default function MyResultsPage() {
       try {
         await navigator.share({ title: file.name, url: file.url });
         return;
-      } catch {
-        // user cancelled or unsupported
+      } catch (err: any) {
+        if (err?.name === 'AbortError') return;
       }
     }
     try {
@@ -306,11 +367,11 @@ export default function MyResultsPage() {
         logAnalyticsEvent('verification_requested', { source: 'results_page' });
         toast({ title: lockCopy.pendingTitle });
       } else {
-        toast({ variant: 'destructive', title: 'Greška', description: res.error });
+        toast({ variant: 'destructive', title: lockCopy.errorTitle, description: res.error || lockCopy.verifyErrorFallback });
       }
     } catch (err: any) {
       setIsRequestingVerify(false);
-      toast({ variant: 'destructive', title: 'Greška', description: err?.message || 'Greška prilikom slanja zahteva.' });
+      toast({ variant: 'destructive', title: lockCopy.errorTitle, description: err?.message || lockCopy.verifyErrorFallback });
     }
   };
 
@@ -318,7 +379,7 @@ export default function MyResultsPage() {
     const name = userProfile?.displayName || user?.displayName || '';
     const phone = userProfile?.phone || '';
     const email = userProfile?.email || user?.email || '';
-    const msg = `Poštovani, molim za verifikaciju mog Palm + profila za pristup nalazima.\nIme: ${name}\nTelefon: ${phone || '—'}\nEmail: ${email}`;
+    const msg = lockCopy.waVerifyText(name, phone, email);
     logAnalyticsEvent('verification_whatsapp_opened', { source: 'results_page' });
     window.open(
       `https://wa.me/${CLINIC_WHATSAPP_VERIFY}?text=${encodeURIComponent(msg)}`,
@@ -389,6 +450,17 @@ export default function MyResultsPage() {
                     </div>
                   </div>
 
+                  {!user && (
+                    <Button
+                      onClick={handleGuestSignIn}
+                      disabled={!isConfigured()}
+                      className="w-full h-11 rounded-xl font-semibold"
+                    >
+                      <LogIn className="h-4 w-4 mr-2" />
+                      {lockCopy.signInBtn}
+                    </Button>
+                  )}
+
                   {user && !verificationPending && (
                     <Button
                       onClick={handleRequestVerification}
@@ -456,7 +528,7 @@ export default function MyResultsPage() {
                       </div>
                     ) : error ? (
                       <Alert variant="destructive">
-                        <AlertTitle>Greška</AlertTitle>
+                        <AlertTitle>{lockCopy.errorTitle}</AlertTitle>
                         <AlertDescription>{error}</AlertDescription>
                       </Alert>
                     ) : filteredFiles.length === 0 ? (
@@ -529,7 +601,13 @@ export default function MyResultsPage() {
                                   className="rounded-xl h-9 w-9"
                                   onClick={() => markFileSeen(file.name)}
                                 >
-                                  <a href={file.url} download={file.name} aria-label="Preuzmi">
+                                  <a
+                                    href={file.url}
+                                    download={file.name}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    aria-label={lockCopy.downloadAria}
+                                  >
                                     <Download className="h-4 w-4" />
                                   </a>
                                 </Button>
@@ -539,7 +617,7 @@ export default function MyResultsPage() {
                                   variant="outline"
                                   className="rounded-xl h-9 w-9"
                                   onClick={() => handleShareFile(file)}
-                                  aria-label="Podeli nalaz"
+                                  aria-label={lockCopy.shareAria}
                                 >
                                   <Share2 className="h-4 w-4" />
                                 </Button>

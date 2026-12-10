@@ -10,6 +10,25 @@ import { useEventBus } from './event-bus-context';
 import { UserEventType } from '@/lib/events';
 
 
+const WELCOME_NOTIFICATION_BY_LANG: Record<string, (suffix: string) => string> = {
+  'se-lat': (s) => `Dobrodošli u Palm + aplikaciju${s}! Istražite sve mogućnosti.`,
+  se: (s) => `Добродошли у Palm + апликацију${s}! Истражите све могућности.`,
+  en: (s) => `Welcome to Palm +${s}! Explore your cycle calendar and clinic features.`,
+  ru: (s) => `Добро пожаловать в Palm +${s}! Изучите календарь и возможности портала.`,
+};
+
+function detectCurrentLanguage(): string {
+  try {
+    const stored = localStorage.getItem('palm_lang');
+    if (stored && stored in WELCOME_NOTIFICATION_BY_LANG) return stored;
+    const match = document.cookie.match(/(?:^|;\s*)palm_lang=([^;]+)/);
+    if (match && match[1] && match[1] in WELCOME_NOTIFICATION_BY_LANG) return match[1];
+  } catch {
+    // ignore
+  }
+  return 'se-lat';
+}
+
 interface AuthContextType {
   user: User | null;
   userProfile: UserProfile | null;
@@ -128,16 +147,23 @@ export const AuthProviderInternal = ({ children }: { children: ReactNode }) => {
                 unreadNotifications: 1,
               };
               const greetingSuffix = firebaseUser.displayName ? `, ${firebaseUser.displayName}` : '';
-              setUserProfile(newUserProfile);
-              setLoading(false);
+              const activeLang = detectCurrentLanguage();
+              const welcomeText = (
+                WELCOME_NOTIFICATION_BY_LANG[activeLang] || WELCOME_NOTIFICATION_BY_LANG['se-lat']
+              )(greetingSuffix);
 
-              setDoc(userDocRef, newUserProfile)
+              setDoc(userDocRef, newUserProfile, { merge: true })
                 .then(() => {
+                  if (!isMounted) return;
+                  setUserProfile(newUserProfile);
+                  setLoading(false);
+                  emit(UserEventType.WalkthroughStart);
+
                   const notificationsRef = collection(db, 'users', firebaseUser.uid, 'notifications');
                   return addDoc(notificationsRef, {
                     userId: firebaseUser.uid,
                     type: 'welcome',
-                    text: `Dobrodošli u Palmotićeva aplikaciju${greetingSuffix}! Istražite sve mogućnosti.`,
+                    text: welcomeText,
                     link: '/my-profile',
                     createdAt: new Date().toISOString(),
                     read: false,
@@ -148,9 +174,10 @@ export const AuthProviderInternal = ({ children }: { children: ReactNode }) => {
                 })
                 .catch((err) => {
                   console.error('Failed to initialize new user profile:', err);
+                  if (!isMounted) return;
+                  setUserProfile(newUserProfile);
+                  setLoading(false);
                 });
-
-              emit(UserEventType.WalkthroughStart);
             }
           },
           (error) => {

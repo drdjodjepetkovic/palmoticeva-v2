@@ -2,7 +2,6 @@
 
 import React, { useState, useEffect, Suspense } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
 import { signInWithPopup } from "firebase/auth";
 import { doc, getDoc } from "firebase/firestore";
 import {
@@ -42,7 +41,6 @@ import {
 } from "@/lib/cycle-utils";
 import type { Cycle } from "@/types/user";
 import type { LanguageCode } from "@/types/content";
-import AppWalkthrough from "@/components/onboarding/app-walkthrough";
 import { useEventBus } from "@/context/event-bus-context";
 import { UserEventType } from "@/lib/events";
 
@@ -103,7 +101,11 @@ type HomeCopy = {
   verifySentToast: string;
   privilegesTitle: string;
   shareBtn: string;
+  shareText: string;
   shareCopied: string;
+  errorTitle: string;
+  tryAgainDesc: string;
+  waVerifyMessage: (name: string, phone: string, email: string) => string;
   rateBtn: string;
   openUntil: (time: string) => string;
   closedNow: string;
@@ -170,7 +172,12 @@ const COPY: Record<LanguageCode, HomeCopy> = {
     verifySentToast: "Zahtev za verifikaciju je uspešno poslat!",
     privilegesTitle: "Privilegije korisnica",
     shareBtn: "Preporuči prijateljici",
+    shareText: "Preporučujem ti aplikaciju Ginekološke ordinacije Palmotićeva (pametni kalendar, cenovnik i brzo zakazivanje).",
     shareCopied: "Link za Palm + aplikaciju je kopiran!",
+    errorTitle: "Greška",
+    tryAgainDesc: "Pokušajte ponovo.",
+    waVerifyMessage: (name, phone, email) =>
+      `Poštovani, molim za verifikaciju mog Palm + profila.\nIme: ${name}\nTelefon: ${phone || "—"}\nEmail: ${email}`,
     rateBtn: "Oceni ordinaciju",
     openUntil: (t) => `Otvoreno danas do ${t}`,
     closedNow: "Pon–Pet 08–20h · Sub 08–15h",
@@ -235,7 +242,12 @@ const COPY: Record<LanguageCode, HomeCopy> = {
     verifySentToast: "Захтев за верификацију је успешно послат!",
     privilegesTitle: "Привилегије корисница",
     shareBtn: "Препоручи пријатељици",
+    shareText: "Препоручујем ти апликацију Гинеколошке ординације Палмотићева (паметни календар, ценовник и брзо заказивање).",
     shareCopied: "Линк за Palm + апликацију је копиран!",
+    errorTitle: "Грешка",
+    tryAgainDesc: "Покушајте поново.",
+    waVerifyMessage: (name, phone, email) =>
+      `Поштовани, молим за верификацију мог Palm + профила.\nИме: ${name}\nТелефон: ${phone || "—"}\nЕмаил: ${email}`,
     rateBtn: "Оцени ординацију",
     openUntil: (t) => `Отворено данас до ${t}`,
     closedNow: "Пон–Пет 08–20ч · Суб 08–15ч",
@@ -300,7 +312,12 @@ const COPY: Record<LanguageCode, HomeCopy> = {
     verifySentToast: "Verification request sent!",
     privilegesTitle: "Patient Privileges",
     shareBtn: "Share with a Friend",
+    shareText: "I recommend the Palm + app from Palmotićeva Gynecology Clinic (smart cycle calendar, pricing, and quick booking).",
     shareCopied: "Palm + link copied to clipboard!",
+    errorTitle: "Error",
+    tryAgainDesc: "Please try again.",
+    waVerifyMessage: (name, phone, email) =>
+      `Hello, please verify my Palm + profile.\nName: ${name}\nPhone: ${phone || "—"}\nEmail: ${email}`,
     rateBtn: "Rate Our Clinic",
     openUntil: (t) => `Open today until ${t}`,
     closedNow: "Mon–Fri 08–20h · Sat 08–15h",
@@ -365,7 +382,12 @@ const COPY: Record<LanguageCode, HomeCopy> = {
     verifySentToast: "Запрос на верификацию отправлен!",
     privilegesTitle: "Привилегии приложения",
     shareBtn: "Поделиться с подругой",
+    shareText: "Рекомендую приложение Palm + гинекологической клиники «Палмотичева» (умный календарь, цены и быстрая запись).",
     shareCopied: "Ссылка на Palm + скопирована!",
+    errorTitle: "Ошибка",
+    tryAgainDesc: "Попробуйте снова.",
+    waVerifyMessage: (name, phone, email) =>
+      `Здравствуйте, прошу подтвердить мой профиль Palm +.\nИмя: ${name}\nТелефон: ${phone || "—"}\nEmail: ${email}`,
     rateBtn: "Оценить клинику",
     openUntil: (t) => `Открыто сегодня до ${t}`,
     closedNow: "Пн–Пт 08–20 · Сб 08–15",
@@ -453,7 +475,6 @@ function ClinicQuickCard({ copy }: { copy: HomeCopy }) {
 function HomePageInternal() {
   const { language } = useLanguage();
   const { user, userProfile, role } = useAuth();
-  const searchParams = useSearchParams();
   const { emit } = useEventBus();
 
   const lang = (language in COPY ? language : "se-lat") as LanguageCode;
@@ -467,8 +488,6 @@ function HomePageInternal() {
   }>({ hasCycles: false, currentDay: null, daysUntilNext: null, isLongPause: false });
   const [isVerifying, setIsVerifying] = useState(false);
   const [localVerifyRequested, setLocalVerifyRequested] = useState(false);
-
-  const showTour = searchParams.get("tour") === "true";
 
   useEffect(() => {
     if (!user) return;
@@ -510,10 +529,6 @@ function HomePageInternal() {
     };
   }, [user]);
 
-  if (showTour) {
-    return <AppWalkthrough />;
-  }
-
   const { hour } = getBelgradeTimeInfo();
   const baseGreeting =
     hour >= 5 && hour < 12 ? copy.morning : hour >= 12 && hour < 18 ? copy.day : copy.evening;
@@ -547,16 +562,16 @@ function HomePageInternal() {
         emit(UserEventType.ToastShow, { title: copy.verifySentToast });
       } else {
         emit(UserEventType.ToastShow, {
-          title: "Greška",
-          description: res.error || "Pokušajte ponovo.",
+          title: copy.errorTitle,
+          description: res.error || copy.tryAgainDesc,
           variant: "destructive",
         });
       }
     } catch (err: any) {
       setIsVerifying(false);
       emit(UserEventType.ToastShow, {
-        title: "Greška",
-        description: err?.message || "Pokušajte ponovo.",
+        title: copy.errorTitle,
+        description: err?.message || copy.tryAgainDesc,
         variant: "destructive",
       });
     }
@@ -568,12 +583,12 @@ function HomePageInternal() {
       try {
         await navigator.share({
           title: "Palm + · Ginekologija Palmotićeva",
-          text: "Preporučujem ti aplikaciju Ginekološke ordinacije Palmotićeva (pametni kalendar, cenovnik i brzo zakazivanje).",
+          text: copy.shareText,
           url: window.location.origin,
         });
         return;
-      } catch {
-        // fallback to clipboard
+      } catch (err: any) {
+        if (err?.name === "AbortError") return;
       }
     }
     try {
@@ -838,7 +853,11 @@ function HomePageInternal() {
                       size="sm"
                       className="w-full h-9 text-xs border-[#003561]/20 text-[#003561]"
                       onClick={() => {
-                        const msg = `Poštovani, molim za verifikaciju mog Palm + profila.\nIme: ${userProfile?.displayName || user?.displayName || ""}\nTelefon: ${userProfile?.phone || "—"}\nEmail: ${userProfile?.email || user?.email || ""}`;
+                        const msg = copy.waVerifyMessage(
+                          userProfile?.displayName || user?.displayName || "",
+                          userProfile?.phone || "",
+                          userProfile?.email || user?.email || ""
+                        );
                         logAnalyticsEvent("verification_whatsapp_opened", { source: "homepage" });
                         window.open(
                           `https://wa.me/381693226040?text=${encodeURIComponent(msg)}`,
@@ -877,7 +896,7 @@ function HomePageInternal() {
               {isVerified ? (
                 <Link href={`/${language}/my-profile/results`} className="block no-underline">
                   <Card className="h-full atelier-card border-0 hover:-translate-y-0.5 transition-all relative">
-                    {unreadCount > 0 && (
+                    {unreadCount > 0 && Boolean(userProfile?.lastResultUploadedAt) && (
                       <span className="absolute top-3.5 right-3.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#00A3AD] text-white">
                         {unreadCount} {language === "en" ? "NEW" : language === "ru" ? "НОВОЕ" : language === "se" ? "НОВО" : "NOVO"}
                       </span>

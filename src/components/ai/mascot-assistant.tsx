@@ -28,6 +28,7 @@ const LABELS: Record<
     title: string;
     subtitle: string;
     aria: string;
+    closeTipAria: string;
     cycleSavedTip: string;
     bookingSentTip: string;
     thinkingSubtitle: string;
@@ -38,6 +39,7 @@ const LABELS: Record<
     subtitle: 'Informativni vodič za cene, zakazivanje i kalendar',
     thinkingSubtitle: 'Pripremam odgovor...',
     aria: 'Otvori Palmotićeva asistenta',
+    closeTipAria: 'Zatvori poruku',
     cycleSavedTip: 'Ciklus je uspešno sačuvan!',
     bookingSentTip: 'Zahtev za termin je poslat!',
   },
@@ -46,6 +48,7 @@ const LABELS: Record<
     subtitle: 'Информативни водич за цене, заказивање и календар',
     thinkingSubtitle: 'Припремам одговор...',
     aria: 'Отвори Палмотићева асистента',
+    closeTipAria: 'Затвори поруку',
     cycleSavedTip: 'Циклус је успешно сачуван!',
     bookingSentTip: 'Захтев за термин је послат!',
   },
@@ -54,6 +57,7 @@ const LABELS: Record<
     subtitle: 'Informational guide for pricing, booking, and cycle calendar',
     thinkingSubtitle: 'Preparing your answer...',
     aria: 'Open Palmotićeva assistant',
+    closeTipAria: 'Close message',
     cycleSavedTip: 'Cycle entry saved!',
     bookingSentTip: 'Appointment request sent!',
   },
@@ -62,6 +66,7 @@ const LABELS: Record<
     subtitle: 'Информационный гид по ценам, записи и календарю цикла',
     thinkingSubtitle: 'Готовлю ответ...',
     aria: 'Открыть ассистента Палмотичева',
+    closeTipAria: 'Закрыть сообщение',
     cycleSavedTip: 'Цикл успешно сохранен!',
     bookingSentTip: 'Запрос на прием отправлен!',
   },
@@ -165,6 +170,7 @@ export function MascotAssistant() {
   return (
     <>
       <div
+        aria-hidden={isDocked && !bubbleTip}
         className={`fixed right-4 bottom-20 md:bottom-6 z-40 flex flex-col items-end gap-2 print:hidden transition-all duration-300 ease-out ${
           isDocked && !bubbleTip
             ? 'opacity-0 scale-50 translate-y-3 pointer-events-none'
@@ -177,7 +183,7 @@ export function MascotAssistant() {
             <button
               type="button"
               onClick={() => setBubbleTip(null)}
-              aria-label="Zatvori poruku"
+              aria-label={copy.closeTipAria}
               className="text-[#42474f] hover:text-[#003561] p-0.5 shrink-0"
             >
               <X className="h-3.5 w-3.5" />
@@ -187,6 +193,7 @@ export function MascotAssistant() {
 
         <button
           type="button"
+          tabIndex={isDocked && !bubbleTip ? -1 : 0}
           onClick={() => {
             setBubbleTip(null);
             setOpen(true);
@@ -200,23 +207,23 @@ export function MascotAssistant() {
       </div>
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-lg w-[calc(100vw-1.5rem)] p-0 overflow-hidden rounded-2xl border-0 shadow-2xl gap-0 [&>button]:text-white [&>button]:opacity-85 [&>button:hover]:opacity-100 [&>button]:top-3.5 [&>button]:right-3.5">
-          <DialogHeader className="px-4 py-3 pr-12 bg-[#003561] text-white flex flex-row items-center space-y-0">
-            <div className="flex items-center gap-2.5 text-left">
+        <DialogContent className="w-[calc(100vw-1rem)] max-w-[min(32rem,calc(100vw-1rem))] p-0 overflow-hidden rounded-2xl border-0 shadow-2xl gap-0 [&>button]:text-white [&>button]:opacity-85 [&>button:hover]:opacity-100 [&>button]:top-3.5 [&>button]:right-3.5">
+          <DialogHeader className="px-4 py-3 pr-12 bg-[#003561] text-white flex flex-row items-center space-y-0 min-w-0">
+            <div className="flex items-center gap-2.5 text-left min-w-0">
               <div className="h-10 w-10 rounded-full bg-[#003561] ring-1 ring-[#F2C94C]/70 shrink-0 overflow-hidden">
                 <MascotAvatar mood={headerMood} animated alt={copy.title} />
               </div>
-              <div>
-                <DialogTitle className="font-headline text-base font-normal text-white">
+              <div className="min-w-0">
+                <DialogTitle className="font-headline text-base font-normal text-white truncate">
                   {copy.title}
                 </DialogTitle>
-                <DialogDescription className="text-[11px] text-white/75">
+                <DialogDescription className="text-[11px] text-white/75 line-clamp-1">
                   {chatLoading ? copy.thinkingSubtitle : copy.subtitle}
                 </DialogDescription>
               </div>
             </div>
           </DialogHeader>
-          <div className="h-[68vh] max-h-[540px] bg-white">
+          <div className="h-[68vh] max-h-[540px] w-full min-w-0 max-w-full overflow-hidden bg-white">
             <Suspense fallback={<Skeleton className="h-full w-full" />}>
               <AiAssistant
                 embedded

@@ -69,6 +69,15 @@ export async function runConversationalAgentV2(input: ConversationalAgentInput):
             healthReportText = report.textSummary;
         }
 
+        const bookingLinkExample =
+            input.language === 'en'
+                ? '[book an appointment](/appointments)'
+                : input.language === 'ru'
+                ? '[записаться на прием](/appointments)'
+                : input.language === 'se'
+                ? '[закажите термин](/appointments)'
+                : '[zakažite termin](/appointments)';
+
         // Build system instruction with clear 3-zone medical & educational boundaries
         const systemInstructionText = `You are a warm, professional, and helpful AI assistant for "Ginekološka ordinacija Palmotićeva" in Belgrade, Serbia (established 1998; Dr. Slobodanka Petković and Dr. Đorđe Petković). You are an informational assistant, NOT a doctor.
 
@@ -90,7 +99,7 @@ export async function runConversationalAgentV2(input: ConversationalAgentInput):
 2. **YELLOW ZONE — PERSONAL SYMPTOMS OR IRREGULARITIES (EDUCATE GENERALLY + RECOMMEND EXAM):**
    - If the user describes personal symptoms (e.g., missed/late period, bleeding >8 days, painful cramps, unusual discharge, spotting, irregular cycles):
      * Briefly mention in general terms that several common factors can cause this (e.g., stress, hormonal shifts, inflammation, etc.) WITHOUT guessing her specific diagnosis.
-     * Gently recommend booking an appointment using [zakažite termin](/appointments) or calling ${CLINIC_TRUTH.phones.primaryDisplay}.
+     * Gently recommend booking an appointment using ${bookingLinkExample} or calling ${CLINIC_TRUTH.phones.primaryDisplay}.
 
 3. **RED ZONE — STRICTLY PROHIBITED (NEVER DO THESE):**
    - **NEVER diagnose** any condition or confirm/rule out pregnancy, cysts, fibroids, infections, PCOS, or cancer.
@@ -99,7 +108,7 @@ export async function runConversationalAgentV2(input: ConversationalAgentInput):
    - **EMERGENCY RED FLAGS:** If the user reports sudden severe abdominal/pelvic pain, very heavy bleeding (soaking pads rapidly), fainting/dizziness, high fever with pelvic pain, or bleeding/severe pain during pregnancy — immediately advise seeking urgent medical evaluation or calling emergency services (**194** in Serbia).
 
 4. **BOOKING & DATE FORMAT:**
-   - When recommending booking, use this markdown link: [zakažite termin](/appointments)
+   - When recommending booking, use this markdown link in the user's active language: ${bookingLinkExample}
    - NEVER suggest booking via WhatsApp (the clinic does NOT take bookings on WhatsApp).
    - **DATE FORMAT:** When mentioning dates in your text answer, ALWAYS use **DD.MM.YYYY.** (e.g., 09.12.2026.). Do NOT use YYYY-MM-DD in the text answer.
 

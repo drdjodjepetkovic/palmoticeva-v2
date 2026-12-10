@@ -239,8 +239,8 @@ export function LogEntryDialog({
 
   const handleSaveNewCycle = () => {
     if (!startDate) return;
+    if (endDate && diffCalendarDays(endDate, startDate) < 0) return;
     onPeriodLog(startDate, endDate ?? null);
-    onOpenChange(false);
   };
 
   const handleSymptomToggle = (symptom: keyof Omit<DailyEvent, 'date' | 'id'>) => {
@@ -316,18 +316,15 @@ export function LogEntryDialog({
         computedEnd = diffCalendarDays(candidateEnd, today) > 0 ? today : candidateEnd;
       }
       onPeriodLog(dayStart, computedEnd);
-      onOpenChange(false);
     };
 
     const handleApplyEndDate = (targetCycle: Cycle, nextEnd: Date | null) => {
       if (onUpdateCycleEnd) {
         onUpdateCycleEnd(targetCycle.id, nextEnd);
-        onOpenChange(false);
         return;
       }
       if (nextEnd) {
         onPeriodEndToggle(nextEnd, targetCycle.id);
-        onOpenChange(false);
       }
     };
 
@@ -367,6 +364,10 @@ export function LogEntryDialog({
                           {' · '}
                           {cycleContainingDay.endDate
                             ? `${copy.endedOn}: ${format(cycleContainingDay.endDate, 'dd.MM.yyyy.')}`
+                            : langKey === 'en'
+                            ? `Day ${currentDuration} (${copy.ongoingBadge})`
+                            : langKey === 'ru'
+                            ? `${currentDuration}-й ${copy.dayPrefix} (${copy.ongoingBadge})`
                             : `${currentDuration}. ${copy.dayPrefix} (${copy.ongoingBadge})`}
                         </p>
                       </div>
@@ -375,9 +376,9 @@ export function LogEntryDialog({
                           type="button"
                           onClick={() => {
                             onPeriodLog(dayStart);
-                            onOpenChange(false);
                           }}
                           title={copy.removeEntry}
+                          aria-label={copy.removeEntry}
                           className="text-[#C86D6D] hover:text-[#a64b4b] p-1.5 rounded-lg hover:bg-white/60 transition-colors"
                         >
                           <Trash2 className="h-4 w-4" />
@@ -623,7 +624,13 @@ export function LogEntryDialog({
                   mode="single"
                   selected={startDate}
                   onSelect={(d) => {
-                    if (d) setStartDate(fromPickerDate(d));
+                    if (d) {
+                      const picked = fromPickerDate(d);
+                      setStartDate(picked);
+                      if (endDate && diffCalendarDays(endDate, picked) < 0) {
+                        setEndDate(undefined);
+                      }
+                    }
                     setIsStartCalendarOpen(false);
                   }}
                   disabled={(date) => diffCalendarDays(fromPickerDate(date), today) > 0}

@@ -87,6 +87,106 @@ type CycleData = {
   avgPeriodLength: number;
 };
 
+const CALENDAR_TOAST_COPY: Record<
+  string,
+  {
+    updatedTitle: string;
+    updatedDesc: string;
+    removedTitle: string;
+    invalidDateTitle: string;
+    futureStartDesc: string;
+    futureEndDesc: string;
+    endBeforeStartDesc: string;
+    overlapTitle: string;
+    overlapDesc: string;
+    saveErrorTitle: string;
+    saveErrorDesc: string;
+    irregularSavedTitle: string;
+    irregularSavedDesc: string;
+    menopauseLmpTitle: string;
+    menopauseLmpDesc: string;
+  }
+> = {
+  'se-lat': {
+    updatedTitle: 'Kalendar ažuriran',
+    updatedDesc: 'Novi podaci su učitani.',
+    removedTitle: 'Unos uklonjen',
+    invalidDateTitle: 'Nevažeći datum',
+    futureStartDesc: 'Početak menstruacije ne može biti u budućnosti.',
+    futureEndDesc: 'Kraj menstruacije ne može biti u budućnosti.',
+    endBeforeStartDesc: 'Kraj menstruacije ne može biti pre datuma početka.',
+    overlapTitle: 'Preklapanje datuma',
+    overlapDesc: 'Izabrani datumi se preklapaju sa postojećim ciklusom.',
+    saveErrorTitle: 'Greška pri čuvanju',
+    saveErrorDesc: 'Podaci nisu sačuvani. Proverite internet vezu i pokušajte ponovo.',
+    irregularSavedTitle: 'Zabeleženo',
+    irregularSavedDesc: 'Neregularan ciklus je zabeležen.',
+    menopauseLmpTitle: 'Praćenje menopauze',
+    menopauseLmpDesc: 'Unesite datum poslednje menstruacije u podešavanjima režima praćenja ispod.',
+  },
+  se: {
+    updatedTitle: 'Календар ажуриран',
+    updatedDesc: 'Нови подаци су учитани.',
+    removedTitle: 'Унос уклоњен',
+    invalidDateTitle: 'Неважећи датум',
+    futureStartDesc: 'Почетак менструације не може бити у будућности.',
+    futureEndDesc: 'Крај менструације не може бити у будућности.',
+    endBeforeStartDesc: 'Крај менструације не може бити пре датума почетка.',
+    overlapTitle: 'Преклапање датума',
+    overlapDesc: 'Изабрани датуми се преклапају са постојећим циклусом.',
+    saveErrorTitle: 'Грешка при чувању',
+    saveErrorDesc: 'Подаци нису сачувани. Проверите интернет везу и покушајте поново.',
+    irregularSavedTitle: 'Забележено',
+    irregularSavedDesc: 'Нерегуларан циклус је забележен.',
+    menopauseLmpTitle: 'Праћење менопаузе',
+    menopauseLmpDesc: 'Унесите датум последње менструације у подешавањима режима праћења испод.',
+  },
+  en: {
+    updatedTitle: 'Calendar updated',
+    updatedDesc: 'Your latest data has been loaded.',
+    removedTitle: 'Entry removed',
+    invalidDateTitle: 'Invalid date',
+    futureStartDesc: 'Period start date cannot be in the future.',
+    futureEndDesc: 'Period end date cannot be in the future.',
+    endBeforeStartDesc: 'Period end date cannot be before the start date.',
+    overlapTitle: 'Overlapping dates',
+    overlapDesc: 'The selected dates overlap with an existing cycle.',
+    saveErrorTitle: 'Could not save',
+    saveErrorDesc: 'Changes were not saved. Check your connection and try again.',
+    irregularSavedTitle: 'Saved',
+    irregularSavedDesc: 'Irregular cycle gap has been recorded.',
+    menopauseLmpTitle: 'Menopause tracking',
+    menopauseLmpDesc: 'Please enter the date of your last period in Tracking Mode settings below.',
+  },
+  ru: {
+    updatedTitle: 'Календарь обновлен',
+    updatedDesc: 'Новые данные загружены.',
+    removedTitle: 'Запись удалена',
+    invalidDateTitle: 'Недопустимая дата',
+    futureStartDesc: 'Дата начала менструации не может быть в будущем.',
+    futureEndDesc: 'Дата окончания менструации не может быть в будущем.',
+    endBeforeStartDesc: 'Дата окончания не может быть раньше даты начала.',
+    overlapTitle: 'Пересечение дат',
+    overlapDesc: 'Выбранные даты пересекаются с существующим циклом.',
+    saveErrorTitle: 'Ошибка сохранения',
+    saveErrorDesc: 'Изменения не сохранены. Проверьте подключение и попробуйте снова.',
+    irregularSavedTitle: 'Сохранено',
+    irregularSavedDesc: 'Нерегулярный цикл отмечен.',
+    menopauseLmpTitle: 'Отслеживание менопаузы',
+    menopauseLmpDesc: 'Укажите дату последней менструации в настройках режима отслеживания ниже.',
+  },
+};
+
+function rangesOverlap(aStart: Date, aEnd: Date, bStart: Date, bEnd: Date): boolean {
+  return diffCalendarDays(aStart, bEnd) <= 0 && diffCalendarDays(bStart, aEnd) <= 0;
+}
+
+function getEffectiveCycleEnd(cycle: Cycle, avgPeriodLength: number): Date {
+  if (cycle.endDate) return toCalendarDate(cycle.endDate);
+  const safeSpan = Math.max(1, Math.min(15, avgPeriodLength || 5)) - 1;
+  return addCalendarDays(toCalendarDate(cycle.startDate), safeSpan);
+}
+
 function MenstrualCalendarClient() {
   const { language } = useLanguage();
   const { user, userProfile } = useAuth();
@@ -95,6 +195,7 @@ function MenstrualCalendarClient() {
   const { emit, on } = useEventBus();
 
   const t = useCallback((id: string, fallback?: string) => content[id] || fallback || id, [content]);
+  const msg = CALENDAR_TOAST_COPY[language] || CALENDAR_TOAST_COPY['se-lat'];
 
   const [cycles, setCycles] = useState<Cycle[]>([]);
   const [avgCycleLength, setAvgCycleLength] = useState(0);
@@ -154,10 +255,10 @@ function MenstrualCalendarClient() {
   useEffect(() => {
     const unsubscribe = on(UserEventType.CycleLogged, () => {
       fetchData();
-      toast({ title: 'Kalendar ažuriran', description: 'Novi podaci su učitani.' });
+      toast({ title: msg.updatedTitle, description: msg.updatedDesc });
     });
     return unsubscribe;
-  }, [on, fetchData, toast]);
+  }, [on, fetchData, toast, msg.updatedTitle, msg.updatedDesc]);
 
   const saveCycleData = useCallback(
     async (data: Partial<CycleData>) => {
@@ -172,16 +273,27 @@ function MenstrualCalendarClient() {
     async (event: DailyEvent) => {
       if (!user || !event.date) return;
       const dateKey = event.date;
+      const prevEvents = dailyEvents;
       const newEvents = { ...dailyEvents, [dateKey]: event };
       setDailyEvents(newEvents);
-      const activeSymptomCount = Object.keys(event).filter(
-        (k) => k !== 'id' && k !== 'date' && Boolean(event[k as keyof DailyEvent])
-      ).length;
-      logAnalyticsEvent('symptom_logged', { symptom_count: activeSymptomCount });
-      const eventDocRef = doc(db, 'users', user.uid, 'dailyEvents', dateKey);
-      await setDoc(eventDocRef, event, { merge: true });
+      try {
+        const activeSymptomCount = Object.keys(event).filter(
+          (k) => k !== 'id' && k !== 'date' && Boolean(event[k as keyof DailyEvent])
+        ).length;
+        logAnalyticsEvent('symptom_logged', { symptom_count: activeSymptomCount });
+        const eventDocRef = doc(db, 'users', user.uid, 'dailyEvents', dateKey);
+        await setDoc(eventDocRef, event, { merge: true });
+      } catch (err) {
+        console.error('Failed to save daily event:', err);
+        setDailyEvents(prevEvents);
+        toast({
+          variant: 'destructive',
+          title: msg.saveErrorTitle,
+          description: msg.saveErrorDesc,
+        });
+      }
     },
-    [user, dailyEvents]
+    [user, dailyEvents, toast, msg.saveErrorTitle, msg.saveErrorDesc]
   );
 
   const handleInitialSetupSubmit = async (
@@ -194,53 +306,89 @@ function MenstrualCalendarClient() {
 
     const finalCycleLength = isIrregular ? 28 : cycleLength;
 
-    setAvgCycleLength(finalCycleLength);
-    setAvgPeriodLength(periodLength);
+    try {
+      const firstCycle: Cycle = {
+        id: doc(collection(db, 'users')).id,
+        startDate: toCalendarDate(lastPeriodStartDate),
+        endDate: null,
+        type: 'regular',
+      };
 
-    const firstCycle: Cycle = {
-      id: doc(collection(db, 'users')).id,
-      startDate: toCalendarDate(lastPeriodStartDate),
-      endDate: null,
-      type: 'regular',
-    };
+      const userDocRef = doc(db, 'users', user.uid);
+      const cycleDataDocRef = doc(db, 'users', user.uid, 'cycleData', 'main');
 
-    const userDocRef = doc(db, 'users', user.uid);
-    const cycleDataDocRef = doc(db, 'users', user.uid, 'cycleData', 'main');
+      // Defensive check: preserve any pre-existing cycles if a legacy user lacked hasCompletedOnboarding
+      const existingSnap = await getDoc(cycleDataDocRef);
+      const existingCycles = existingSnap.exists() ? parseCyclesSafe(existingSnap.data()?.cycles) : [];
+      const mergedCycles =
+        existingCycles.length > 0
+          ? [...existingCycles, firstCycle].sort((a, b) => diffCalendarDays(a.startDate, b.startDate))
+          : [firstCycle];
 
-    // Defensive check: preserve any pre-existing cycles if a legacy user lacked hasCompletedOnboarding
-    const existingSnap = await getDoc(cycleDataDocRef);
-    const existingCycles = existingSnap.exists() ? parseCyclesSafe(existingSnap.data()?.cycles) : [];
-    const mergedCycles =
-      existingCycles.length > 0
-        ? [...existingCycles, firstCycle].sort((a, b) => diffCalendarDays(a.startDate, b.startDate))
-        : [firstCycle];
+      const batch = writeBatch(db);
+      batch.update(userDocRef, { hasCompletedOnboarding: true, trackingMode: 'cycling' });
+      batch.set(
+        cycleDataDocRef,
+        {
+          cycles: mergedCycles,
+          avgCycleLength: finalCycleLength,
+          avgPeriodLength: periodLength,
+          isIrregular,
+        },
+        { merge: true }
+      );
 
-    const batch = writeBatch(db);
-    batch.update(userDocRef, { hasCompletedOnboarding: true });
-    batch.set(
-      cycleDataDocRef,
-      {
-        cycles: mergedCycles,
-        avgCycleLength: finalCycleLength,
-        avgPeriodLength: periodLength,
-        isIrregular,
-      },
-      { merge: true }
-    );
+      await batch.commit();
 
-    await batch.commit();
+      setAvgCycleLength(finalCycleLength);
+      setAvgPeriodLength(periodLength);
+      setCycles(mergedCycles);
+      emit(UserEventType.FirstCycleLogged);
+      sessionStorage.setItem('cycle_logged', 'true');
+      fetchData();
+    } catch (err) {
+      console.error('Initial setup save failed:', err);
+      toast({
+        variant: 'destructive',
+        title: msg.saveErrorTitle,
+        description: msg.saveErrorDesc,
+      });
+    }
+  };
 
-    emit(UserEventType.FirstCycleLogged);
-    sessionStorage.setItem('cycle_logged', 'true');
-    fetchData();
+  const handleInitialSpecialMode = async (mode: 'pregnancy' | 'menopause', lmpDate: Date) => {
+    if (!user) return;
+    try {
+      const userDocRef = doc(db, 'users', user.uid);
+      await setDoc(
+        userDocRef,
+        {
+          trackingMode: mode,
+          lastPeriodDate: toCalendarDate(lmpDate),
+          hasCompletedOnboarding: true,
+        },
+        { merge: true }
+      );
+      toast({ title: t('modeUpdated') });
+      fetchData();
+    } catch (err) {
+      console.error('Special tracking mode setup failed:', err);
+      toast({
+        variant: 'destructive',
+        title: msg.saveErrorTitle,
+        description: msg.saveErrorDesc,
+      });
+    }
   };
 
   const proceedWithPeriodLog = async (startDate: Date, endDate?: Date | null) => {
     if (!user || !userProfile) return;
 
-    logAnalyticsEvent('cycle_logged');
-    const hadCyclesBefore = cycles.length > 0;
+    const prevCycles = cycles;
+    const prevAvgCycle = avgCycleLength;
+    const prevAvgPeriod = avgPeriodLength;
 
+    const hadCyclesBefore = cycles.length > 0;
     const normalizedStart = toCalendarDate(startDate);
     const normalizedEnd = endDate ? toCalendarDate(endDate) : null;
 
@@ -261,38 +409,57 @@ function MenstrualCalendarClient() {
       avgPeriodLength
     );
 
-    if (newAvgCycleLength !== avgCycleLength || newAvgPeriodLength !== avgPeriodLength) {
-      setAvgCycleLength(newAvgCycleLength);
-      setAvgPeriodLength(newAvgPeriodLength);
-      if (newCycles.filter((c) => c.type === 'regular' && c.endDate).length > 1) {
-        toast({ title: t('calendarLearnsTitle'), description: t('calendarLearnsDesc') });
-      }
-    }
-
     setCycles(newCycles);
-    await saveCycleData({
-      cycles: newCycles,
-      avgCycleLength: newAvgCycleLength,
-      avgPeriodLength: newAvgPeriodLength,
-    });
-    setIsLogDialogOpen(false);
+    setAvgCycleLength(newAvgCycleLength);
+    setAvgPeriodLength(newAvgPeriodLength);
 
-    if (!hadCyclesBefore && newCycles.length > 0) {
-      emit(UserEventType.FirstCycleLogged);
-      sessionStorage.setItem('cycle_logged', 'true');
-    } else {
-      emit(UserEventType.MascotReact, { mood: 'wink', durationMs: 3800 });
+    try {
+      logAnalyticsEvent('cycle_logged');
+      await saveCycleData({
+        cycles: newCycles,
+        avgCycleLength: newAvgCycleLength,
+        avgPeriodLength: newAvgPeriodLength,
+      });
+
+      if (newAvgCycleLength !== prevAvgCycle || newAvgPeriodLength !== prevAvgPeriod) {
+        if (newCycles.filter((c) => c.type === 'regular' && c.endDate).length > 1) {
+          toast({ title: t('calendarLearnsTitle'), description: t('calendarLearnsDesc') });
+        }
+      }
+
+      setIsLogDialogOpen(false);
+
+      if (!hadCyclesBefore && newCycles.length > 0) {
+        emit(UserEventType.FirstCycleLogged);
+        sessionStorage.setItem('cycle_logged', 'true');
+      } else {
+        emit(UserEventType.MascotReact, { mood: 'wink', durationMs: 3800 });
+      }
+    } catch (err) {
+      console.error('Failed to save cycle:', err);
+      setCycles(prevCycles);
+      setAvgCycleLength(prevAvgCycle);
+      setAvgPeriodLength(prevAvgPeriod);
+      toast({
+        variant: 'destructive',
+        title: msg.saveErrorTitle,
+        description: msg.saveErrorDesc,
+      });
     }
   };
 
   const handlePeriodLog = async (startDate: Date, endDate?: Date | null) => {
     if (!user || !userProfile) return;
     const dayStart = toCalendarDate(startDate);
+    const dayEnd = endDate ? toCalendarDate(endDate) : null;
 
     const existingCycle = cycles.find(
-      (c) => c.id !== 'predicted' && isSameCalendarDay(c.startDate, dayStart)
+      (c) => c.type === 'regular' && c.id !== 'predicted' && isSameCalendarDay(c.startDate, dayStart)
     );
-    if (existingCycle) {
+    if (existingCycle && !dayEnd) {
+      const prevCycles = cycles;
+      const prevAvgCycle = avgCycleLength;
+      const prevAvgPeriod = avgPeriodLength;
       const newCycles = cycles.filter((c) => c.id !== existingCycle.id);
       const { newAvgCycleLength, newAvgPeriodLength } = recalculateAverages(
         newCycles,
@@ -302,20 +469,70 @@ function MenstrualCalendarClient() {
       setCycles(newCycles);
       setAvgCycleLength(newAvgCycleLength);
       setAvgPeriodLength(newAvgPeriodLength);
-      await saveCycleData({
-        cycles: newCycles,
-        avgCycleLength: newAvgCycleLength,
-        avgPeriodLength: newAvgPeriodLength,
-      });
-      toast({ title: 'Unos uklonjen' });
+      try {
+        await saveCycleData({
+          cycles: newCycles,
+          avgCycleLength: newAvgCycleLength,
+          avgPeriodLength: newAvgPeriodLength,
+        });
+        setIsLogDialogOpen(false);
+        toast({ title: msg.removedTitle });
+      } catch (err) {
+        console.error('Failed to remove cycle:', err);
+        setCycles(prevCycles);
+        setAvgCycleLength(prevAvgCycle);
+        setAvgPeriodLength(prevAvgPeriod);
+        toast({
+          variant: 'destructive',
+          title: msg.saveErrorTitle,
+          description: msg.saveErrorDesc,
+        });
+      }
       return;
     }
 
     if (diffCalendarDays(dayStart, today) > 0) {
       toast({
         variant: 'destructive',
-        title: 'Nevažeći datum',
-        description: 'Početak menstruacije ne može biti u budućnosti.',
+        title: msg.invalidDateTitle,
+        description: msg.futureStartDesc,
+      });
+      return;
+    }
+
+    if (dayEnd) {
+      if (diffCalendarDays(dayEnd, today) > 0) {
+        toast({
+          variant: 'destructive',
+          title: msg.invalidDateTitle,
+          description: msg.futureEndDesc,
+        });
+        return;
+      }
+      if (diffCalendarDays(dayEnd, dayStart) < 0) {
+        toast({
+          variant: 'destructive',
+          title: msg.invalidDateTitle,
+          description: msg.endBeforeStartDesc,
+        });
+        return;
+      }
+    }
+
+    const candidateEnd = dayEnd ?? dayStart;
+    const hasOverlap = cycles
+      .filter((c) => c.type === 'regular')
+      .some((c) => {
+        const existingStart = toCalendarDate(c.startDate);
+        const existingEnd = getEffectiveCycleEnd(c, avgPeriodLength);
+        return rangesOverlap(dayStart, candidateEnd, existingStart, existingEnd);
+      });
+
+    if (hasOverlap) {
+      toast({
+        variant: 'destructive',
+        title: msg.overlapTitle,
+        description: msg.overlapDesc,
       });
       return;
     }
@@ -329,66 +546,66 @@ function MenstrualCalendarClient() {
 
     if (hasNearbyCycle) {
       setPendingCycleStart(dayStart);
-      setPendingCycleEnd(endDate ?? null);
+      setPendingCycleEnd(dayEnd);
       setShortCycleWarningOpen(true);
       return;
     }
 
-    await proceedWithPeriodLog(dayStart, endDate);
+    await proceedWithPeriodLog(dayStart, dayEnd);
   };
 
   const handlePeriodEndToggle = async (date: Date, cycleIdToUpdate: string) => {
     const dayEnd = toCalendarDate(date);
-    if (diffCalendarDays(dayEnd, today) > 0) {
-      toast({
-        variant: 'destructive',
-        title: 'Nevažeći datum',
-        description: 'Kraj menstruacije ne može biti u budućnosti.',
-      });
-      return;
-    }
+    const targetCycle = cycles.find((c) => c.id === cycleIdToUpdate);
+    if (!targetCycle) return;
 
-    const newCycles = cycles.map((c) =>
-      c.id === cycleIdToUpdate
-        ? {
-            ...c,
-            endDate: c.endDate && isSameCalendarDay(c.endDate, dayEnd) ? null : dayEnd,
-          }
-        : c
-    );
-
-    const { newAvgCycleLength, newAvgPeriodLength } = recalculateAverages(
-      newCycles,
-      avgCycleLength,
-      avgPeriodLength
-    );
-
-    if (newAvgCycleLength !== avgCycleLength || newAvgPeriodLength !== avgPeriodLength) {
-      setAvgCycleLength(newAvgCycleLength);
-      setAvgPeriodLength(newAvgPeriodLength);
-      toast({ title: t('calendarLearnsTitle'), description: t('calendarLearnsDesc') });
-    }
-
-    setCycles(newCycles);
-    await saveCycleData({
-      cycles: newCycles,
-      avgCycleLength: newAvgCycleLength,
-      avgPeriodLength: newAvgPeriodLength,
-    });
-    setIsLogDialogOpen(false);
-    emit(UserEventType.MascotReact, { mood: 'wink', durationMs: 3500 });
+    const isClearing = Boolean(targetCycle.endDate && isSameCalendarDay(targetCycle.endDate, dayEnd));
+    const nextEnd = isClearing ? null : dayEnd;
+    await handleUpdateCycleEnd(cycleIdToUpdate, nextEnd);
   };
 
   const handleUpdateCycleEnd = async (cycleIdToUpdate: string, nextEnd: Date | null) => {
+    const targetCycle = cycles.find((c) => c.id === cycleIdToUpdate);
+    if (!targetCycle) return;
+
     const normalizedEnd = nextEnd ? toCalendarDate(nextEnd) : null;
-    if (normalizedEnd && diffCalendarDays(normalizedEnd, today) > 0) {
-      toast({
-        variant: 'destructive',
-        title: 'Nevažeći datum',
-        description: 'Kraj menstruacije ne može biti u budućnosti.',
-      });
-      return;
+    if (normalizedEnd) {
+      if (diffCalendarDays(normalizedEnd, today) > 0) {
+        toast({
+          variant: 'destructive',
+          title: msg.invalidDateTitle,
+          description: msg.futureEndDesc,
+        });
+        return;
+      }
+      if (diffCalendarDays(normalizedEnd, targetCycle.startDate) < 0) {
+        toast({
+          variant: 'destructive',
+          title: msg.invalidDateTitle,
+          description: msg.endBeforeStartDesc,
+        });
+        return;
+      }
+      const overlapsAnother = cycles
+        .filter((c) => c.type === 'regular' && c.id !== cycleIdToUpdate)
+        .some((c) => {
+          const otherStart = toCalendarDate(c.startDate);
+          const otherEnd = getEffectiveCycleEnd(c, avgPeriodLength);
+          return rangesOverlap(toCalendarDate(targetCycle.startDate), normalizedEnd, otherStart, otherEnd);
+        });
+      if (overlapsAnother) {
+        toast({
+          variant: 'destructive',
+          title: msg.overlapTitle,
+          description: msg.overlapDesc,
+        });
+        return;
+      }
     }
+
+    const prevCycles = cycles;
+    const prevAvgCycle = avgCycleLength;
+    const prevAvgPeriod = avgPeriodLength;
 
     const newCycles = cycles.map((c) =>
       c.id === cycleIdToUpdate ? { ...c, endDate: normalizedEnd } : c
@@ -403,13 +620,29 @@ function MenstrualCalendarClient() {
     setCycles(newCycles);
     setAvgCycleLength(newAvgCycleLength);
     setAvgPeriodLength(newAvgPeriodLength);
-    await saveCycleData({
-      cycles: newCycles,
-      avgCycleLength: newAvgCycleLength,
-      avgPeriodLength: newAvgPeriodLength,
-    });
-    setIsLogDialogOpen(false);
-    emit(UserEventType.MascotReact, { mood: 'wink', durationMs: 3500 });
+
+    try {
+      await saveCycleData({
+        cycles: newCycles,
+        avgCycleLength: newAvgCycleLength,
+        avgPeriodLength: newAvgPeriodLength,
+      });
+      if (newAvgCycleLength !== prevAvgCycle || newAvgPeriodLength !== prevAvgPeriod) {
+        toast({ title: t('calendarLearnsTitle'), description: t('calendarLearnsDesc') });
+      }
+      setIsLogDialogOpen(false);
+      emit(UserEventType.MascotReact, { mood: 'wink', durationMs: 3500 });
+    } catch (err) {
+      console.error('Failed to update cycle end:', err);
+      setCycles(prevCycles);
+      setAvgCycleLength(prevAvgCycle);
+      setAvgPeriodLength(prevAvgPeriod);
+      toast({
+        variant: 'destructive',
+        title: msg.saveErrorTitle,
+        description: msg.saveErrorDesc,
+      });
+    }
   };
 
   const periodDays = useMemo(() => {
@@ -503,9 +736,16 @@ function MenstrualCalendarClient() {
 
   const handleLogIrregularPeriod = useCallback(
     async (date: Date) => {
+      const normalized = toCalendarDate(date);
+      const alreadyExists = cycles.some(
+        (c) => c.type === 'irregular' && isSameCalendarDay(c.startDate, normalized)
+      );
+      if (alreadyExists) return;
+
+      const prevCycles = cycles;
       const irregularEntry: Cycle = {
         id: doc(collection(db, 'users')).id,
-        startDate: toCalendarDate(date),
+        startDate: normalized,
         endDate: null,
         type: 'irregular',
       };
@@ -513,10 +753,68 @@ function MenstrualCalendarClient() {
         diffCalendarDays(a.startDate, b.startDate)
       );
       setCycles(newCycles);
-      await saveCycleData({ cycles: newCycles, avgCycleLength, avgPeriodLength });
-      toast({ title: 'Zabeleženo', description: 'Neregularan ciklus je zabeležen.' });
+      try {
+        await saveCycleData({ cycles: newCycles, avgCycleLength, avgPeriodLength });
+        toast({ title: msg.irregularSavedTitle, description: msg.irregularSavedDesc });
+      } catch (err) {
+        console.error('Failed to log irregular period:', err);
+        setCycles(prevCycles);
+        toast({
+          variant: 'destructive',
+          title: msg.saveErrorTitle,
+          description: msg.saveErrorDesc,
+        });
+      }
     },
-    [cycles, avgCycleLength, avgPeriodLength, saveCycleData, toast]
+    [
+      cycles,
+      avgCycleLength,
+      avgPeriodLength,
+      saveCycleData,
+      toast,
+      msg.irregularSavedTitle,
+      msg.irregularSavedDesc,
+      msg.saveErrorTitle,
+      msg.saveErrorDesc,
+    ]
+  );
+
+  const handleManualCyclesUpdate = useCallback(
+    async (updatedCycles: Cycle[]) => {
+      const prevCycles = cycles;
+      const prevAvgCycle = avgCycleLength;
+      const prevAvgPeriod = avgPeriodLength;
+
+      const sortedAsc = [...updatedCycles].sort((a, b) =>
+        diffCalendarDays(a.startDate, b.startDate)
+      );
+      const { newAvgCycleLength, newAvgPeriodLength } = recalculateAverages(
+        sortedAsc,
+        avgCycleLength,
+        avgPeriodLength
+      );
+      setCycles(sortedAsc);
+      setAvgCycleLength(newAvgCycleLength);
+      setAvgPeriodLength(newAvgPeriodLength);
+      try {
+        await saveCycleData({
+          cycles: sortedAsc,
+          avgCycleLength: newAvgCycleLength,
+          avgPeriodLength: newAvgPeriodLength,
+        });
+      } catch (err) {
+        console.error('Failed to update cycles:', err);
+        setCycles(prevCycles);
+        setAvgCycleLength(prevAvgCycle);
+        setAvgPeriodLength(prevAvgPeriod);
+        toast({
+          variant: 'destructive',
+          title: msg.saveErrorTitle,
+          description: msg.saveErrorDesc,
+        });
+      }
+    },
+    [cycles, avgCycleLength, avgPeriodLength, saveCycleData, toast, msg.saveErrorTitle, msg.saveErrorDesc]
   );
 
   if (contentLoading || !dataLoaded) {
@@ -547,6 +845,7 @@ function MenstrualCalendarClient() {
       <InitialSetupDialog
         isOpen={true}
         onSubmit={handleInitialSetupSubmit}
+        onSelectSpecialMode={handleInitialSpecialMode}
         t={t}
         language={language}
       />
@@ -558,42 +857,31 @@ function MenstrualCalendarClient() {
     .slice()
     .sort((a, b) => diffCalendarDays(b.startDate, a.startDate))[0];
 
-  const MainContent = () => {
-    if (userProfile?.trackingMode === 'pregnancy') {
-      const lmpDate = safeToDate(userProfile.lastPeriodDate);
-      if (!lmpDate) {
-        return (
-          <Card className="text-center p-8">
-            <Info className="mx-auto h-12 w-12 text-primary mb-4" />
-            <CardTitle>{t('lmp_prompt_title')}</CardTitle>
-            <CardDescription>{t('lmp_prompt_desc')}</CardDescription>
-          </Card>
-        );
-      }
-      return (
-        <PregnancyModeView
-          lmp={toCalendarDate(lmpDate)}
-          t={t}
-          language={language}
-        />
-      );
-    }
+  const trackingMode = userProfile?.trackingMode || 'cycling';
+  const lmpDate = safeToDate(userProfile?.lastPeriodDate);
 
-    if (userProfile?.trackingMode === 'menopause') {
-      const lmpDate = safeToDate(userProfile.lastPeriodDate);
-      if (!lmpDate) {
-        return (
-          <Card className="text-center p-8">
-            <Info className="mx-auto h-12 w-12 text-primary mb-4" />
-            <CardTitle>{t('lmp_prompt_title')}</CardTitle>
-            <CardDescription>{t('lmp_prompt_desc')}</CardDescription>
-          </Card>
-        );
-      }
-      return <MenopauseModeView lmp={toCalendarDate(lmpDate)} t={t} />;
-    }
-
-    return (
+  const mainContentElement =
+    trackingMode === 'pregnancy' ? (
+      !lmpDate ? (
+        <Card className="text-center p-8">
+          <Info className="mx-auto h-12 w-12 text-primary mb-4" />
+          <CardTitle>{t('lmp_prompt_title')}</CardTitle>
+          <CardDescription>{t('lmp_prompt_desc')}</CardDescription>
+        </Card>
+      ) : (
+        <PregnancyModeView lmp={toCalendarDate(lmpDate)} t={t} language={language} />
+      )
+    ) : trackingMode === 'menopause' ? (
+      !lmpDate ? (
+        <Card className="text-center p-8">
+          <Info className="mx-auto h-12 w-12 text-primary mb-4" />
+          <CardTitle>{msg.menopauseLmpTitle}</CardTitle>
+          <CardDescription>{msg.menopauseLmpDesc}</CardDescription>
+        </Card>
+      ) : (
+        <MenopauseModeView lmp={toCalendarDate(lmpDate)} t={t} language={language} />
+      )
+    ) : (
       <div className="space-y-5 sm:space-y-6">
         <Card className="atelier-card border-0 rounded-2xl">
           <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
@@ -620,7 +908,7 @@ function MenstrualCalendarClient() {
                       {t('edit_cycles_button_text', 'Uredi cikluse')}
                     </Button>
                   </DialogTrigger>
-                  <DialogContent className="max-w-md">
+                  <DialogContent className="max-w-md w-[calc(100vw-1.5rem)] rounded-2xl">
                     <DialogHeader>
                       <DialogTitle>{t('edit_cycles_sheet_title', 'Izmena Ciklusa')}</DialogTitle>
                       <DialogDescription>
@@ -632,21 +920,8 @@ function MenstrualCalendarClient() {
                     </DialogHeader>
                     <EditCyclesSheet
                       cycles={cycles}
-                      onCyclesUpdate={(updatedCycles) => {
-                        setCycles(updatedCycles);
-                        const { newAvgCycleLength, newAvgPeriodLength } = recalculateAverages(
-                          updatedCycles,
-                          avgCycleLength,
-                          avgPeriodLength
-                        );
-                        saveCycleData({
-                          cycles: updatedCycles,
-                          avgCycleLength: newAvgCycleLength,
-                          avgPeriodLength: newAvgPeriodLength,
-                        });
-                        setAvgCycleLength(newAvgCycleLength);
-                        setAvgPeriodLength(newAvgPeriodLength);
-                      }}
+                      avgPeriodLength={avgPeriodLength}
+                      onCyclesUpdate={handleManualCyclesUpdate}
                       t={t}
                       language={language}
                     />
@@ -746,7 +1021,6 @@ function MenstrualCalendarClient() {
         />
       </div>
     );
-  };
 
   return (
     <>
@@ -813,16 +1087,20 @@ function MenstrualCalendarClient() {
       </section>
       <div className="container mx-auto px-4 md:px-6 max-w-4xl py-6 sm:py-8 pb-24">
         <div className="w-full space-y-8">
-          <MainContent />
+          {mainContentElement}
           <div className="space-y-2">
             <TrackingModeDialog t={t} language={language} onUpdate={fetchData} />
-            <ReminderDialog t={t} />
-            <ExportDialog
-              t={t}
-              cycles={cycles}
-              avgCycleLength={avgCycleLength}
-              avgPeriodLength={avgPeriodLength}
-            />
+            {!isSpecialTrackingMode && (
+              <>
+                <ReminderDialog t={t} />
+                <ExportDialog
+                  t={t}
+                  cycles={cycles}
+                  avgCycleLength={avgCycleLength}
+                  avgPeriodLength={avgPeriodLength}
+                />
+              </>
+            )}
           </div>
         </div>
       </div>

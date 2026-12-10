@@ -154,12 +154,6 @@ export function PwaInstallToast() {
     };
   }, [on, canInstall, isIOS, isStandalone, triggerAutoPrompt]);
 
-  const handleInstall = () => {
-    logAnalyticsEvent('pwa_install_accepted', { platform: 'android_or_desktop' });
-    install();
-    setIsOpen(false);
-  };
-
   const handleClose = () => {
     setIsOpen(false);
     try {
@@ -169,12 +163,34 @@ export function PwaInstallToast() {
     }
   };
 
+  const handleInstall = async () => {
+    setIsOpen(false);
+    const outcome = await install();
+    if (outcome === 'accepted') {
+      logAnalyticsEvent('pwa_install_accepted', { platform: 'android_or_desktop' });
+    } else {
+      try {
+        localStorage.setItem(DISMISS_KEY, Date.now().toString());
+      } catch {
+        // ignore
+      }
+    }
+  };
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen) {
+      handleClose();
+    } else {
+      setIsOpen(true);
+    }
+  };
+
   if (!isOpen) return null;
 
   if (isIOS && !isStandalone) {
     return (
-      <AlertDialog open={isOpen} onOpenChange={setIsOpen}>
-        <AlertDialogContent className="rounded-2xl">
+      <AlertDialog open={isOpen} onOpenChange={handleOpenChange}>
+        <AlertDialogContent className="w-[calc(100vw-2rem)] max-w-md rounded-2xl">
           <AlertDialogHeader>
             <AlertDialogTitle className="flex items-center gap-2.5 font-headline text-[#003561]">
               <img src="/images/mascot-idle.webp" alt="Palm +" className="h-8 w-8 rounded-full" />
@@ -200,8 +216,8 @@ export function PwaInstallToast() {
 
   if (canInstall) {
     return (
-      <AlertDialog open={isOpen} onOpenChange={setIsOpen}>
-        <AlertDialogContent className="rounded-2xl">
+      <AlertDialog open={isOpen} onOpenChange={handleOpenChange}>
+        <AlertDialogContent className="w-[calc(100vw-2rem)] max-w-md rounded-2xl">
           <AlertDialogHeader>
             <AlertDialogTitle className="flex items-center gap-2.5 font-headline text-[#003561]">
               <img src="/images/mascot-idle.webp" alt="Palm +" className="h-8 w-8 rounded-full" />

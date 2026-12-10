@@ -214,7 +214,7 @@ export function CycleMascotInsights({
     };
   }, [emit]);
 
-  const today = getTodayBelgrade();
+  const today = useMemo(() => getTodayBelgrade(), []);
   const todayKey = toBelgradeDateKey(today);
 
   const analysis = useMemo(() => {
@@ -253,7 +253,7 @@ export function CycleMascotInsights({
           isPause: false,
           showBooking: true,
           phaseLabel: copy.longBleedingTitle,
-          dayText: `${bleedDays}d`,
+          dayText: `${bleedDays}${langKey === 'ru' ? ' д.' : langKey === 'se' ? 'д' : 'd'}`,
         };
       }
     }
@@ -270,7 +270,7 @@ export function CycleMascotInsights({
           isPause: false,
           showBooking: true,
           phaseLabel: copy.outlierCycleTitle,
-          dayText: `${lastInterval}d`,
+          dayText: `${lastInterval}${langKey === 'ru' ? ' д.' : langKey === 'se' ? 'д' : 'd'}`,
         };
       }
     }
@@ -282,6 +282,8 @@ export function CycleMascotInsights({
           ? `Day ${currentDay}`
           : langKey === 'ru'
           ? `День ${currentDay}`
+          : langKey === 'se'
+          ? `${currentDay}. дан`
           : `${currentDay}. dan`
         : '';
 
