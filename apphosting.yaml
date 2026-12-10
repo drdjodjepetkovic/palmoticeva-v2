@@ -32,8 +32,8 @@ env:
   - variable: NEXT_PUBLIC_VAPID_KEY
     value: BB6Y7s6GbBcj8kGizhqkVNZTTq_IEJ2UpCyuvQYuMzQd21fgJdMAejSQIGqWUjY24D7gKRA0IeZLUKMUARWS5Kk
   # ⚠️⚠️⚠️ DEV PREVIEW ONLY — NIKAKO NE SPAJATI SA matrix-v2-upgrade GRANOM ⚠️⚠️⚠️
-  # Ovo usmerava zombie App Hosting backend na `dev-cloned` Firestore bazu.
-  # Pre merge-a u LIVE granu, obrisati ove dve linije. LIVE backend mora da koristi `(default)` bazu.
+  # Ovo usmerava testni App Hosting backend (`developmentnovi`) na `dev-cloned` Firestore bazu.
+  # LIVE grana (`matrix-v2-upgrade`) mora da ima `value: palm-plus` (nikada `(default)`, koji je isključivo za V2 evidenciju).
   - variable: NEXT_PUBLIC_FIRESTORE_DB
     value: dev-cloned
 run:

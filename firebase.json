@@ -18,7 +18,7 @@
   },
   "firestore": [
     {
-      "database": "(default)",
+      "database": "palm-plus",
       "rules": "firestore.rules"
     },
     {

@@ -10,7 +10,9 @@ if (!admin.apps.length) {
     });
 }
 
-const db = admin.firestore();
+const { getFirestore } = require('firebase-admin/firestore');
+const dbName = process.env.NEXT_PUBLIC_FIRESTORE_DB?.trim() || 'palm-plus';
+const db = dbName !== '(default)' ? getFirestore(dbName) : getFirestore();
 const userId = 'zrqbZOVVNIbJXApVYZNZ45d7uSq1';
 
 async function cleanupCycles() {

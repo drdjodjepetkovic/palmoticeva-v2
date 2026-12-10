@@ -25,7 +25,9 @@ try {
     process.exit(1);
 }
 
-const db = admin.firestore();
+const { getFirestore } = require('firebase-admin/firestore');
+const dbName = process.env.NEXT_PUBLIC_FIRESTORE_DB?.trim() || 'palm-plus';
+const db = dbName !== '(default)' ? getFirestore(dbName) : getFirestore();
 
 async function exportDatabase() {
     console.log('Starting database export...');
