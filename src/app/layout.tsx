@@ -2,6 +2,7 @@
 "use client";
 
 import './globals.css';
+import { usePathname } from 'next/navigation';
 import { LanguageProvider, useLanguage } from '@/context/language-context';
 import { AuthProvider } from '@/context/auth-context';
 import { Toaster } from '@/components/ui/toaster';
@@ -20,7 +21,7 @@ import { CLINIC_TRUTH, getYearsOfExperience } from '@/lib/data/clinic-truth';
 
 // 2026-04-18 — fontovi usaglašeni sa palmoticeva.com (PalmLondon repo): Outfit za body, Roboto Slab za naslove.
 const inter = Outfit({
-  subsets: ['latin'],
+  subsets: ['latin', 'latin-ext'],
   variable: '--font-body',
   display: 'swap',
 });
@@ -45,7 +46,7 @@ const APP_NAME = "Palm +";
 const APP_TITLE = `Ginekologija Palmotićeva | ${YEARS_OF_EXPERIENCE} godina poverenja i savremene nege`;
 const APP_DESCRIPTION = "Ginekološka ordinacija Palmotićeva u centru Beograda: pregledi, vođenje trudnoće, histeroskopija, laparoskopija i estetska ginekologija uz savremenu tehnologiju.";
 const APP_URL = CLINIC_TRUTH.siteUrl;
-const OG_IMAGE_URL = "https://firebasestorage.googleapis.com/v0/b/palmoticeva-portal.firebasestorage.app/o/images%2Fog-image.jpg?alt=media&token=d309944a-579c-44a3-9562-b915606e3009";
+const OG_IMAGE_URL = "https://firebasestorage.googleapis.com/v0/b/palmoticeva-portal.firebasestorage.app/o/images%2Fpalmoticeva-cekaonica-mural.png?alt=media";
 
 const jsonLd = {
   "@context": "https://schema.org",
@@ -125,6 +126,8 @@ const jsonLd = {
 
 function RootLayoutContent({ children }: { children: React.ReactNode }) {
   const { language } = useLanguage();
+  const pathname = usePathname();
+  const canonicalUrl = `${APP_URL}${!pathname || pathname === '/' ? '/se-lat' : pathname}`;
   // 2026-04-18 — favicon sada dolazi iz lokalnog `src/app/favicon.ico` (Next.js App Router auto-pickup), kopiran iz PalmLondon repo-a.
   // Stari Firebase Storage URL ostavljen u istoriji za rollback ako bude trebalo.
   const iconUrl = "/favicon.ico";
@@ -145,7 +148,7 @@ function RootLayoutContent({ children }: { children: React.ReactNode }) {
         {/* --- CORE METADATA --- */}
         <title>{APP_TITLE}</title>
         <meta name="description" content={APP_DESCRIPTION} />
-        <link rel="canonical" href={APP_URL} />
+        <link rel="canonical" href={canonicalUrl} />
 
         {/* --- PWA & APP METADATA --- */}
         <meta name="application-name" content={APP_NAME} />
@@ -184,7 +187,7 @@ function RootLayoutContent({ children }: { children: React.ReactNode }) {
 
         {/* --- SOCIAL MEDIA & SEO (OPEN GRAPH / TWITTER CARDS) --- */}
         <meta property="og:type" content="website" />
-        <meta property="og:url" content={APP_URL} />
+        <meta property="og:url" content={canonicalUrl} />
         <meta property="og:title" content={APP_TITLE} />
         <meta property="og:description" content={APP_DESCRIPTION} />
         <meta property="og:image" content={OG_IMAGE_URL} />
@@ -198,7 +201,7 @@ function RootLayoutContent({ children }: { children: React.ReactNode }) {
         <Script
           id="json-ld"
           type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c') }}
         />
       </head>
       <body className={cn(

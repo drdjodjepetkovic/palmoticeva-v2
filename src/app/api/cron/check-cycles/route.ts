@@ -1,14 +1,31 @@
 
+import crypto from 'crypto';
 import { NextResponse, type NextRequest } from 'next/server';
 import { checkLateCyclesAndNotify } from '@/lib/actions/cron-actions';
 
-export async function GET(request: NextRequest) {
-  const isAppHostingCron = request.headers.get('X-App-Hosting-Cron') === 'true';
-  const cronSecret = process.env.CRON_SECRET;
+function hasValidCronSecret(request: NextRequest, secret: string): boolean {
   const authHeader = request.headers.get('authorization');
-  const hasValidBearer = Boolean(cronSecret && authHeader === `Bearer ${cronSecret}`);
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return false;
+  }
+  const provided = Buffer.from(authHeader.slice('Bearer '.length));
+  const expected = Buffer.from(secret);
+  if (provided.length !== expected.length) {
+    return false;
+  }
+  return crypto.timingSafeEqual(provided, expected);
+}
 
-  if (process.env.NODE_ENV === 'production' && !isAppHostingCron && !hasValidBearer) {
+export async function GET(request: NextRequest) {
+  const cronSecret = process.env.CRON_SECRET?.trim();
+  if (!cronSecret) {
+    return NextResponse.json(
+      { error: 'Cron endpoint is disabled (CRON_SECRET not configured)' },
+      { status: 503 }
+    );
+  }
+
+  if (!hasValidCronSecret(request, cronSecret)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
@@ -20,12 +37,12 @@ export async function GET(request: NextRequest) {
         { status: 200 }
       );
     } else {
-      return NextResponse.json({ error: result.error }, { status: 500 });
+      return NextResponse.json({ error: 'Cycle check failed' }, { status: 500 });
     }
   } catch (error: any) {
     console.error('API Route Error in /api/cron/check-cycles:', error);
     return NextResponse.json(
-      { error: 'Internal Server Error', details: error.message },
+      { error: 'Internal Server Error' },
       { status: 500 }
     );
   }

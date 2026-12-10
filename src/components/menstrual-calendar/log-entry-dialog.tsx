@@ -211,8 +211,17 @@ export function LogEntryDialog({
 
   useEffect(() => {
     if (event) {
-      const { date, ...rest } = event;
-      setCurrentEvent(rest);
+      // Pick only known DailyEvent symptom keys so untouched legacy fields are never re-submitted
+      const cleaned: Omit<DailyEvent, 'date' | 'id'> = {};
+      if (typeof event.intercourse === 'boolean') cleaned.intercourse = event.intercourse;
+      if (typeof event.pain === 'boolean') cleaned.pain = event.pain;
+      if (typeof event.spotting === 'boolean') cleaned.spotting = event.spotting;
+      if (typeof event.mood === 'boolean') cleaned.mood = event.mood;
+      if (typeof event.hotFlashes === 'boolean') cleaned.hotFlashes = event.hotFlashes;
+      if (typeof event.insomnia === 'boolean') cleaned.insomnia = event.insomnia;
+      if (typeof event.routineCheckup === 'boolean') cleaned.routineCheckup = event.routineCheckup;
+      if (typeof event.problemCheckup === 'boolean') cleaned.problemCheckup = event.problemCheckup;
+      setCurrentEvent(cleaned);
     } else {
       setCurrentEvent({});
     }

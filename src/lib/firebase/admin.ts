@@ -1,6 +1,7 @@
 // src/lib/firebase/admin.ts
 import admin from 'firebase-admin';
 import { getMessaging } from 'firebase-admin/messaging';
+import { getStorage } from 'firebase-admin/storage';
 import { getApp, getApps, initializeApp } from 'firebase-admin/app';
 import { FieldValue, getFirestore as getAdminFirestore } from 'firebase-admin/firestore';
 
@@ -29,12 +30,13 @@ if (!admin.apps.length) {
 const app = getApps().length > 0 ? getApp() : initializeApp();
 
 const authAdmin = admin.auth();
-const adminDbName = process.env.NEXT_PUBLIC_FIRESTORE_DB;
+const rawAdminDbName = process.env.NEXT_PUBLIC_FIRESTORE_DB?.trim();
+const adminDbName = rawAdminDbName && rawAdminDbName !== '(default)' ? rawAdminDbName : undefined;
 const dbAdmin = adminDbName
   ? getAdminFirestore(adminDbName)
   : getAdminFirestore();
 
-console.log(`[Firebase Admin] Firestore DB: ${adminDbName ?? '(default)'}`);
 const messagingAdmin = getMessaging(app);
+const storageAdmin = getStorage(app);
 
-export { authAdmin, dbAdmin, messagingAdmin, FieldValue };
+export { authAdmin, dbAdmin, messagingAdmin, storageAdmin, FieldValue };

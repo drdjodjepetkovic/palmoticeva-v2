@@ -276,26 +276,7 @@ export default function AiAssistant({
         menstrualData: menstrualData,
       });
 
-      // Handle navigation if the response contains a navigation path
-      if (response.navigation) {
-        const navPath = /^\/(en|se|ru|se-lat)(\/|$)/.test(response.navigation)
-          ? response.navigation
-          : `/${language}${response.navigation}`;
-        if (response.appointmentData) {
-          const params = new URLSearchParams();
-          if (response.appointmentData.date) params.set('date', response.appointmentData.date);
-          if (response.appointmentData.timeSlot) params.set('timeSlot', response.appointmentData.timeSlot);
-          if (response.appointmentData.message) params.set('message', response.appointmentData.message);
-          onNavigate?.();
-          router.push(`${navPath}?${params.toString()}`);
-          return;
-        }
-        onNavigate?.();
-        router.push(navPath);
-        return;
-      }
-
-      // Handle actions
+      // Handle structured actions only (LOG_PERIOD & PREFILL_BOOKING)
       if (response.action) {
         if (response.action.type === 'LOG_PERIOD') {
           // Trigger a refresh of the calendar data

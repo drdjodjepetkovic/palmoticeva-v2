@@ -17,9 +17,10 @@ export interface AiLog {
 export async function getAiLogs(idToken: string, limitCount: number = 50): Promise<AiLog[]> {
     try {
         await requireAdmin(idToken);
+        const safeLimit = Math.max(1, Math.min(200, Math.floor(Number(limitCount) || 50)));
         const snapshot = await dbAdmin.collection('ai_logs')
             .orderBy('timestamp', 'desc')
-            .limit(limitCount)
+            .limit(safeLimit)
             .get();
 
         const logs: AiLog[] = snapshot.docs.map(doc => {

@@ -3,15 +3,52 @@ rules_version = '2';
 
 service firebase.storage {
   match /b/{bucket}/o {
-    // Pravila za sve fajlove
-    match /{allPaths=**} {
-      // Svako može da čita fajlove. Ovo je neophodno za javne slike,
-      // kao što su PWA ikonice i slike na "O nama" stranici.
-      allow read;
+    function isSignedIn() {
+      return request.auth != null;
+    }
 
-      // Samo autentifikovani korisnici mogu da pišu (postavljaju, menjaju, brišu) fajlove.
-      // Ovo sprečava neovlašćene korisnike da menjaju sadržaj Vašeg Storage-a.
-      allow write: if request.auth != null;
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() &&
+        firestore.exists(/databases/(default)/documents/users/$(request.auth.uid)) &&
+        firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.get('role', '') == 'admin';
+    }
+
+    function validFileSize(maxBytes) {
+      return request.resource == null || request.resource.size <= maxBytes;
+    }
+
+    // Public clinic & article images
+    match /images/{allPaths=**} {
+      allow read: if true;
+      allow write: if isAdmin() && validFileSize(15 * 1024 * 1024);
+    }
+
+    // Public PWA icons & splash assets
+    match /pwa/{allPaths=**} {
+      allow read: if true;
+      allow write: if isAdmin() && validFileSize(10 * 1024 * 1024);
+    }
+
+    // Private patient medical results: patient can read/list ONLY her own folder
+    match /files/{userId}/{allPaths=**} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow write: if isAdmin() && validFileSize(25 * 1024 * 1024);
+    }
+
+    // Admin directory listing & management across /files
+    match /files/{allPaths=**} {
+      allow read: if isAdmin();
+      allow write: if isAdmin() && validFileSize(25 * 1024 * 1024);
+    }
+
+    // Default deny for all other paths (including internal docs/ and munze_data/) except admin
+    match /{allPaths=**} {
+      allow read: if isAdmin();
+      allow write: if isAdmin() && validFileSize(25 * 1024 * 1024);
     }
   }
 }

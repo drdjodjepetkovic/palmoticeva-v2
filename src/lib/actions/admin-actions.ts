@@ -1,7 +1,7 @@
 'use server';
 
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
-import { dbAdmin, messagingAdmin } from '@/lib/firebase/admin';
+import { authAdmin, dbAdmin, messagingAdmin, storageAdmin } from '@/lib/firebase/admin';
 import { requireAdmin, requireAuth } from '@/lib/auth/server-auth';
 import { checkLateCyclesAndNotify, type CronCheckResult } from '@/lib/actions/cron-actions';
 import type { UserProfile, Cycle, DailyEvent, Notification } from '@/types/user';
@@ -419,6 +419,13 @@ export async function deleteUser(
         refsToDelete.push(docSnap.ref);
       });
     }
+    // Also purge user-linked AI logs so deleted users' health questions do not linger
+    try {
+      const aiLogsSnap = await dbAdmin.collection('ai_logs').where('userId', '==', userId).get();
+      aiLogsSnap.docs.forEach((docSnap) => refsToDelete.push(docSnap.ref));
+    } catch (aiErr) {
+      console.warn('Could not query ai_logs for user deletion:', aiErr);
+    }
     refsToDelete.push(userDocRef);
 
     // Chunk deletes safely below Firestore's 500-op batch limit
@@ -428,6 +435,24 @@ export async function deleteUser(
       const batch = dbAdmin.batch();
       chunk.forEach((ref) => batch.delete(ref));
       await batch.commit();
+    }
+
+    // Delete private medical PDFs in Firebase Storage under files/{userId}/
+    try {
+      await storageAdmin
+        .bucket('palmoticeva-portal.firebasestorage.app')
+        .deleteFiles({ prefix: `files/${userId}/`, force: true });
+    } catch (storageErr) {
+      console.warn(`Could not delete Storage files for user ${userId}:`, storageErr);
+    }
+
+    // Delete Firebase Auth account so the user cannot silently re-authenticate into stale resources
+    try {
+      await authAdmin.deleteUser(userId);
+    } catch (authErr: any) {
+      if (authErr?.code !== 'auth/user-not-found') {
+        console.warn(`Could not delete Auth user ${userId}:`, authErr);
+      }
     }
 
     return { success: true };
@@ -455,7 +480,11 @@ const escapeCsvField = (field: any): string => {
   if (field === null || field === undefined) {
     return '';
   }
-  const stringField = String(field);
+  let stringField = String(field);
+  // Prevent CSV / Excel formula injection on untrusted user strings
+  if (/^[=+\-@\t\r]/.test(stringField)) {
+    stringField = `'${stringField}`;
+  }
   if (/[",\n\r]/.test(stringField)) {
     return `"${stringField.replace(/"/g, '""')}"`;
   }
@@ -496,13 +525,22 @@ export async function generateAiConversationsReport(
     endOfDayEndDate.setHours(23, 59, 59, 999);
     const endTimestamp = Timestamp.fromDate(endOfDayEndDate);
 
-    const querySnapshot = await dbAdmin
-      .collection('ai_conversations')
-      .where('createdAt', '>=', startTimestamp)
-      .where('createdAt', '<=', endTimestamp)
-      .get();
+    const [logsSnapshot, legacySnapshot] = await Promise.all([
+      dbAdmin
+        .collection('ai_logs')
+        .where('timestamp', '>=', startTimestamp)
+        .where('timestamp', '<=', endTimestamp)
+        .limit(5000)
+        .get(),
+      dbAdmin
+        .collection('ai_conversations')
+        .where('createdAt', '>=', startTimestamp)
+        .where('createdAt', '<=', endTimestamp)
+        .limit(2000)
+        .get(),
+    ]);
 
-    if (querySnapshot.empty) {
+    if (logsSnapshot.empty && legacySnapshot.empty) {
       return { csvData: 'No data for selected period.' };
     }
 
@@ -518,24 +556,47 @@ export async function generateAiConversationsReport(
     ];
 
     const resolveName = createUserDisplayNameResolver();
-    const dataRows = await Promise.all(
-      querySnapshot.docs.map(async (d) => {
+    const normalizedEntries = [
+      ...logsSnapshot.docs.map((d) => {
         const data = d.data();
-        const userName = await resolveName(data.userId || 'anonymous');
-        const createdAt = safeToIso(data.createdAt, 'Invalid Date');
-        const followUp = Array.isArray(data.followUpQuestions)
-          ? data.followUpQuestions.join('; ')
-          : '';
+        return {
+          conversationId: d.id,
+          userId: data.userId || 'anonymous',
+          language: data.language || 'se-lat',
+          userQuestion: data.question || '',
+          modelAnswer: data.answer || '',
+          followUp: '',
+          createdAt: safeToIso(data.timestamp, 'Invalid Date'),
+        };
+      }),
+      ...legacySnapshot.docs.map((d) => {
+        const data = d.data();
+        return {
+          conversationId: data.conversationId || d.id,
+          userId: data.userId || 'anonymous',
+          language: data.language || 'se-lat',
+          userQuestion: data.userQuestion || '',
+          modelAnswer: data.modelAnswer || '',
+          followUp: Array.isArray(data.followUpQuestions)
+            ? data.followUpQuestions.join('; ')
+            : '',
+          createdAt: safeToIso(data.createdAt, 'Invalid Date'),
+        };
+      }),
+    ].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
+    const dataRows = await Promise.all(
+      normalizedEntries.map(async (entry) => {
+        const userName = await resolveName(entry.userId);
         return [
-          escapeCsvField(data.conversationId),
-          escapeCsvField(data.userId),
+          escapeCsvField(entry.conversationId),
+          escapeCsvField(entry.userId),
           escapeCsvField(userName),
-          escapeCsvField(data.language),
-          escapeCsvField(data.userQuestion),
-          escapeCsvField(data.modelAnswer),
-          escapeCsvField(followUp),
-          escapeCsvField(createdAt),
+          escapeCsvField(entry.language),
+          escapeCsvField(entry.userQuestion),
+          escapeCsvField(entry.modelAnswer),
+          escapeCsvField(entry.followUp),
+          escapeCsvField(entry.createdAt),
         ];
       })
     );
@@ -631,15 +692,37 @@ export async function getUnansweredQuestions(
     thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
     const thirtyDaysAgoTimestamp = Timestamp.fromDate(thirtyDaysAgo);
 
-    const querySnapshot = await dbAdmin
-      .collection('ai_conversations')
-      .where('createdAt', '>=', thirtyDaysAgoTimestamp)
-      .orderBy('createdAt', 'desc')
-      .get();
+    const [logsSnapshot, legacySnapshot] = await Promise.all([
+      dbAdmin
+        .collection('ai_logs')
+        .where('timestamp', '>=', thirtyDaysAgoTimestamp)
+        .orderBy('timestamp', 'desc')
+        .limit(1000)
+        .get(),
+      dbAdmin
+        .collection('ai_conversations')
+        .where('createdAt', '>=', thirtyDaysAgoTimestamp)
+        .orderBy('createdAt', 'desc')
+        .limit(500)
+        .get(),
+    ]);
 
     const resolveName = createUserDisplayNameResolver();
-    const allConversations = await Promise.all(
-      querySnapshot.docs.map(async (d) => {
+    const allConversations = await Promise.all([
+      ...logsSnapshot.docs.map(async (d) => {
+        const data = d.data();
+        const userName = await resolveName(data.userId || 'anonymous');
+        return {
+          id: d.id,
+          userQuestion: data.question || '',
+          modelAnswer: data.answer || '',
+          userId: data.userId || 'anonymous',
+          createdAt: safeToIso(data.timestamp, new Date().toISOString()),
+          language: (data.language || 'se-lat') as LanguageCode,
+          userName,
+        };
+      }),
+      ...legacySnapshot.docs.map(async (d) => {
         const data = d.data();
         const userName = await resolveName(data.userId || 'anonymous');
         return {
@@ -651,8 +734,8 @@ export async function getUnansweredQuestions(
           language: (data.language || 'en') as LanguageCode,
           userName,
         };
-      })
-    );
+      }),
+    ]);
 
     const filteredQuestions = allConversations.filter((convo) => {
       const answer = convo.modelAnswer.toLowerCase();
@@ -692,17 +775,22 @@ export async function getAnalyticsDashboardData(
     thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
     const thirtyDaysAgoTimestamp = Timestamp.fromDate(thirtyDaysAgo);
 
-    const [usersSnapshot, newUsersSnapshot, activeUsersSnapshot] = await Promise.all([
+    const [usersSnapshot, newUsersSnapshot, aiLogsSnapshot, legacyAiSnapshot] = await Promise.all([
       dbAdmin.collection('users').get(),
       dbAdmin.collection('users').where('createdAt', '>=', thirtyDaysAgoTimestamp).get(),
+      dbAdmin.collection('ai_logs').where('timestamp', '>=', thirtyDaysAgoTimestamp).get(),
       dbAdmin.collection('ai_conversations').where('createdAt', '>=', thirtyDaysAgoTimestamp).get(),
     ]);
 
     const totalUsers = usersSnapshot.size;
     const newUsers = newUsersSnapshot.size;
-    const activeUserIds = new Set(activeUsersSnapshot.docs.map((d) => d.data().userId));
+    const activeUserIds = new Set<string>([
+      ...aiLogsSnapshot.docs.map((d) => String(d.data().userId || 'anonymous')),
+      ...legacyAiSnapshot.docs.map((d) => String(d.data().userId || 'anonymous')),
+    ]);
+    activeUserIds.delete('anonymous');
     const activeUsers = activeUserIds.size;
-    const totalAiConversations = activeUsersSnapshot.size;
+    const totalAiConversations = aiLogsSnapshot.size + legacyAiSnapshot.size;
 
     let totalCycles = 0;
     let totalEvents = 0;

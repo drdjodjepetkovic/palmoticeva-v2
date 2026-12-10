@@ -90,7 +90,7 @@ export default function FAQPage() {
       <div className="container mx-auto max-w-4xl px-4 py-8 md:py-12 space-y-8">
         <script
           type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(faqSchema) }}
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(faqSchema).replace(/</g, '\\u003c') }}
         />
 
         <Card className="atelier-card border-0">

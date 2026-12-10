@@ -45,9 +45,9 @@ run:
   start: npm run start
   # Set the server timeout to 120 seconds.
   timeoutSeconds: 120
-# ⚠️ CRON ISKLJUČEN NA PREVIEW BACKEND-u — dev-cloned sadrži FCM tokene realnih pacijentica.
-# Pre merge-a u matrix-v2-upgrade granu, OBAVEZNO odkomentarisati cron blok ispod.
-# cron:
-#   - schedule: "every day 09:00"
-#     uri: /api/cron/check-cycles
-#     timezone: "Europe/Belgrade"
+# Napomena za dnevne push notifikacije (kašnjenje ciklusa):
+# Firebase App Hosting ne izvršava `cron:` blok iz apphosting.yaml.
+# Kada budete spremni da uključite automatske notifikacije na LIVE-u:
+# 1. Dodajte secret `cron-secret` u Secret Manager i mapirajte ga kao `CRON_SECRET` ovde.
+# 2. Kreirajte Google Cloud Scheduler HTTP job (0 9 * * *, Europe/Belgrade) ka
+#    https://ginekologija.palmoticeva.com/api/cron/check-cycles sa header-om Authorization: Bearer <CRON_SECRET>.

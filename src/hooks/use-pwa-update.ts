@@ -5,42 +5,56 @@ import { useState, useEffect } from "react";
 
 export const usePwaUpdate = () => {
   const [updateAvailable, setUpdateAvailable] = useState(false);
-  const [wb, setWb] = useState<any>(null);
+  const [waitingWorker, setWaitingWorker] = useState<ServiceWorker | null>(null);
 
   useEffect(() => {
-    // This effect runs only on the client side
-    if (typeof window !== "undefined" && "workbox" in window) {
-      const { Workbox } = window.workbox as any;
-
-      if (Workbox) {
-        const workbox = new Workbox("/sw.js");
-        setWb(workbox);
-
-        const handleWaiting = () => {
-          setUpdateAvailable(true);
-        };
-
-        workbox.addEventListener("waiting", handleWaiting);
-
-        // This is a crucial step. It tells the Workbox instance to check for updates.
-        workbox.register();
-
-        return () => {
-          workbox.removeEventListener("waiting", handleWaiting);
-        };
-      }
+    if (typeof window === "undefined" || !("serviceWorker" in navigator)) {
+      return;
     }
+
+    let isMounted = true;
+
+    navigator.serviceWorker
+      .register("/sw.js", { updateViaCache: "none" })
+      .then((reg) => {
+        if (!isMounted) return;
+        // Proactively check for SW updates so returning LIVE PWA users replace legacy Workbox SW cleanly
+        reg.update().catch(() => {});
+
+        if (reg.waiting) {
+          setWaitingWorker(reg.waiting);
+          setUpdateAvailable(true);
+        }
+
+        reg.addEventListener("updatefound", () => {
+          const newWorker = reg.installing;
+          if (!newWorker) return;
+          newWorker.addEventListener("statechange", () => {
+            if (
+              newWorker.state === "installed" &&
+              navigator.serviceWorker.controller &&
+              isMounted
+            ) {
+              setWaitingWorker(newWorker);
+              setUpdateAvailable(true);
+            }
+          });
+        });
+      })
+      .catch(() => {
+        // Ignore registration errors in restricted contexts
+      });
+
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
   const refresh = () => {
-    if (wb) {
-      // This sends a message to the waiting service worker to activate itself.
-      // Combined with skipWaiting: true in next.config.js, this ensures the new
-      // service worker takes control.
-      wb.messageSkipWaiting();
-      // Reload the page to load the new content from the activated service worker.
-      window.location.reload();
+    if (waitingWorker) {
+      waitingWorker.postMessage({ type: "SKIP_WAITING" });
     }
+    window.location.reload();
   };
 
   return { updateAvailable, refresh };

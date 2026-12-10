@@ -65,7 +65,7 @@ export function middleware(request: NextRequest) {
     cookieLang && supportedLangs.includes(cookieLang)
       ? cookieLang
       : detectPreferredLang(request.headers.get('accept-language'));
-  request.nextUrl.pathname = `/${detectedLang}${pathname}`;
+  request.nextUrl.pathname = pathname === '/' ? `/${detectedLang}` : `/${detectedLang}${pathname}`;
   return NextResponse.redirect(request.nextUrl);
 }
 

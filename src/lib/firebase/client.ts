@@ -2,7 +2,7 @@
 // src/lib/firebase/client.ts
 import { initializeApp, getApps, getApp, type FirebaseApp } from "firebase/app";
 import { getAuth, GoogleAuthProvider, type Auth } from "firebase/auth";
-import { getFirestore, type Firestore, doc, updateDoc, arrayUnion } from "firebase/firestore";
+import { getFirestore, type Firestore, doc, getDoc, updateDoc } from "firebase/firestore";
 import { getStorage, type FirebaseStorage } from "firebase/storage";
 import { getAnalytics, logEvent, type Analytics } from "firebase/analytics";
 import type { Messaging } from "firebase/messaging";
@@ -31,14 +31,11 @@ function isFirebaseConfigured(config: typeof firebaseConfig): boolean {
 const app: FirebaseApp = getApps().length ? getApp() : initializeApp(firebaseConfig);
 
 const auth: Auth = getAuth(app);
-const firestoreDbName = process.env.NEXT_PUBLIC_FIRESTORE_DB;
+const rawFirestoreDbName = process.env.NEXT_PUBLIC_FIRESTORE_DB?.trim();
+const firestoreDbName = rawFirestoreDbName && rawFirestoreDbName !== '(default)' ? rawFirestoreDbName : undefined;
 const db: Firestore = firestoreDbName
   ? getFirestore(app, firestoreDbName)
   : getFirestore(app);
-
-if (typeof window !== 'undefined') {
-  console.log(`[Firebase] Firestore DB: ${firestoreDbName ?? '(default)'}`);
-}
 const storage: FirebaseStorage = getStorage(app);
 const googleProvider = new GoogleAuthProvider();
 
@@ -208,10 +205,35 @@ export const setupNotifications = async (user: User): Promise<NotificationSetupR
     }
 
     const userDocRef = doc(db, 'users', user.uid);
+    // Rotate & cap fcmTokens (max 10) so repeated device refreshes never hit the 20-token Firestore rule ceiling
+    let previousDeviceToken: string | null = null;
+    try {
+      previousDeviceToken = localStorage.getItem('palm_last_fcm_token');
+    } catch {
+      // ignore storage errors
+    }
+
+    let nextTokens: string[] = [token];
+    try {
+      const snap = await getDoc(userDocRef);
+      const existing = snap.exists() && Array.isArray(snap.data()?.fcmTokens)
+        ? (snap.data()?.fcmTokens as unknown[]).filter((t): t is string => typeof t === 'string' && t.length > 0)
+        : [];
+      const filtered = existing.filter((t) => t !== token && t !== previousDeviceToken);
+      nextTokens = [...filtered, token].slice(-10);
+    } catch {
+      nextTokens = [token];
+    }
+
     await updateDoc(userDocRef, {
       fcmToken: token,
-      fcmTokens: arrayUnion(token),
+      fcmTokens: nextTokens,
     });
+    try {
+      localStorage.setItem('palm_last_fcm_token', token);
+    } catch {
+      // ignore storage errors
+    }
     return { success: true, token };
   } catch (error: any) {
     console.error('Error during notification setup:', error);
