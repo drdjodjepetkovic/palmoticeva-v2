@@ -1,7 +1,11 @@
 rules_version = '2';
 
 // ===============================================================
-// Palmotićeva Gynecology Clinic Patient Portal ("Palm +")
+// Palmotićeva Gynecology Clinic — Merged Firestore Security Rules
+// Applications hosted on project `palmoticeva-portal`:
+//   1. Patient Portal ("Palm +")
+//   2. Reception Desk & Finance App V2 (palmoticeva-evidencija.web.app)
+//
 // Project: palmoticeva-portal
 // Databases: (default) [LIVE] and dev-cloned [DEV]
 //
@@ -9,17 +13,20 @@ rules_version = '2';
 // Identical production-grade rules apply to BOTH (default) and
 // dev-cloned databases. No database-name bypass is permitted.
 //
-// Unmatched collections (including clinic internal/finance
-// collections such as annual_finances, audit_logs, clinic_settings,
-// clinical_procedures, collaborators, daily_cash_register,
-// daily_finances, daily_reports, patients, procedures,
-// service_categories, services, shift_closures, ai_logs, articles,
-// faq, and knowledge_base) are strictly denied for all client SDK
-// traffic and accessed server-side via Firebase Admin SDK only.
+// The 10 clinic desk collections below (procedures, daily_finances,
+// daily_cash_register, patients, clinical_procedures, collaborators,
+// annual_finances, clinic_settings, audit_logs, shift_closures) are
+// strictly restricted to verified clinic staff/owner Google accounts
+// used by the V2 desk app.
+//
+// All other unmatched collections (including daily_reports,
+// service_categories, services, ai_logs, articles, faq,
+// knowledge_base, etc.) remain strictly denied for all client SDK
+// traffic and are accessed server-side via Firebase Admin SDK only.
 // ===============================================================
 //
 // ===============================================================
-// Assumed Data Model
+// Assumed Data Model — Palm + Patient Portal
 // ===============================================================
 //
 // Collection: /content/{docId}
@@ -92,6 +99,99 @@ rules_version = '2';
 // Collection: /ai_conversations/{conversationId}
 //   Written exclusively server-side via Firebase Admin SDK.
 //   Read: admin only | Write: denied for all clients.
+//
+// ===============================================================
+// Assumed Data Model — V2 Clinic Desk App (Verified Staff/Owner Only)
+// ===============================================================
+//
+// Collection: /procedures/{docId}
+//   Document ID: auto-generated Firestore ID (matches `id` on create).
+//   Read: clinic staff | Create/Update: clinic staff | Delete: denied (use is_storno).
+//   Fields on create (27 canonical keys from saveMultiProcedureAtomic):
+//     - id, visit_group_id: string (<= 128; id == docId)
+//     - date: string (YYYY-MM-DD, immutable)
+//     - year: int (2000..2100, immutable)
+//     - chart_number: string (<= 32, immutable)
+//     - patient_name: string (<= 200, immutable)
+//     - patient_phone: string (<= 64, immutable)
+//     - patient_dob: string (<= 40, immutable)
+//     - intervention, procedure_name: string (1..300)
+//     - doctor: string (1..120 on create, <= 120 on update)
+//     - payment_method: string (1..60)
+//     - charged_rsd, paid_consultant_rsd, received_rsd, change_rsd: number (0..100000000)
+//     - charged_eur, paid_consultant_eur, received_eur, change_eur: number (0..1000000)
+//     - net_rsd: number (-100000000..100000000; may be negative when fee > charged)
+//     - net_eur: number (-1000000..1000000; may be negative)
+//     - collaborators: list (<= 30)
+//     - notes: string (<= 2000)
+//     - is_storno: bool (false on create; may only transition to true on storno update)
+//     - createdBy: string (matches caller email, immutable)
+//     - createdAt: timestamp (immutable)
+//   Additional fields on update (compatible with legacy docs via affectedKeys):
+//     - Quick edit: consultant_name (<= 200), updatedAt (timestamp), plus mutable fields above
+//     - Storno: is_storno (true), storno_at (ISO string/timestamp), storno_by (caller email)
+//
+// Collection: /daily_finances/{docId}
+//   Document ID: auto-generated Firestore ID (matches `id` on create).
+//   Read: clinic staff | Create/Update: clinic staff | Delete: denied (use is_storno).
+//   Fields on create (10 canonical keys from saveFinancePayoutAtomic):
+//     - id: string (== docId)
+//     - date: string (YYYY-MM-DD, immutable)
+//     - year: int (2000..2100, immutable)
+//     - expense_category: string (1..120)
+//     - expense_rsd: number (0..100000000), expense_eur: number (0..1000000)
+//       (at least one > 0)
+//     - notes: string (<= 2000)
+//     - is_storno: bool (false on create; only storno transition allowed on update)
+//     - createdBy: string (caller email, immutable)
+//     - createdAt: timestamp (immutable)
+//   Update: storno merge only ({ is_storno: true, storno_at, storno_by }), legacy-safe.
+//
+// Collection: /daily_cash_register/{docId}
+//   Document ID: YYYY-MM-DD date string (must match `date`).
+//   Read: clinic staff | Create/Update: clinic staff | Delete: denied.
+//   Supports both V2 merge shapes (create or update on legacy docs):
+//     - Transaction balance update: date, closing_cash_rsd, closing_cash_eur, updatedAt
+//     - Blind cash count: date, physically_counted_rsd, physically_counted_eur,
+//       discrepancy_rsd, discrepancy_eur, is_balanced, status ('USAGLAŠENO'|'NESLAGANJE'),
+//       closedBy (caller email), closedAt (timestamp)
+//   Note: cash balances and discrepancies may be negative or 0.
+//
+// Collection: /patients/{docId}
+//   Document ID: string(chartId) (contains patient PII — clinic staff ONLY).
+//   Read: clinic staff | Create/Update: clinic staff | Delete: denied.
+//   Fields: chartId (int 1..999999, string(chartId) == docId), firstName, lastName,
+//     maidenName, dob, firstVisit, phone1, phone2, email, address, city, profession,
+//     howFound, adresarText, notes, status ('digital'|'arhivirano'),
+//     createdAt (timestamp, immutable), updatedAt (timestamp).
+//   Update validates affectedKeys() only so untouched legacy fields remain intact.
+//
+// Collection: /clinical_procedures/{docId}
+//   Clinic price list & typical collaborator outlays.
+//   Read: clinic staff | Create/Update/Delete: clinic owner only.
+//
+// Collection: /collaborators/{docId}
+//   External doctors, consultants, and laboratories directory.
+//   Read: clinic staff | Create/Update/Delete: clinic owner only.
+//
+// Collection: /annual_finances/{docId}
+//   Clinic annual/monthly financial totals (sensitive business metrics).
+//   Read: clinic owner ONLY | Write: denied (server-side Admin SDK only).
+//
+// Collection: /clinic_settings/{docId}
+//   Global clinic settings (e.g., clinic_settings/general: eur_rate, baseline_date,
+//   opening_cash_rsd, opening_cash_eur, updatedBy, updatedAt).
+//   Read: clinic staff | Create/Update: clinic owner only | Delete: denied.
+//
+// Collection: /audit_logs/{docId}
+//   Immutable append-only clinic audit trail.
+//   Read: clinic owner ONLY | Create: clinic staff | Update/Delete: denied.
+//   Fields: action, performedBy (caller email), date (YYYY-MM-DD), timestamp,
+//     optional targetId, details, payload (map <= 30 keys).
+//
+// Collection: /shift_closures/{docId}
+//   Document ID: YYYY-MM-DD date string (must match `date`).
+//   Read: clinic staff | Create/Update: clinic staff | Delete: denied.
 // ===============================================================
 
 service cloud.firestore {
@@ -115,6 +215,30 @@ service cloud.firestore {
       return isSignedIn() &&
              exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
              get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', '') == 'admin';
+    }
+
+    // ===============================================================
+    // Clinic Desk Auth Helpers (Strict Verified Email Allowlist)
+    // ===============================================================
+
+    function isClinicOwner() {
+      return isSignedIn() &&
+             'email_verified' in request.auth.token &&
+             request.auth.token.email_verified == true &&
+             'email' in request.auth.token &&
+             request.auth.token.email in [
+               'djordje@palmoticeva.com',
+               'djordje007@gmail.com'
+             ];
+    }
+
+    function isClinicStaff() {
+      return isClinicOwner() ||
+             (isSignedIn() &&
+              'email_verified' in request.auth.token &&
+              request.auth.token.email_verified == true &&
+              'email' in request.auth.token &&
+              request.auth.token.email == 'danka@palmoticeva.com');
     }
 
     // ===============================================================
@@ -154,8 +278,26 @@ service cloud.firestore {
              (!('ovulation' in rs) || isValidReminderEntry(rs.ovulation));
     }
 
+    // Clinic Desk Primitive Helpers
+    function isClinicYmdDate(val) {
+      return val is string && val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isClinicString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isClinicNonEmptyString(val, maxLen) {
+      return val is string && val.size() > 0 && val.size() <= maxLen;
+    }
+
+    function isClinicNumberInRange(val, minVal, maxVal) {
+      return val is number && val >= minVal && val <= maxVal;
+    }
+
     // ===============================================================
-    // Domain Validators (Used in BOTH create and update rules)
+    // Domain Validators — Palm + Patient Portal
+    // (Used in BOTH create and update rules)
     // ===============================================================
 
     // Self-signup user profile creation: strict allowlist + anti-escalation.
@@ -473,6 +615,857 @@ service cloud.firestore {
     }
 
     // ===============================================================
+    // Domain Validators — V2 Clinic Desk App
+    // (Used in BOTH create and update rules; update rules validate
+    // affectedKeys() so legacy documents with untouched extra fields
+    // never fail merge writes.)
+    // ===============================================================
+
+    // /procedures/{docId} — Create (matches saveMultiProcedureAtomic)
+    function isValidProcedureCreate(docId) {
+      let data = request.resource.data;
+      return data.keys().hasOnly([
+               'id',
+               'visit_group_id',
+               'date',
+               'year',
+               'chart_number',
+               'patient_name',
+               'patient_phone',
+               'patient_dob',
+               'intervention',
+               'procedure_name',
+               'doctor',
+               'charged_rsd',
+               'charged_eur',
+               'payment_method',
+               'received_rsd',
+               'received_eur',
+               'change_rsd',
+               'change_eur',
+               'paid_consultant_rsd',
+               'paid_consultant_eur',
+               'collaborators',
+               'net_rsd',
+               'net_eur',
+               'notes',
+               'is_storno',
+               'createdBy',
+               'createdAt'
+             ]) &&
+             data.keys().hasAll([
+               'id',
+               'visit_group_id',
+               'date',
+               'year',
+               'chart_number',
+               'patient_name',
+               'patient_phone',
+               'patient_dob',
+               'intervention',
+               'procedure_name',
+               'doctor',
+               'charged_rsd',
+               'charged_eur',
+               'payment_method',
+               'received_rsd',
+               'received_eur',
+               'change_rsd',
+               'change_eur',
+               'paid_consultant_rsd',
+               'paid_consultant_eur',
+               'collaborators',
+               'net_rsd',
+               'net_eur',
+               'notes',
+               'is_storno',
+               'createdBy',
+               'createdAt'
+             ]) &&
+             isClinicNonEmptyString(data.id, 128) && data.id == docId &&
+             isClinicNonEmptyString(data.visit_group_id, 128) &&
+             isClinicYmdDate(data.date) &&
+             data.year is int && data.year >= 2000 && data.year <= 2100 &&
+             isClinicString(data.chart_number, 32) &&
+             isClinicString(data.patient_name, 200) &&
+             isClinicString(data.patient_phone, 64) &&
+             isClinicString(data.patient_dob, 40) &&
+             isClinicNonEmptyString(data.intervention, 300) &&
+             isClinicNonEmptyString(data.procedure_name, 300) &&
+             isClinicNonEmptyString(data.doctor, 120) &&
+             isClinicNumberInRange(data.charged_rsd, 0, 100000000) &&
+             isClinicNumberInRange(data.charged_eur, 0, 1000000) &&
+             isClinicNonEmptyString(data.payment_method, 60) &&
+             isClinicNumberInRange(data.received_rsd, 0, 100000000) &&
+             isClinicNumberInRange(data.received_eur, 0, 1000000) &&
+             isClinicNumberInRange(data.change_rsd, 0, 100000000) &&
+             isClinicNumberInRange(data.change_eur, 0, 1000000) &&
+             isClinicNumberInRange(data.paid_consultant_rsd, 0, 100000000) &&
+             isClinicNumberInRange(data.paid_consultant_eur, 0, 1000000) &&
+             data.collaborators is list && data.collaborators.size() <= 30 &&
+             isClinicNumberInRange(data.net_rsd, -100000000, 100000000) &&
+             isClinicNumberInRange(data.net_eur, -1000000, 1000000) &&
+             isClinicString(data.notes, 2000) &&
+             data.is_storno == false &&
+             data.createdBy is string && data.createdBy == request.auth.token.email &&
+             data.createdAt is timestamp;
+    }
+
+    // /procedures/{docId} — Update (Storno merge in app.js)
+    function isValidProcedureStornoUpdate() {
+      let data = request.resource.data;
+      let affected = data.diff(resource.data).affectedKeys();
+      return resource.data.get('is_storno', false) != true &&
+             data.keys().size() <= 50 &&
+             affected.hasOnly(['is_storno', 'storno_at', 'storno_by']) &&
+             'is_storno' in data && data.is_storno == true &&
+             (!('storno_at' in affected) ||
+               ('storno_at' in data && isDateValue(data.storno_at))) &&
+             (!('storno_by' in affected) ||
+               ('storno_by' in data &&
+                data.storno_by is string &&
+                data.storno_by == request.auth.token.email));
+    }
+
+    // /procedures/{docId} — Update (Quick-Edit merge in updateProcedureAtomic)
+    // Allows adding 'id' matching docId on legacy docs that lacked an internal id field.
+    function isValidProcedureQuickEditUpdate(docId) {
+      let data = request.resource.data;
+      let affected = data.diff(resource.data).affectedKeys();
+      return resource.data.get('is_storno', false) != true &&
+             data.keys().size() <= 50 &&
+             affected.hasOnly([
+               'id',
+               'doctor',
+               'intervention',
+               'procedure_name',
+               'charged_rsd',
+               'charged_eur',
+               'paid_consultant_rsd',
+               'paid_consultant_eur',
+               'consultant_name',
+               'payment_method',
+               'net_rsd',
+               'net_eur',
+               'notes',
+               'updatedAt'
+             ]) &&
+             (!('id' in affected) ||
+               ('id' in data && isClinicNonEmptyString(data.id, 128) && data.id == docId)) &&
+             (!('doctor' in affected) ||
+               ('doctor' in data && isClinicString(data.doctor, 120))) &&
+             (!('intervention' in affected) ||
+               ('intervention' in data && isClinicNonEmptyString(data.intervention, 300))) &&
+             (!('procedure_name' in affected) ||
+               ('procedure_name' in data && isClinicNonEmptyString(data.procedure_name, 300))) &&
+             (!('charged_rsd' in affected) ||
+               ('charged_rsd' in data && isClinicNumberInRange(data.charged_rsd, 0, 100000000))) &&
+             (!('charged_eur' in affected) ||
+               ('charged_eur' in data && isClinicNumberInRange(data.charged_eur, 0, 1000000))) &&
+             (!('paid_consultant_rsd' in affected) ||
+               ('paid_consultant_rsd' in data &&
+                isClinicNumberInRange(data.paid_consultant_rsd, 0, 100000000))) &&
+             (!('paid_consultant_eur' in affected) ||
+               ('paid_consultant_eur' in data &&
+                isClinicNumberInRange(data.paid_consultant_eur, 0, 1000000))) &&
+             (!('consultant_name' in affected) ||
+               ('consultant_name' in data && isClinicString(data.consultant_name, 200))) &&
+             (!('payment_method' in affected) ||
+               ('payment_method' in data && isClinicNonEmptyString(data.payment_method, 60))) &&
+             (!('net_rsd' in affected) ||
+               ('net_rsd' in data && isClinicNumberInRange(data.net_rsd, -100000000, 100000000))) &&
+             (!('net_eur' in affected) ||
+               ('net_eur' in data && isClinicNumberInRange(data.net_eur, -1000000, 1000000))) &&
+             (!('notes' in affected) ||
+               ('notes' in data && isClinicString(data.notes, 2000))) &&
+             (!('updatedAt' in affected) ||
+               ('updatedAt' in data && data.updatedAt is timestamp));
+    }
+
+    // /daily_finances/{docId} — Create (matches saveFinancePayoutAtomic)
+    function isValidDailyFinanceCreate(docId) {
+      let data = request.resource.data;
+      return data.keys().hasOnly([
+               'id',
+               'date',
+               'year',
+               'expense_category',
+               'expense_rsd',
+               'expense_eur',
+               'notes',
+               'is_storno',
+               'createdBy',
+               'createdAt'
+             ]) &&
+             data.keys().hasAll([
+               'id',
+               'date',
+               'year',
+               'expense_category',
+               'expense_rsd',
+               'expense_eur',
+               'notes',
+               'is_storno',
+               'createdBy',
+               'createdAt'
+             ]) &&
+             isClinicNonEmptyString(data.id, 128) && data.id == docId &&
+             isClinicYmdDate(data.date) &&
+             data.year is int && data.year >= 2000 && data.year <= 2100 &&
+             isClinicNonEmptyString(data.expense_category, 120) &&
+             isClinicNumberInRange(data.expense_rsd, 0, 100000000) &&
+             isClinicNumberInRange(data.expense_eur, 0, 1000000) &&
+             (data.expense_rsd > 0 || data.expense_eur > 0) &&
+             isClinicString(data.notes, 2000) &&
+             data.is_storno == false &&
+             data.createdBy is string && data.createdBy == request.auth.token.email &&
+             data.createdAt is timestamp;
+    }
+
+    // /daily_finances/{docId} — Update (Storno merge in app.js, legacy-safe)
+    function isValidDailyFinanceUpdate() {
+      let data = request.resource.data;
+      let affected = data.diff(resource.data).affectedKeys();
+      return resource.data.get('is_storno', false) != true &&
+             data.keys().size() <= 40 &&
+             affected.hasOnly(['is_storno', 'storno_at', 'storno_by']) &&
+             'is_storno' in data && data.is_storno == true &&
+             (!('storno_at' in affected) ||
+               ('storno_at' in data && isDateValue(data.storno_at))) &&
+             (!('storno_by' in affected) ||
+               ('storno_by' in data &&
+                data.storno_by is string &&
+                data.storno_by == request.auth.token.email));
+    }
+
+    // /daily_cash_register/{docId} — Create (supports BOTH transaction merge & blind cash count)
+    function isValidDailyCashRegisterCreate(docId) {
+      let data = request.resource.data;
+      let isTxCreate = data.keys().hasOnly([
+                         'date',
+                         'closing_cash_rsd',
+                         'closing_cash_eur',
+                         'updatedAt'
+                       ]) &&
+                       data.keys().hasAll([
+                         'date',
+                         'closing_cash_rsd',
+                         'closing_cash_eur',
+                         'updatedAt'
+                       ]) &&
+                       isClinicNumberInRange(data.closing_cash_rsd, -1000000000, 1000000000) &&
+                       isClinicNumberInRange(data.closing_cash_eur, -10000000, 10000000) &&
+                       data.updatedAt is timestamp;
+      let isBlindCountCreate = data.keys().hasOnly([
+                                 'date',
+                                 'physically_counted_rsd',
+                                 'physically_counted_eur',
+                                 'discrepancy_rsd',
+                                 'discrepancy_eur',
+                                 'is_balanced',
+                                 'status',
+                                 'closedBy',
+                                 'closedAt'
+                               ]) &&
+                               data.keys().hasAll([
+                                 'date',
+                                 'physically_counted_rsd',
+                                 'physically_counted_eur',
+                                 'discrepancy_rsd',
+                                 'discrepancy_eur',
+                                 'is_balanced',
+                                 'status',
+                                 'closedBy',
+                                 'closedAt'
+                               ]) &&
+                               isClinicNumberInRange(data.physically_counted_rsd, -1000000000, 1000000000) &&
+                               isClinicNumberInRange(data.physically_counted_eur, -10000000, 10000000) &&
+                               isClinicNumberInRange(data.discrepancy_rsd, -1000000000, 1000000000) &&
+                               isClinicNumberInRange(data.discrepancy_eur, -10000000, 10000000) &&
+                               data.is_balanced is bool &&
+                               data.status in ['USAGLAŠENO', 'NESLAGANJE'] &&
+                               data.closedBy is string &&
+                               data.closedBy == request.auth.token.email &&
+                               data.closedAt is timestamp;
+      return isClinicYmdDate(docId) &&
+             'date' in data && data.date == docId &&
+             (isTxCreate || isBlindCountCreate);
+    }
+
+    // /daily_cash_register/{docId} — Update (supports BOTH V2 merge shapes on legacy docs)
+    function isValidDailyCashRegisterUpdate(docId) {
+      let data = request.resource.data;
+      let affected = data.diff(resource.data).affectedKeys();
+      return isClinicYmdDate(docId) &&
+             data.keys().size() <= 40 &&
+             'date' in data && data.date == docId &&
+             affected.hasOnly([
+               'date',
+               'closing_cash_rsd',
+               'closing_cash_eur',
+               'updatedAt',
+               'physically_counted_rsd',
+               'physically_counted_eur',
+               'discrepancy_rsd',
+               'discrepancy_eur',
+               'is_balanced',
+               'status',
+               'closedBy',
+               'closedAt'
+             ]) &&
+             (!('closing_cash_rsd' in affected) ||
+               ('closing_cash_rsd' in data &&
+                isClinicNumberInRange(data.closing_cash_rsd, -1000000000, 1000000000))) &&
+             (!('closing_cash_eur' in affected) ||
+               ('closing_cash_eur' in data &&
+                isClinicNumberInRange(data.closing_cash_eur, -10000000, 10000000))) &&
+             (!('updatedAt' in affected) ||
+               ('updatedAt' in data && data.updatedAt is timestamp)) &&
+             (!('physically_counted_rsd' in affected) ||
+               ('physically_counted_rsd' in data &&
+                isClinicNumberInRange(data.physically_counted_rsd, -1000000000, 1000000000))) &&
+             (!('physically_counted_eur' in affected) ||
+               ('physically_counted_eur' in data &&
+                isClinicNumberInRange(data.physically_counted_eur, -10000000, 10000000))) &&
+             (!('discrepancy_rsd' in affected) ||
+               ('discrepancy_rsd' in data &&
+                isClinicNumberInRange(data.discrepancy_rsd, -1000000000, 1000000000))) &&
+             (!('discrepancy_eur' in affected) ||
+               ('discrepancy_eur' in data &&
+                isClinicNumberInRange(data.discrepancy_eur, -10000000, 10000000))) &&
+             (!('is_balanced' in affected) ||
+               ('is_balanced' in data && data.is_balanced is bool)) &&
+             (!('status' in affected) ||
+               ('status' in data && data.status in ['USAGLAŠENO', 'NESLAGANJE'])) &&
+             (!('closedBy' in affected) ||
+               ('closedBy' in data &&
+                data.closedBy is string &&
+                data.closedBy == request.auth.token.email)) &&
+             (!('closedAt' in affected) ||
+               ('closedAt' in data && data.closedAt is timestamp));
+    }
+
+    // /patients/{docId} — Create (supports BOTH saveNewPatientToCloud AND first-time
+    // merge-create from updatePatientInCloud for cached patients not yet in Firestore)
+    function isValidPatientCreate(docId) {
+      let data = request.resource.data;
+      return data.keys().hasOnly([
+               'chartId',
+               'firstName',
+               'lastName',
+               'maidenName',
+               'dob',
+               'phone1',
+               'phone2',
+               'email',
+               'address',
+               'city',
+               'profession',
+               'howFound',
+               'adresarText',
+               'notes',
+               'firstVisit',
+               'status',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             data.keys().hasAll(['chartId', 'firstName', 'lastName']) &&
+             ('createdAt' in data || 'updatedAt' in data) &&
+             data.chartId is int &&
+             data.chartId > 0 &&
+             data.chartId <= 999999 &&
+             string(data.chartId) == docId &&
+             isClinicNonEmptyString(data.firstName, 120) &&
+             isClinicNonEmptyString(data.lastName, 120) &&
+             (!('maidenName' in data) || isClinicString(data.maidenName, 120)) &&
+             (!('dob' in data) || isClinicString(data.dob, 40)) &&
+             (!('firstVisit' in data) || isClinicString(data.firstVisit, 40)) &&
+             (!('phone1' in data) || isClinicString(data.phone1, 60)) &&
+             (!('phone2' in data) || isClinicString(data.phone2, 60)) &&
+             (!('email' in data) || isClinicString(data.email, 200)) &&
+             (!('address' in data) || isClinicString(data.address, 300)) &&
+             (!('city' in data) || isClinicString(data.city, 120)) &&
+             (!('profession' in data) || isClinicString(data.profession, 150)) &&
+             (!('howFound' in data) || isClinicString(data.howFound, 200)) &&
+             (!('adresarText' in data) || isClinicString(data.adresarText, 500)) &&
+             (!('notes' in data) || isClinicString(data.notes, 4000)) &&
+             (!('status' in data) || data.status in ['digital', 'arhivirano']) &&
+             (!('createdAt' in data) || data.createdAt is timestamp) &&
+             (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    // /patients/{docId} — Update (validates affectedKeys() only so legacy docs with
+    // source, syncedToCloudAt, createdBy, timestamp, operator remain intact)
+    function isValidPatientUpdate(docId) {
+      let data = request.resource.data;
+      let affected = data.diff(resource.data).affectedKeys();
+      return data.keys().size() <= 50 &&
+             !affected.hasAny(['createdAt', 'createdBy']) &&
+             affected.hasOnly([
+               'chartId',
+               'firstName',
+               'lastName',
+               'maidenName',
+               'dob',
+               'phone1',
+               'phone2',
+               'email',
+               'address',
+               'city',
+               'profession',
+               'howFound',
+               'adresarText',
+               'notes',
+               'firstVisit',
+               'status',
+               'updatedAt'
+             ]) &&
+             (!('chartId' in affected) ||
+               ('chartId' in data &&
+                data.chartId is int &&
+                data.chartId > 0 &&
+                data.chartId <= 999999 &&
+                string(data.chartId) == docId)) &&
+             (!('firstName' in affected) ||
+               ('firstName' in data && isClinicNonEmptyString(data.firstName, 120))) &&
+             (!('lastName' in affected) ||
+               ('lastName' in data && isClinicNonEmptyString(data.lastName, 120))) &&
+             (!('maidenName' in affected) ||
+               ('maidenName' in data && isClinicString(data.maidenName, 120))) &&
+             (!('dob' in affected) ||
+               ('dob' in data && isClinicString(data.dob, 40))) &&
+             (!('firstVisit' in affected) ||
+               ('firstVisit' in data && isClinicString(data.firstVisit, 40))) &&
+             (!('phone1' in affected) ||
+               ('phone1' in data && isClinicString(data.phone1, 60))) &&
+             (!('phone2' in affected) ||
+               ('phone2' in data && isClinicString(data.phone2, 60))) &&
+             (!('email' in affected) ||
+               ('email' in data && isClinicString(data.email, 200))) &&
+             (!('address' in affected) ||
+               ('address' in data && isClinicString(data.address, 300))) &&
+             (!('city' in affected) ||
+               ('city' in data && isClinicString(data.city, 120))) &&
+             (!('profession' in affected) ||
+               ('profession' in data && isClinicString(data.profession, 150))) &&
+             (!('howFound' in affected) ||
+               ('howFound' in data && isClinicString(data.howFound, 200))) &&
+             (!('adresarText' in affected) ||
+               ('adresarText' in data && isClinicString(data.adresarText, 500))) &&
+             (!('notes' in affected) ||
+               ('notes' in data && isClinicString(data.notes, 4000))) &&
+             (!('status' in affected) ||
+               ('status' in data && data.status in ['digital', 'arhivirano'])) &&
+             (!('updatedAt' in affected) ||
+               ('updatedAt' in data && data.updatedAt is timestamp));
+    }
+
+    // /clinical_procedures/{docId} — Owner-only catalog validators
+    function isValidClinicalProcedureCreate() {
+      let data = request.resource.data;
+      return data.keys().hasOnly([
+               'name',
+               'category',
+               'standard_price_rsd',
+               'standard_price_eur',
+               'typical_expenses',
+               'typical_consultant_name',
+               'typical_paid_rsd',
+               'typical_paid_eur',
+               'active',
+               'is_active',
+               'notes',
+               'description',
+               'updatedBy',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             'name' in data &&
+             isClinicNonEmptyString(data.name, 250) &&
+             (!('category' in data) || isClinicString(data.category, 120)) &&
+             (!('standard_price_rsd' in data) ||
+               isClinicNumberInRange(data.standard_price_rsd, 0, 100000000)) &&
+             (!('standard_price_eur' in data) ||
+               isClinicNumberInRange(data.standard_price_eur, 0, 1000000)) &&
+             (!('typical_expenses' in data) ||
+               (data.typical_expenses is list && data.typical_expenses.size() <= 30)) &&
+             (!('typical_consultant_name' in data) ||
+               isNullableString(data.typical_consultant_name, 200)) &&
+             (!('typical_paid_rsd' in data) ||
+               isClinicNumberInRange(data.typical_paid_rsd, 0, 100000000)) &&
+             (!('typical_paid_eur' in data) ||
+               isClinicNumberInRange(data.typical_paid_eur, 0, 1000000)) &&
+             (!('active' in data) || data.active is bool) &&
+             (!('is_active' in data) || data.is_active is bool) &&
+             (!('notes' in data) || isClinicString(data.notes, 2000)) &&
+             (!('description' in data) || isClinicString(data.description, 2000)) &&
+             (!('updatedBy' in data) || isClinicString(data.updatedBy, 150)) &&
+             (!('createdAt' in data) || data.createdAt is timestamp) &&
+             (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidClinicalProcedureUpdate() {
+      let data = request.resource.data;
+      let affected = data.diff(resource.data).affectedKeys();
+      return data.keys().size() <= 30 &&
+             !affected.hasAny(['createdAt']) &&
+             affected.hasOnly([
+               'name',
+               'category',
+               'standard_price_rsd',
+               'standard_price_eur',
+               'typical_expenses',
+               'typical_consultant_name',
+               'typical_paid_rsd',
+               'typical_paid_eur',
+               'active',
+               'is_active',
+               'notes',
+               'description',
+               'updatedBy',
+               'updatedAt'
+             ]) &&
+             (!('name' in affected) ||
+               ('name' in data && isClinicNonEmptyString(data.name, 250))) &&
+             (!('category' in affected) ||
+               ('category' in data && isClinicString(data.category, 120))) &&
+             (!('standard_price_rsd' in affected) ||
+               ('standard_price_rsd' in data &&
+                isClinicNumberInRange(data.standard_price_rsd, 0, 100000000))) &&
+             (!('standard_price_eur' in affected) ||
+               ('standard_price_eur' in data &&
+                isClinicNumberInRange(data.standard_price_eur, 0, 1000000))) &&
+             (!('typical_expenses' in affected) ||
+               ('typical_expenses' in data &&
+                data.typical_expenses is list &&
+                data.typical_expenses.size() <= 30)) &&
+             (!('typical_consultant_name' in affected) ||
+               ('typical_consultant_name' in data &&
+                isNullableString(data.typical_consultant_name, 200))) &&
+             (!('typical_paid_rsd' in affected) ||
+               ('typical_paid_rsd' in data &&
+                isClinicNumberInRange(data.typical_paid_rsd, 0, 100000000))) &&
+             (!('typical_paid_eur' in affected) ||
+               ('typical_paid_eur' in data &&
+                isClinicNumberInRange(data.typical_paid_eur, 0, 1000000))) &&
+             (!('active' in affected) || ('active' in data && data.active is bool)) &&
+             (!('is_active' in affected) || ('is_active' in data && data.is_active is bool)) &&
+             (!('notes' in affected) || ('notes' in data && isClinicString(data.notes, 2000))) &&
+             (!('description' in affected) ||
+               ('description' in data && isClinicString(data.description, 2000))) &&
+             (!('updatedBy' in affected) ||
+               ('updatedBy' in data && isClinicString(data.updatedBy, 150))) &&
+             (!('updatedAt' in affected) ||
+               ('updatedAt' in data && data.updatedAt is timestamp));
+    }
+
+    // /collaborators/{docId} — Owner-only directory validators
+    function isValidCollaboratorCreate() {
+      let data = request.resource.data;
+      return data.keys().hasOnly([
+               'name',
+               'type',
+               'role',
+               'default_fee_rsd',
+               'default_fee_eur',
+               'phone',
+               'email',
+               'notes',
+               'active',
+               'is_active',
+               'updatedBy',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             'name' in data &&
+             isClinicNonEmptyString(data.name, 200) &&
+             (!('type' in data) || isClinicString(data.type, 80)) &&
+             (!('role' in data) || isClinicString(data.role, 80)) &&
+             (!('default_fee_rsd' in data) ||
+               isClinicNumberInRange(data.default_fee_rsd, 0, 100000000)) &&
+             (!('default_fee_eur' in data) ||
+               isClinicNumberInRange(data.default_fee_eur, 0, 1000000)) &&
+             (!('phone' in data) || isNullableString(data.phone, 60)) &&
+             (!('email' in data) || isNullableString(data.email, 200)) &&
+             (!('notes' in data) || isClinicString(data.notes, 2000)) &&
+             (!('active' in data) || data.active is bool) &&
+             (!('is_active' in data) || data.is_active is bool) &&
+             (!('updatedBy' in data) || isClinicString(data.updatedBy, 150)) &&
+             (!('createdAt' in data) || data.createdAt is timestamp) &&
+             (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidCollaboratorUpdate() {
+      let data = request.resource.data;
+      let affected = data.diff(resource.data).affectedKeys();
+      return data.keys().size() <= 30 &&
+             !affected.hasAny(['createdAt']) &&
+             affected.hasOnly([
+               'name',
+               'type',
+               'role',
+               'default_fee_rsd',
+               'default_fee_eur',
+               'phone',
+               'email',
+               'notes',
+               'active',
+               'is_active',
+               'updatedBy',
+               'updatedAt'
+             ]) &&
+             (!('name' in affected) ||
+               ('name' in data && isClinicNonEmptyString(data.name, 200))) &&
+             (!('type' in affected) || ('type' in data && isClinicString(data.type, 80))) &&
+             (!('role' in affected) || ('role' in data && isClinicString(data.role, 80))) &&
+             (!('default_fee_rsd' in affected) ||
+               ('default_fee_rsd' in data &&
+                isClinicNumberInRange(data.default_fee_rsd, 0, 100000000))) &&
+             (!('default_fee_eur' in affected) ||
+               ('default_fee_eur' in data &&
+                isClinicNumberInRange(data.default_fee_eur, 0, 1000000))) &&
+             (!('phone' in affected) || ('phone' in data && isNullableString(data.phone, 60))) &&
+             (!('email' in affected) || ('email' in data && isNullableString(data.email, 200))) &&
+             (!('notes' in affected) || ('notes' in data && isClinicString(data.notes, 2000))) &&
+             (!('active' in affected) || ('active' in data && data.active is bool)) &&
+             (!('is_active' in affected) || ('is_active' in data && data.is_active is bool)) &&
+             (!('updatedBy' in affected) ||
+               ('updatedBy' in data && isClinicString(data.updatedBy, 150))) &&
+             (!('updatedAt' in affected) ||
+               ('updatedAt' in data && data.updatedAt is timestamp));
+    }
+
+    // /clinic_settings/{docId} — Owner-only settings validators (legacy-safe merge)
+    function isValidClinicSettingsCreate() {
+      let data = request.resource.data;
+      return data.keys().hasOnly([
+               'eur_rate',
+               'baseline_date',
+               'opening_cash_rsd',
+               'opening_cash_eur',
+               'updatedBy',
+               'updatedAt'
+             ]) &&
+             'updatedAt' in data &&
+             data.updatedAt is timestamp &&
+             (!('eur_rate' in data) || isClinicNumberInRange(data.eur_rate, 1, 10000)) &&
+             (!('baseline_date' in data) || isClinicYmdDate(data.baseline_date)) &&
+             (!('opening_cash_rsd' in data) ||
+               isClinicNumberInRange(data.opening_cash_rsd, -1000000000, 1000000000)) &&
+             (!('opening_cash_eur' in data) ||
+               isClinicNumberInRange(data.opening_cash_eur, -10000000, 10000000)) &&
+             (!('updatedBy' in data) ||
+               (data.updatedBy is string && data.updatedBy == request.auth.token.email));
+    }
+
+    function isValidClinicSettingsUpdate() {
+      let data = request.resource.data;
+      let affected = data.diff(resource.data).affectedKeys();
+      return data.keys().size() <= 30 &&
+             affected.hasOnly([
+               'eur_rate',
+               'baseline_date',
+               'opening_cash_rsd',
+               'opening_cash_eur',
+               'updatedBy',
+               'updatedAt'
+             ]) &&
+             (!('eur_rate' in affected) ||
+               ('eur_rate' in data && isClinicNumberInRange(data.eur_rate, 1, 10000))) &&
+             (!('baseline_date' in affected) ||
+               ('baseline_date' in data && isClinicYmdDate(data.baseline_date))) &&
+             (!('opening_cash_rsd' in affected) ||
+               ('opening_cash_rsd' in data &&
+                isClinicNumberInRange(data.opening_cash_rsd, -1000000000, 1000000000))) &&
+             (!('opening_cash_eur' in affected) ||
+               ('opening_cash_eur' in data &&
+                isClinicNumberInRange(data.opening_cash_eur, -10000000, 10000000))) &&
+             (!('updatedBy' in affected) ||
+               ('updatedBy' in data &&
+                data.updatedBy is string &&
+                data.updatedBy == request.auth.token.email)) &&
+             (!('updatedAt' in affected) ||
+               ('updatedAt' in data && data.updatedAt is timestamp));
+    }
+
+    // /audit_logs/{docId} — Append-only audit log validator
+    function isValidAuditLogCreate() {
+      let data = request.resource.data;
+      return data.keys().hasOnly([
+               'action',
+               'performedBy',
+               'date',
+               'targetId',
+               'details',
+               'payload',
+               'timestamp'
+             ]) &&
+             data.keys().hasAll(['action', 'performedBy', 'date', 'timestamp']) &&
+             isClinicNonEmptyString(data.action, 100) &&
+             data.performedBy is string &&
+             data.performedBy == request.auth.token.email &&
+             isClinicYmdDate(data.date) &&
+             data.timestamp is timestamp &&
+             (!('targetId' in data) || isClinicString(data.targetId, 128)) &&
+             (!('details' in data) || isClinicString(data.details, 1000)) &&
+             (!('payload' in data) || (data.payload is map && data.payload.size() <= 30));
+    }
+
+    // /shift_closures/{docId} — Shift closure create & update validators
+    function isValidShiftClosureCreate(docId) {
+      let data = request.resource.data;
+      return isClinicYmdDate(docId) &&
+             data.keys().hasOnly([
+               'date',
+               'closedAt',
+               'closedBy',
+               'actual_cash_rsd',
+               'actual_cash_eur',
+               'expected_cash_rsd',
+               'expected_cash_eur',
+               'diff_rsd',
+               'diff_eur',
+               'status',
+               'is_balanced',
+               'opening_cash_rsd',
+               'opening_cash_eur',
+               'total_charged_rsd',
+               'total_charged_eur',
+               'total_payouts_rsd',
+               'total_payouts_eur',
+               'procedures_count',
+               'eur_rate',
+               'notes',
+               'updatedAt'
+             ]) &&
+             data.keys().hasAll(['date', 'closedAt', 'closedBy']) &&
+             data.date == docId &&
+             data.closedAt is timestamp &&
+             data.closedBy is string &&
+             data.closedBy == request.auth.token.email &&
+             (!('actual_cash_rsd' in data) ||
+               isClinicNumberInRange(data.actual_cash_rsd, -1000000000, 1000000000)) &&
+             (!('actual_cash_eur' in data) ||
+               isClinicNumberInRange(data.actual_cash_eur, -10000000, 10000000)) &&
+             (!('expected_cash_rsd' in data) ||
+               isClinicNumberInRange(data.expected_cash_rsd, -1000000000, 1000000000)) &&
+             (!('expected_cash_eur' in data) ||
+               isClinicNumberInRange(data.expected_cash_eur, -10000000, 10000000)) &&
+             (!('diff_rsd' in data) ||
+               isClinicNumberInRange(data.diff_rsd, -1000000000, 1000000000)) &&
+             (!('diff_eur' in data) ||
+               isClinicNumberInRange(data.diff_eur, -10000000, 10000000)) &&
+             (!('status' in data) || data.status in ['USAGLAŠENO', 'ODSTUPANJE', 'NESLAGANJE']) &&
+             (!('is_balanced' in data) || data.is_balanced is bool) &&
+             (!('opening_cash_rsd' in data) ||
+               isClinicNumberInRange(data.opening_cash_rsd, -1000000000, 1000000000)) &&
+             (!('opening_cash_eur' in data) ||
+               isClinicNumberInRange(data.opening_cash_eur, -10000000, 10000000)) &&
+             (!('total_charged_rsd' in data) ||
+               isClinicNumberInRange(data.total_charged_rsd, 0, 1000000000)) &&
+             (!('total_charged_eur' in data) ||
+               isClinicNumberInRange(data.total_charged_eur, 0, 10000000)) &&
+             (!('total_payouts_rsd' in data) ||
+               isClinicNumberInRange(data.total_payouts_rsd, 0, 1000000000)) &&
+             (!('total_payouts_eur' in data) ||
+               isClinicNumberInRange(data.total_payouts_eur, 0, 10000000)) &&
+             (!('procedures_count' in data) ||
+               (data.procedures_count is int &&
+                data.procedures_count >= 0 &&
+                data.procedures_count <= 10000)) &&
+             (!('eur_rate' in data) || isClinicNumberInRange(data.eur_rate, 1, 10000)) &&
+             (!('notes' in data) || isClinicString(data.notes, 2000)) &&
+             (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidShiftClosureUpdate(docId) {
+      let data = request.resource.data;
+      let affected = data.diff(resource.data).affectedKeys();
+      return isClinicYmdDate(docId) &&
+             data.keys().size() <= 35 &&
+             'date' in data && data.date == docId &&
+             affected.hasOnly([
+               'date',
+               'closedAt',
+               'closedBy',
+               'actual_cash_rsd',
+               'actual_cash_eur',
+               'expected_cash_rsd',
+               'expected_cash_eur',
+               'diff_rsd',
+               'diff_eur',
+               'status',
+               'is_balanced',
+               'opening_cash_rsd',
+               'opening_cash_eur',
+               'total_charged_rsd',
+               'total_charged_eur',
+               'total_payouts_rsd',
+               'total_payouts_eur',
+               'procedures_count',
+               'eur_rate',
+               'notes',
+               'updatedAt'
+             ]) &&
+             (!('closedAt' in affected) || ('closedAt' in data && data.closedAt is timestamp)) &&
+             (!('closedBy' in affected) ||
+               ('closedBy' in data &&
+                data.closedBy is string &&
+                data.closedBy == request.auth.token.email)) &&
+             (!('actual_cash_rsd' in affected) ||
+               ('actual_cash_rsd' in data &&
+                isClinicNumberInRange(data.actual_cash_rsd, -1000000000, 1000000000))) &&
+             (!('actual_cash_eur' in affected) ||
+               ('actual_cash_eur' in data &&
+                isClinicNumberInRange(data.actual_cash_eur, -10000000, 10000000))) &&
+             (!('expected_cash_rsd' in affected) ||
+               ('expected_cash_rsd' in data &&
+                isClinicNumberInRange(data.expected_cash_rsd, -1000000000, 1000000000))) &&
+             (!('expected_cash_eur' in affected) ||
+               ('expected_cash_eur' in data &&
+                isClinicNumberInRange(data.expected_cash_eur, -10000000, 10000000))) &&
+             (!('diff_rsd' in affected) ||
+               ('diff_rsd' in data &&
+                isClinicNumberInRange(data.diff_rsd, -1000000000, 1000000000))) &&
+             (!('diff_eur' in affected) ||
+               ('diff_eur' in data &&
+                isClinicNumberInRange(data.diff_eur, -10000000, 10000000))) &&
+             (!('status' in affected) ||
+               ('status' in data && data.status in ['USAGLAŠENO', 'ODSTUPANJE', 'NESLAGANJE'])) &&
+             (!('is_balanced' in affected) ||
+               ('is_balanced' in data && data.is_balanced is bool)) &&
+             (!('opening_cash_rsd' in affected) ||
+               ('opening_cash_rsd' in data &&
+                isClinicNumberInRange(data.opening_cash_rsd, -1000000000, 1000000000))) &&
+             (!('opening_cash_eur' in affected) ||
+               ('opening_cash_eur' in data &&
+                isClinicNumberInRange(data.opening_cash_eur, -10000000, 10000000))) &&
+             (!('total_charged_rsd' in affected) ||
+               ('total_charged_rsd' in data &&
+                isClinicNumberInRange(data.total_charged_rsd, 0, 1000000000))) &&
+             (!('total_charged_eur' in affected) ||
+               ('total_charged_eur' in data &&
+                isClinicNumberInRange(data.total_charged_eur, 0, 10000000))) &&
+             (!('total_payouts_rsd' in affected) ||
+               ('total_payouts_rsd' in data &&
+                isClinicNumberInRange(data.total_payouts_rsd, 0, 1000000000))) &&
+             (!('total_payouts_eur' in affected) ||
+               ('total_payouts_eur' in data &&
+                isClinicNumberInRange(data.total_payouts_eur, 0, 10000000))) &&
+             (!('procedures_count' in affected) ||
+               ('procedures_count' in data &&
+                data.procedures_count is int &&
+                data.procedures_count >= 0 &&
+                data.procedures_count <= 10000)) &&
+             (!('eur_rate' in affected) ||
+               ('eur_rate' in data && isClinicNumberInRange(data.eur_rate, 1, 10000))) &&
+             (!('notes' in affected) ||
+               ('notes' in data && isClinicString(data.notes, 2000))) &&
+             (!('updatedAt' in affected) ||
+               ('updatedAt' in data && data.updatedAt is timestamp));
+    }
+
+    // ===============================================================
     // Default Deny All Unmatched Paths
     // ===============================================================
 
@@ -535,6 +1528,79 @@ service cloud.firestore {
     match /ai_conversations/{conversationId} {
       allow read: if isAdmin();
       allow write: if false;
+    }
+
+    // ===============================================================
+    // V2 Clinic Desk Collections (Strict Verified Staff / Owner Only)
+    // ===============================================================
+
+    match /procedures/{docId} {
+      allow read: if isClinicStaff();
+      allow create: if isClinicStaff() && isValidProcedureCreate(docId);
+      allow update: if isClinicStaff() &&
+                       (isValidProcedureStornoUpdate() ||
+                        isValidProcedureQuickEditUpdate(docId));
+      allow delete: if false;
+    }
+
+    match /daily_finances/{docId} {
+      allow read: if isClinicStaff();
+      allow create: if isClinicStaff() && isValidDailyFinanceCreate(docId);
+      allow update: if isClinicStaff() && isValidDailyFinanceUpdate();
+      allow delete: if false;
+    }
+
+    match /daily_cash_register/{docId} {
+      allow read: if isClinicStaff();
+      allow create: if isClinicStaff() && isValidDailyCashRegisterCreate(docId);
+      allow update: if isClinicStaff() && isValidDailyCashRegisterUpdate(docId);
+      allow delete: if false;
+    }
+
+    match /patients/{docId} {
+      allow read: if isClinicStaff();
+      allow create: if isClinicStaff() && isValidPatientCreate(docId);
+      allow update: if isClinicStaff() && isValidPatientUpdate(docId);
+      allow delete: if false;
+    }
+
+    match /clinical_procedures/{docId} {
+      allow read: if isClinicStaff();
+      allow create: if isClinicOwner() && isValidClinicalProcedureCreate();
+      allow update: if isClinicOwner() && isValidClinicalProcedureUpdate();
+      allow delete: if isClinicOwner();
+    }
+
+    match /collaborators/{docId} {
+      allow read: if isClinicStaff();
+      allow create: if isClinicOwner() && isValidCollaboratorCreate();
+      allow update: if isClinicOwner() && isValidCollaboratorUpdate();
+      allow delete: if isClinicOwner();
+    }
+
+    match /annual_finances/{docId} {
+      allow read: if isClinicOwner();
+      allow write: if false;
+    }
+
+    match /clinic_settings/{docId} {
+      allow read: if isClinicStaff();
+      allow create: if isClinicOwner() && isValidClinicSettingsCreate();
+      allow update: if isClinicOwner() && isValidClinicSettingsUpdate();
+      allow delete: if false;
+    }
+
+    match /audit_logs/{docId} {
+      allow read: if isClinicOwner();
+      allow create: if isClinicStaff() && isValidAuditLogCreate();
+      allow update, delete: if false;
+    }
+
+    match /shift_closures/{docId} {
+      allow read: if isClinicStaff();
+      allow create: if isClinicStaff() && isValidShiftClosureCreate(docId);
+      allow update: if isClinicStaff() && isValidShiftClosureUpdate(docId);
+      allow delete: if false;
     }
   }
 }
