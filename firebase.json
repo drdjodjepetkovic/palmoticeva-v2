@@ -1,21 +1,4 @@
 {
-  "hosting": {
-    "source": ".",
-    "ignore": [
-      "firebase.json",
-      "**/.*",
-      "**/node_modules/**"
-    ],
-    "rewrites": [
-      {
-        "source": "**",
-        "app": {
-          "backendId": "palmoticeva-portal-backend",
-          "region": "us-central1"
-        }
-      }
-    ]
-  },
   "firestore": [
     {
       "database": "palm-plus",
@@ -43,11 +26,5 @@
       "host": "127.0.0.1"
     },
     "singleProjectMode": true
-  },
-  "functions": [
-    {
-      "source": "functions",
-      "codebase": "default"
-    }
-  ]
+  }
 }
