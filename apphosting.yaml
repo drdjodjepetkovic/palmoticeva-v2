@@ -31,6 +31,10 @@ env:
     value: G-KQXYJHTF90
   - variable: NEXT_PUBLIC_VAPID_KEY
     value: BB6Y7s6GbBcj8kGizhqkVNZTTq_IEJ2UpCyuvQYuMzQd21fgJdMAejSQIGqWUjY24D7gKRA0IeZLUKMUARWS5Kk
+  # LIVE Palm + portal koristi isključivo odvojenu Firestore bazu `palm-plus`.
+  # `(default)` baza je rezervisana isključivo za V2 prijemni pult (palmoticeva-evidencija.web.app).
+  - variable: NEXT_PUBLIC_FIRESTORE_DB
+    value: palm-plus
 run:
   # The command to build the application.
   # This is an optional field.

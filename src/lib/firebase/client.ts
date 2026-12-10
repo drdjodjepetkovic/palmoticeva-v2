@@ -31,8 +31,8 @@ function isFirebaseConfigured(config: typeof firebaseConfig): boolean {
 const app: FirebaseApp = getApps().length ? getApp() : initializeApp(firebaseConfig);
 
 const auth: Auth = getAuth(app);
-const rawFirestoreDbName = process.env.NEXT_PUBLIC_FIRESTORE_DB?.trim();
-const firestoreDbName = rawFirestoreDbName && rawFirestoreDbName !== '(default)' ? rawFirestoreDbName : undefined;
+const rawFirestoreDbName = process.env.NEXT_PUBLIC_FIRESTORE_DB?.trim() || 'palm-plus';
+const firestoreDbName = rawFirestoreDbName !== '(default)' ? rawFirestoreDbName : undefined;
 const db: Firestore = firestoreDbName
   ? getFirestore(app, firestoreDbName)
   : getFirestore(app);

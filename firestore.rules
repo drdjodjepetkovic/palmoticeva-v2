@@ -3,19 +3,26 @@ rules_version = '2';
 // ===============================================================
 // Palmotićeva Gynecology Clinic Patient Portal ("Palm +")
 // Project: palmoticeva-portal
-// Databases: (default) [LIVE] and dev-cloned [DEV]
+// Databases: palm-plus [LIVE] and dev-cloned [DEV] ONLY
+//            (NEVER deployed to `(default)`, which belongs
+//            exclusively to V2 `evidencija` with its own
+//            separate firestore.rules.)
 //
 // SECURITY INVARIANT:
-// Identical production-grade rules apply to BOTH (default) and
-// dev-cloned databases. No database-name bypass is permitted.
+// Identical production-grade rules apply to BOTH `palm-plus` and
+// `dev-cloned` databases. No database-name bypass is permitted.
 //
-// Unmatched collections (including clinic internal/finance
-// collections such as annual_finances, audit_logs, clinic_settings,
-// clinical_procedures, collaborators, daily_cash_register,
-// daily_finances, daily_reports, patients, procedures,
-// service_categories, services, shift_closures, ai_logs, articles,
-// faq, and knowledge_base) are strictly denied for all client SDK
-// traffic and accessed server-side via Firebase Admin SDK only.
+// Because `palm-plus` is a point-in-time clone of `(default)`,
+// frozen copies of the 11 V2 clinic desk collections
+// (`annual_finances`, `audit_logs`, `clinic_settings`,
+// `clinical_procedures`, `collaborators`, `daily_cash_register`,
+// `daily_finances`, `daily_reports`, `patients`, `procedures`,
+// `shift_closures`) as well as all other unmatched server-only
+// collections (`service_categories`, `services`, `ai_logs`,
+// `articles`, `faq`, `knowledge_base`, etc.) are strictly denied
+// (`allow read, write: if false;` via default deny) for all client
+// SDK traffic on `palm-plus` and `dev-cloned`, and accessed
+// server-side via Firebase Admin SDK only where needed.
 // ===============================================================
 //
 // ===============================================================

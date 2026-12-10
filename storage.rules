@@ -11,10 +11,21 @@ service firebase.storage {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    // Independent of Firestore (default) DB so Storage rules work cleanly with
+    // the dedicated `palm-plus` Firestore database and without cross-service IAM issues.
     function isAdmin() {
-      return isSignedIn() &&
-        firestore.exists(/databases/(default)/documents/users/$(request.auth.uid)) &&
-        firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.get('role', '') == 'admin';
+      return isSignedIn() && (
+        ('admin' in request.auth.token && request.auth.token.admin == true) ||
+        (
+          'email_verified' in request.auth.token &&
+          request.auth.token.email_verified == true &&
+          'email' in request.auth.token &&
+          request.auth.token.email in [
+            'djordje007@gmail.com',
+            'djordje@palmoticeva.com'
+          ]
+        )
+      );
     }
 
     function validFileSize(maxBytes) {

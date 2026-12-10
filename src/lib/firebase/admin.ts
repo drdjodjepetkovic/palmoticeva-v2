@@ -30,8 +30,8 @@ if (!admin.apps.length) {
 const app = getApps().length > 0 ? getApp() : initializeApp();
 
 const authAdmin = admin.auth();
-const rawAdminDbName = process.env.NEXT_PUBLIC_FIRESTORE_DB?.trim();
-const adminDbName = rawAdminDbName && rawAdminDbName !== '(default)' ? rawAdminDbName : undefined;
+const rawAdminDbName = process.env.NEXT_PUBLIC_FIRESTORE_DB?.trim() || 'palm-plus';
+const adminDbName = rawAdminDbName !== '(default)' ? rawAdminDbName : undefined;
 const dbAdmin = adminDbName
   ? getAdminFirestore(adminDbName)
   : getAdminFirestore();
