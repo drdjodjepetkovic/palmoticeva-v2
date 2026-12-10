@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useContent } from '@/hooks/use-content';
 import { MyProfileSidebarNav } from '@/components/layout/my-profile-sidebar-nav';
+import { AppVersionFooter } from '@/components/app-version-footer';
 import { Button } from '@/components/ui/button';
 import { ArrowRight, Loader2, CheckCircle, ClipboardCheck, Download, Hospital, HelpCircle, Newspaper, ChevronRight, LogIn } from 'lucide-react';
 import Link from 'next/link';
@@ -555,6 +556,7 @@ export default function MyProfilePage() {
             showInstall={showInstall}
             onInstallClick={() => emit(UserEventType.PwaInstallPrompt)}
           />
+          <AppVersionFooter />
         </div>
       </div>
     );
@@ -647,6 +649,8 @@ export default function MyProfilePage() {
                 </AlertDialog>
               </CardContent>
             </Card>
+
+            <AppVersionFooter />
           </div>
         </div>
       </div>

@@ -9,6 +9,7 @@ import { Toaster } from '@/components/ui/toaster';
 import { cn } from '@/lib/utils';
 import { Outfit, Roboto_Slab } from 'next/font/google';
 import { AppStateSynchronizer } from '@/components/app-state-synchronizer';
+import { AppVersionWatcher } from '@/components/app-version-watcher';
 import { TourHandler } from '@/components/tour-handler';
 import { Suspense } from 'react';
 import SplashScreen from '@/components/layout/splash-screen';
@@ -179,6 +180,7 @@ function RootLayoutContent({ children }: { children: React.ReactNode }) {
           <TourHandler />
         </Suspense>
         <AppStateSynchronizer />
+        <AppVersionWatcher />
         {children}
         {/* </Suspense> */}
         <Toaster />
