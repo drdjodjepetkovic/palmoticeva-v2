@@ -3,8 +3,7 @@
 import React from 'react';
 import { useContent } from '@/hooks/use-content';
 import { useLanguage } from '@/context/language-context';
-import { signInWithPopup } from 'firebase/auth';
-import { auth, googleProvider, isConfigured } from '@/lib/firebase/client';
+import { isConfigured, signInWithGoogle } from '@/lib/firebase/client';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Lock, BrainCircuit, HeartPulse, CheckCircle, Smartphone, UserPlus, ArrowRight, CalendarHeart } from 'lucide-react';
@@ -33,7 +32,7 @@ export function UnauthenticatedCalendarPrompt() {
 
   const handleSignIn = async () => {
     try {
-      await signInWithPopup(auth, googleProvider);
+      await signInWithGoogle();
     } catch (error: any) {
       if (error.code !== 'auth/popup-closed-by-user' && error.code !== 'auth/cancelled-popup-request') {
         console.error("Error signing in with Google: ", error);

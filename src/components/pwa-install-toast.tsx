@@ -34,6 +34,7 @@ const COPY: Record<
     iosDesc: string;
     iosStep1: string;
     iosStep2: string;
+    iosInAppHint: string;
   }
 > = {
   'se-lat': {
@@ -46,6 +47,7 @@ const COPY: Record<
     iosDesc: 'Dodajte aplikaciju na početni ekran u dva brza koraka:',
     iosStep1: 'Dodirnite ikonicu za deljenje (Share) na dnu Safari pregledača',
     iosStep2: 'Izaberite opciju „Add to Home Screen“ (Dodaj na početni ekran)',
+    iosInAppHint: 'Napomena: ako ste otvorili link iz Vibera, Instagrama ili WhatsAppa, prvo dodirnite „Otvori u Safariju“ (Open in Safari), pa zatim Share → Add to Home Screen.',
   },
   se: {
     title: 'Додајте Palm + на почетни екран',
@@ -57,6 +59,7 @@ const COPY: Record<
     iosDesc: 'Додајте апликацију на почетни екран у два брза корака:',
     iosStep1: 'Додирните иконицу за дељење (Share) на дну Safari прегледача',
     iosStep2: 'Изаберите опцију „Add to Home Screen“ (Додај на почетни екран)',
+    iosInAppHint: 'Напомена: ако сте отворили линк из Вибера, Инстаграма или WhatsApp-а, прво изаберите „Open in Safari“, па затим Share → Add to Home Screen.',
   },
   en: {
     title: 'Add Palm + to your Home Screen',
@@ -68,6 +71,7 @@ const COPY: Record<
     iosDesc: 'Add the app to your home screen in two quick steps:',
     iosStep1: 'Tap the Share icon at the bottom of Safari',
     iosStep2: 'Scroll down and tap "Add to Home Screen"',
+    iosInAppHint: 'Note: if you opened this link inside Viber, Instagram, or WhatsApp, tap "Open in Safari" first, then Share → Add to Home Screen.',
   },
   ru: {
     title: 'Добавьте Palm + на главный экран',
@@ -79,11 +83,12 @@ const COPY: Record<
     iosDesc: 'Добавьте приложение на главный экран за два шага:',
     iosStep1: 'Нажмите значок «Поделиться» (Share) внизу Safari',
     iosStep2: 'Выберите «На экран „Домой“» (Add to Home Screen)',
+    iosInAppHint: 'Примечание: если ссылка открыта внутри Viber, Instagram или WhatsApp, сначала выберите «Открыть в Safari», а затем Поделиться → На экран «Домой».',
   },
 };
 
 export function PwaInstallToast() {
-  const { install, canInstall, isIOS, isStandalone } = usePwaInstall();
+  const { install, canInstall, isIOS, isIosInAppBrowser, isStandalone } = usePwaInstall();
   const { on } = useEventBus();
   const { language } = useLanguage();
   const [isOpen, setIsOpen] = useState(false);
@@ -203,6 +208,11 @@ export function PwaInstallToast() {
                   <li>{c.iosStep1}</li>
                   <li>{c.iosStep2}</li>
                 </ol>
+                {isIosInAppBrowser && (
+                  <p className="rounded-xl bg-[#FDF4D7] px-3 py-2 text-xs text-[#003561] leading-relaxed">
+                    {c.iosInAppHint}
+                  </p>
+                )}
               </div>
             </AlertDialogDescription>
           </AlertDialogHeader>

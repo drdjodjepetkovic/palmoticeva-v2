@@ -20,8 +20,7 @@ import {
   ExternalLink,
   LogIn,
 } from 'lucide-react';
-import { auth, db, googleProvider, isConfigured, logAnalyticsEvent, storage } from '@/lib/firebase/client';
-import { signInWithPopup } from 'firebase/auth';
+import { db, isConfigured, logAnalyticsEvent, signInWithGoogle, storage } from '@/lib/firebase/client';
 import { getDownloadURL, getMetadata, listAll, ref } from 'firebase/storage';
 import { arrayUnion, doc, updateDoc } from 'firebase/firestore';
 import { Button } from '@/components/ui/button';
@@ -317,7 +316,7 @@ export default function MyResultsPage() {
 
   const handleGuestSignIn = async () => {
     try {
-      await signInWithPopup(auth, googleProvider);
+      await signInWithGoogle();
     } catch (err: any) {
       if (err?.code !== 'auth/popup-closed-by-user' && err?.code !== 'auth/cancelled-popup-request') {
         console.error('Sign in failed:', err);

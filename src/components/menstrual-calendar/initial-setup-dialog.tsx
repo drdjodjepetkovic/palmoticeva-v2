@@ -5,29 +5,31 @@ import { useState, useEffect, useMemo } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Calendar } from '@/components/ui/calendar';
+import { InlineDatePicker } from '@/components/ui/inline-date-picker';
 import { Slider } from '@/components/ui/slider';
 import { Checkbox } from '@/components/ui/checkbox';
-import { CalendarIcon, Loader2 } from 'lucide-react';
-import { format } from 'date-fns';
+import { Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { LanguageCode } from '@/types/content';
 import type { TrackingMode } from '@/types/user';
-import { enUS, sr, srLatn, ru, type Locale } from 'date-fns/locale';
 import { diffCalendarDays, fromPickerDate, getTodayBelgrade } from '@/lib/cycle-utils';
+import { useModalBackHandler } from '@/hooks/use-modal-back-handler';
 
-const localeMap: Record<LanguageCode, Locale> = {
-  en: enUS,
-  'se-lat': srLatn,
-  se: sr,
-  ru: ru,
+const SETUP_EXTRA_COPY: Record<
+  LanguageCode,
+  { laterBtn: string; datePlaceholder: string }
+> = {
+  'se-lat': { laterBtn: 'Podesi kasnije', datePlaceholder: 'Izaberite datum' },
+  se: { laterBtn: 'Подеси касније', datePlaceholder: 'Изаберите датум' },
+  en: { laterBtn: 'Set up later', datePlaceholder: 'Select date' },
+  ru: { laterBtn: 'Настроить позже', datePlaceholder: 'Выберите дату' },
 };
 
 interface InitialSetupDialogProps {
   isOpen: boolean;
   onSubmit: (cycle: number, period: number, lastPeriodStartDate: Date, isIrregular: boolean) => Promise<void> | void;
   onSelectSpecialMode?: (mode: 'pregnancy' | 'menopause', lastPeriodStartDate: Date) => Promise<void> | void;
+  onDismiss?: () => void;
   t: (key: string) => string;
   language: LanguageCode;
 }
@@ -36,6 +38,7 @@ export function InitialSetupDialog({
   isOpen,
   onSubmit,
   onSelectSpecialMode,
+  onDismiss,
   t,
   language,
 }: InitialSetupDialogProps) {
@@ -44,11 +47,20 @@ export function InitialSetupDialog({
   const [cycle, setCycle] = useState(28);
   const [period, setPeriod] = useState(5);
   const [lastPeriodDate, setLastPeriodDate] = useState<Date | undefined>();
-  const [isCalendarOpen, setIsCalendarOpen] = useState(false);
   const [isIrregular, setIsIrregular] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const locale = localeMap[language] || srLatn;
+  const langKey: LanguageCode = language in SETUP_EXTRA_COPY ? language : 'se-lat';
+  const extraCopy = SETUP_EXTRA_COPY[langKey];
+
+  const handleDismiss = () => {
+    if (isSubmitting) return;
+    if (onDismiss) {
+      onDismiss();
+    }
+  };
+
+  useModalBackHandler(isOpen && Boolean(onDismiss), handleDismiss, 'initial-setup');
 
   useEffect(() => {
     if (cycle < 21 || cycle > 35) {
@@ -81,12 +93,13 @@ export function InitialSetupDialog({
   };
 
   return (
-    <Dialog open={isOpen}>
-      <DialogContent
-        className="w-[calc(100vw-1.5rem)] max-w-md max-h-[90vh] overflow-y-auto rounded-2xl [&>button]:hidden"
-        onInteractOutside={(e) => e.preventDefault()}
-        onEscapeKeyDown={(e) => e.preventDefault()}
-      >
+    <Dialog
+      open={isOpen}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) handleDismiss();
+      }}
+    >
+      <DialogContent className="w-[calc(100vw-1.5rem)] max-w-md max-h-[85dvh] overflow-y-auto rounded-2xl border-0 p-5 sm:p-6">
         <DialogHeader>
           <DialogTitle className="font-headline font-normal text-[#003561]">
             {t('initialSetupTitle')}
@@ -165,41 +178,15 @@ export function InitialSetupDialog({
                 ? t('first_day_of_last_period_label')
                 : t('lastPeriodDate')}
             </Label>
-            <div className="flex items-center gap-3">
-              <Popover open={isCalendarOpen} onOpenChange={setIsCalendarOpen}>
-                <PopoverTrigger asChild>
-                  <Button
-                    id="last-period-date"
-                    variant="outline"
-                    size="icon"
-                    className="h-12 w-12 flex-shrink-0 rounded-xl"
-                  >
-                    <CalendarIcon className="h-5 w-5" />
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent className="w-auto p-0">
-                  <Calendar
-                    mode="single"
-                    selected={lastPeriodDate}
-                    onSelect={(d) => {
-                      if (d) setLastPeriodDate(fromPickerDate(d));
-                      setIsCalendarOpen(false);
-                    }}
-                    disabled={(date) => diffCalendarDays(fromPickerDate(date), today) > 0}
-                    initialFocus
-                    locale={locale}
-                    weekStartsOn={1}
-                  />
-                </PopoverContent>
-              </Popover>
-              <button
-                type="button"
-                onClick={() => setIsCalendarOpen(true)}
-                className="flex-grow h-12 flex items-center justify-center rounded-xl border text-base sm:text-lg font-semibold text-[#003561] bg-[#F2F6FA]/60 hover:bg-[#EAF3F8] transition-colors"
-              >
-                {lastPeriodDate ? format(lastPeriodDate, "d. MMM yyyy.", { locale }) : "..."}
-              </button>
-            </div>
+            <InlineDatePicker
+              id="last-period-date"
+              value={lastPeriodDate}
+              onChange={(d) => setLastPeriodDate(d)}
+              language={langKey}
+              placeholder={extraCopy.datePlaceholder}
+              disabledDate={(date) => diffCalendarDays(fromPickerDate(date), today) > 0}
+              showQuickChips
+            />
           </div>
 
           {selectedMode === 'cycling' && (
@@ -225,15 +212,26 @@ export function InitialSetupDialog({
             </>
           )}
         </div>
-        <DialogFooter>
+        <DialogFooter className="flex-col gap-2 sm:flex-col">
           <Button
             onClick={handleSubmit}
             disabled={!lastPeriodDate || isSubmitting}
-            className="w-full h-11 rounded-xl"
+            className="w-full h-12 rounded-xl"
           >
             {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             {t('saveAndContinue')}
           </Button>
+          {onDismiss && (
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={handleDismiss}
+              disabled={isSubmitting}
+              className="w-full h-10 rounded-xl text-sm text-[#42474f] hover:text-[#003561]"
+            >
+              {extraCopy.laterBtn}
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

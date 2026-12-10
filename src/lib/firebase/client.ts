@@ -1,22 +1,29 @@
 
 // src/lib/firebase/client.ts
 import { initializeApp, getApps, getApp, type FirebaseApp } from "firebase/app";
-import { getAuth, GoogleAuthProvider, type Auth } from "firebase/auth";
+import {
+  getAuth,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signInWithRedirect,
+  type Auth,
+  type User,
+} from "firebase/auth";
 import { getFirestore, type Firestore, doc, getDoc, updateDoc } from "firebase/firestore";
 import { getStorage, type FirebaseStorage } from "firebase/storage";
 import { getAnalytics, logEvent, type Analytics } from "firebase/analytics";
 import type { Messaging } from "firebase/messaging";
-import type { User } from 'firebase/auth';
 
-// HARDCODED FIREBASE CONFIG - To ensure stability
+// HARDCODED FIREBASE CONFIG - With env override for custom authDomain (iOS PWA first-party proxy)
 const firebaseConfig = {
-    apiKey: "AIzaSyAOL8BHg4CV6r3CCRjAVuiyXXPkp7aOpq0",
-  authDomain: "palmoticeva-portal.firebaseapp.com",
+  apiKey: "AIzaSyAOL8BHg4CV6r3CCRjAVuiyXXPkp7aOpq0",
+  authDomain:
+    process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN?.trim() || "palmoticeva-portal.firebaseapp.com",
   projectId: "palmoticeva-portal",
   storageBucket: "palmoticeva-portal.firebasestorage.app",
   messagingSenderId: "103093476920",
   appId: "1:103093476920:web:26dc1dcc28a049b56d90cd",
-  measurementId: "G-KQXYJHTF90"
+  measurementId: "G-KQXYJHTF90",
 };
 
 function isFirebaseConfigured(config: typeof firebaseConfig): boolean {
@@ -70,19 +77,86 @@ async function ensureMessaging(): Promise<Messaging | null> {
   }
 }
 
-// Use a function to dynamically initialize analytics
-async function initializeAnalytics() {
-  if (typeof window !== 'undefined' && navigator.onLine && isFirebaseConfigured(firebaseConfig) && firebaseConfig.measurementId) {
+// Initialize Firebase Analytics & Performance Monitoring safely on the client side
+async function initializeClientTelemetry() {
+  if (typeof window === 'undefined' || !navigator.onLine || !isFirebaseConfigured(firebaseConfig)) {
+    return;
+  }
+  if (firebaseConfig.measurementId) {
     try {
       analytics = getAnalytics(app);
     } catch (error) {
       console.error('Firebase Analytics failed to initialize (possibly offline):', error);
     }
   }
+  try {
+    const { getPerformance } = await import('firebase/performance');
+    getPerformance(app);
+  } catch (error) {
+    console.warn('Firebase Performance Monitoring unavailable:', error);
+  }
 }
 
-// Initialize analytics on the client side
-initializeAnalytics();
+initializeClientTelemetry();
+
+/**
+ * Detects whether the app is running inside an iOS/iPadOS Home Screen (Standalone) PWA.
+ */
+export function isIosStandalonePwa(): boolean {
+  if (typeof window === 'undefined') return false;
+  const ua = window.navigator.userAgent.toLowerCase();
+  const isIos =
+    /iphone|ipad|ipod/.test(ua) ||
+    (ua.includes('macintosh') && (window.navigator.maxTouchPoints || 0) > 1);
+  const isStandalone =
+    window.matchMedia('(display-mode: standalone)').matches ||
+    Boolean((window.navigator as unknown as { standalone?: boolean }).standalone);
+  return isIos && isStandalone;
+}
+
+export const AUTH_REDIRECT_PENDING_KEY = 'palm_auth_redirect_pending';
+
+function markRedirectPending() {
+  try {
+    sessionStorage.setItem(AUTH_REDIRECT_PENDING_KEY, '1');
+  } catch {
+    // ignore storage errors
+  }
+}
+
+/**
+ * Unified Google Sign-In helper resilient to iOS Safari & iOS Standalone PWA.
+ * - When first-party auth proxy is active (`authDomain === window.location.hostname`),
+ *   iOS Standalone PWA uses native same-origin `signInWithRedirect` (immune to Safari ITP).
+ * - Before custom `authDomain` is enabled, uses `signInWithPopup` first (avoiding cross-origin
+ *   ITP storage partitioning) and automatically falls back to redirect if popups are blocked.
+ */
+export async function signInWithGoogle() {
+  const isFirstPartyAuthDomain =
+    typeof window !== 'undefined' &&
+    firebaseConfig.authDomain.toLowerCase() === window.location.hostname.toLowerCase();
+
+  if (isIosStandalonePwa() && isFirstPartyAuthDomain) {
+    markRedirectPending();
+    await signInWithRedirect(auth, googleProvider);
+    return null;
+  }
+  try {
+    return await signInWithPopup(auth, googleProvider);
+  } catch (error: any) {
+    const code = error?.code || '';
+    if (
+      code === 'auth/popup-blocked' ||
+      code === 'auth/operation-not-supported-in-this-environment' ||
+      code === 'auth/web-storage-unsupported'
+    ) {
+      markRedirectPending();
+      await signInWithRedirect(auth, googleProvider);
+      return null;
+    }
+    throw error;
+  }
+}
 
 const isConfigured = () => isFirebaseConfigured(firebaseConfig);
 

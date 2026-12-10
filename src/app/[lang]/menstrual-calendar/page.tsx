@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { useRouter } from 'next/navigation';
 import { useLanguage } from '@/context/language-context';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -189,6 +190,7 @@ function getEffectiveCycleEnd(cycle: Cycle, avgPeriodLength: number): Date {
 
 function MenstrualCalendarClient() {
   const { language } = useLanguage();
+  const router = useRouter();
   const { user, userProfile } = useAuth();
   const { toast } = useToast();
   const { content, loading: contentLoading } = useContent(contentIds);
@@ -846,6 +848,7 @@ function MenstrualCalendarClient() {
         isOpen={true}
         onSubmit={handleInitialSetupSubmit}
         onSelectSpecialMode={handleInitialSpecialMode}
+        onDismiss={() => router.push(`/${language}`)}
         t={t}
         language={language}
       />

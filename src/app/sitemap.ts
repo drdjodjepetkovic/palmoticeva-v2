@@ -1,39 +1,30 @@
 import { MetadataRoute } from 'next';
-import { defaultArticlesData } from '@/lib/data/content/articles';
 
 const URL = 'https://ginekologija.palmoticeva.com';
 const languages = ['se-lat', 'en', 'ru'];
-const pages = ['', '/about', '/pricelist', '/faq', '/promotions', '/appointments', '/articles', '/priprema', '/menstrual-calendar'];
+
+/**
+ * SEO Option 1 ("Clean App" Separation):
+ * Main clinic pages (pricelist, about, FAQ, articles, services, booking) are indexed
+ * exclusively on the primary website https://www.palmoticeva.com to prevent keyword
+ * cannibalization. Only the 2 unique PWA app entry points live in this sitemap.
+ */
+const indexableAppPages = ['', '/menstrual-calendar'];
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const sitemapEntries: MetadataRoute.Sitemap = [];
+  const lastModified = new Date();
 
-  // Add static pages for each language
-  languages.forEach(lang => {
-    pages.forEach(page => {
+  languages.forEach((lang) => {
+    indexableAppPages.forEach((page) => {
       sitemapEntries.push({
         url: `${URL}/${lang}${page}`,
-        lastModified: new Date(),
+        lastModified,
         changeFrequency: 'monthly',
-        priority: page === '' ? 1 : 0.8,
+        priority: page === '' ? 1.0 : 0.9,
       });
     });
   });
-
-  // Add article pages for each language
-  languages.forEach(lang => {
-    defaultArticlesData.articles.forEach(article => {
-      sitemapEntries.push({
-        url: `${URL}/${lang}/articles/${article.slug}`,
-        lastModified: new Date(),
-        changeFrequency: 'weekly',
-        priority: 0.7,
-      });
-    });
-  });
-
 
   return sitemapEntries;
 }
-
-    

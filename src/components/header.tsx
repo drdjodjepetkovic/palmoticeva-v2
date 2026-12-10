@@ -3,8 +3,8 @@
 import Link from "next/link";
 import React from "react";
 import { usePathname } from "next/navigation";
-import { signInWithPopup, signOut } from "firebase/auth";
-import { auth, googleProvider, isConfigured } from "@/lib/firebase/client";
+import { signOut } from "firebase/auth";
+import { auth, isConfigured, signInWithGoogle } from "@/lib/firebase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { useContent } from "@/hooks/use-content";
 import { Button } from "@/components/ui/button";
@@ -65,7 +65,7 @@ export default function Header() {
 
   const handleSignIn = async () => {
     try {
-      await signInWithPopup(auth, googleProvider);
+      await signInWithGoogle();
     } catch (error: any) {
       if (error.code !== 'auth/popup-closed-by-user' && error.code !== 'auth/cancelled-popup-request') {
         console.error("Error signing in with Google: ", error);
@@ -112,7 +112,7 @@ export default function Header() {
       : 'Verifikovana pacijentkinja';
 
   return (
-    <header className="bg-[#003561] border-b border-white/10 sticky top-0 z-50">
+    <header className="bg-[#003561] border-b border-white/10 sticky top-0 z-50 pt-[env(safe-area-inset-top)]">
       <div className="container mx-auto flex h-16 items-center justify-between px-4 md:px-6 max-w-5xl">
         <div className="flex items-center gap-7">
           <Link href={`/${language}`} className="flex items-center font-bold text-lg no-underline">

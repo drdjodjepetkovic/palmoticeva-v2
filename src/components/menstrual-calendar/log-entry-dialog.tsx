@@ -11,8 +11,7 @@ import {
   DialogClose,
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Calendar } from '@/components/ui/calendar';
+import { InlineDatePicker } from '@/components/ui/inline-date-picker';
 import {
   Heart,
   Droplet,
@@ -22,7 +21,6 @@ import {
   Moon,
   UserCheck,
   ShieldAlert,
-  CalendarIcon,
   CheckCircle2,
   Trash2,
 } from 'lucide-react';
@@ -40,6 +38,7 @@ import {
   toBelgradeDateKey,
   toCalendarDate,
 } from '@/lib/cycle-utils';
+import { useModalBackHandler } from '@/hooks/use-modal-back-handler';
 
 const localeMap: Record<LanguageCode, Locale> = {
   en: enUS,
@@ -200,9 +199,8 @@ export function LogEntryDialog({
   const [startDate, setStartDate] = useState<Date | undefined>();
   const [endDate, setEndDate] = useState<Date | undefined>();
   const [newStartDuration, setNewStartDuration] = useState<number | null>(null);
-  const [isStartCalendarOpen, setIsStartCalendarOpen] = useState(false);
-  const [isEndCalendarOpen, setIsEndCalendarOpen] = useState(false);
-  const [isInlineEndPickerOpen, setIsInlineEndPickerOpen] = useState(false);
+
+  useModalBackHandler(isOpen, () => onOpenChange(false), 'log-entry');
 
   const langKey: LanguageCode = language in DIALOG_COPY ? language : 'se-lat';
   const copy = DIALOG_COPY[langKey];
@@ -349,7 +347,7 @@ export function LogEntryDialog({
 
     return (
       <Dialog open={isOpen} onOpenChange={onOpenChange}>
-        <DialogContent className="max-w-md w-[calc(100vw-1.5rem)] max-h-[88vh] overflow-y-auto rounded-2xl border-0 p-5 sm:p-6">
+        <DialogContent className="max-w-md w-[calc(100vw-1.5rem)] max-h-[85dvh] overflow-y-auto rounded-2xl border-0 p-5 sm:p-6">
           <DialogHeader className="text-left">
             <DialogTitle className="font-headline text-lg sm:text-xl font-normal text-[#003561]">
               {t('logForDate')} {format(dayStart, 'd. MMM yyyy.', { locale })}
@@ -446,42 +444,27 @@ export function LogEntryDialog({
                               );
                             })}
 
-                            <Popover
-                              open={isInlineEndPickerOpen}
-                              onOpenChange={setIsInlineEndPickerOpen}
-                            >
-                              <PopoverTrigger asChild>
-                                <button
-                                  type="button"
-                                  className="px-3 py-1.5 rounded-full text-xs font-semibold bg-white text-[#003561] hover:bg-[#003561]/10 inline-flex items-center gap-1"
-                                >
-                                  <CalendarIcon className="h-3.5 w-3.5" />
-                                  {copy.pickExactEnd}
-                                </button>
-                              </PopoverTrigger>
-                              <PopoverContent className="w-auto p-0" align="start">
-                                <Calendar
-                                  mode="single"
-                                  selected={cycleContainingDay.endDate || undefined}
-                                  onSelect={(picked) => {
-                                    if (picked) {
-                                      handleApplyEndDate(cycleContainingDay, fromPickerDate(picked));
-                                    }
-                                    setIsInlineEndPickerOpen(false);
-                                  }}
-                                  disabled={(date) => {
-                                    const d = fromPickerDate(date);
-                                    return (
-                                      diffCalendarDays(d, cycleContainingDay.startDate) < 0 ||
-                                      diffCalendarDays(d, today) > 0
-                                    );
-                                  }}
-                                  initialFocus
-                                  locale={locale}
-                                  weekStartsOn={1}
-                                />
-                              </PopoverContent>
-                            </Popover>
+                          <div className="pt-1">
+                            <InlineDatePicker
+                              value={cycleContainingDay.endDate || undefined}
+                              onChange={(picked) => {
+                                if (picked) {
+                                  handleApplyEndDate(cycleContainingDay, picked);
+                                }
+                              }}
+                              language={langKey}
+                              placeholder={copy.pickExactEnd}
+                              triggerVariant="pill"
+                              defaultMonth={cycleContainingDay.startDate}
+                              disabledDate={(date) => {
+                                const d = fromPickerDate(date);
+                                return (
+                                  diffCalendarDays(d, cycleContainingDay.startDate) < 0 ||
+                                  diffCalendarDays(d, today) > 0
+                                );
+                              }}
+                            />
+                          </div>
                           </div>
 
                           {cycleContainingDay.endDate && (
@@ -602,7 +585,7 @@ export function LogEntryDialog({
 
   return (
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md w-[calc(100vw-1.5rem)] rounded-2xl border-0 p-5 sm:p-6">
+      <DialogContent className="max-w-md w-[calc(100vw-1.5rem)] max-h-[85dvh] overflow-y-auto rounded-2xl border-0 p-5 sm:p-6">
         <DialogHeader className="text-left">
           <DialogTitle className="font-headline text-xl font-normal text-[#003561]">
             {t('log_new_cycle_title') || 'Unos Novog Ciklusa'}
@@ -611,86 +594,39 @@ export function LogEntryDialog({
         <div className="py-3 space-y-4">
           <div className="space-y-2">
             <Label>{t('period_start_date_label') || copy.startDateLabel}</Label>
-            <Popover open={isStartCalendarOpen} onOpenChange={setIsStartCalendarOpen}>
-              <PopoverTrigger asChild>
-                <Button
-                  variant="outline"
-                  className={cn(
-                    'w-full justify-start text-left font-normal rounded-xl',
-                    !startDate && 'text-muted-foreground'
-                  )}
-                >
-                  <CalendarIcon className="mr-2 h-4 w-4" />
-                  {startDate ? (
-                    format(startDate, 'PPP', { locale })
-                  ) : (
-                    <span>{t('appointments_date_placeholder')}</span>
-                  )}
-                </Button>
-              </PopoverTrigger>
-              <PopoverContent className="w-auto p-0">
-                <Calendar
-                  mode="single"
-                  selected={startDate}
-                  onSelect={(d) => {
-                    if (d) {
-                      const picked = fromPickerDate(d);
-                      setStartDate(picked);
-                      if (endDate && diffCalendarDays(endDate, picked) < 0) {
-                        setEndDate(undefined);
-                      }
-                    }
-                    setIsStartCalendarOpen(false);
-                  }}
-                  disabled={(date) => diffCalendarDays(fromPickerDate(date), today) > 0}
-                  initialFocus
-                  locale={locale}
-                  weekStartsOn={1}
-                />
-              </PopoverContent>
-            </Popover>
+            <InlineDatePicker
+              value={startDate}
+              onChange={(picked) => {
+                setStartDate(picked);
+                if (picked && endDate && diffCalendarDays(endDate, picked) < 0) {
+                  setEndDate(undefined);
+                }
+              }}
+              language={langKey}
+              placeholder={t('appointments_date_placeholder')}
+              disabledDate={(date) => diffCalendarDays(fromPickerDate(date), today) > 0}
+              showQuickChips
+            />
           </div>
           <div className="space-y-2">
             <Label>{copy.endDateLabel}</Label>
-            <Popover open={isEndCalendarOpen} onOpenChange={setIsEndCalendarOpen}>
-              <PopoverTrigger asChild>
-                <Button
-                  variant="outline"
-                  className={cn(
-                    'w-full justify-start text-left font-normal rounded-xl',
-                    !endDate && 'text-muted-foreground'
-                  )}
-                >
-                  <CalendarIcon className="mr-2 h-4 w-4" />
-                  {endDate ? (
-                    format(endDate, 'PPP', { locale })
-                  ) : (
-                    <span>{t('appointments_date_placeholder')}</span>
-                  )}
-                </Button>
-              </PopoverTrigger>
-              <PopoverContent className="w-auto p-0">
-                <Calendar
-                  mode="single"
-                  selected={endDate}
-                  onSelect={(d) => {
-                    setEndDate(d ? fromPickerDate(d) : undefined);
-                    setIsEndCalendarOpen(false);
-                  }}
-                  disabled={(date) => {
-                    const picked = fromPickerDate(date);
-                    return (
-                      !startDate ||
-                      diffCalendarDays(picked, startDate) < 0 ||
-                      diffCalendarDays(picked, today) > 0
-                    );
-                  }}
-                  initialFocus
-                  locale={locale}
-                  weekStartsOn={1}
-                />
-              </PopoverContent>
-            </Popover>
+            <InlineDatePicker
+              value={endDate}
+              onChange={(picked) => setEndDate(picked)}
+              language={langKey}
+              placeholder={t('appointments_date_placeholder')}
+              allowClear
+              clearLabel={copy.clearEnd}
+              defaultMonth={startDate || today}
+              disabledDate={(date) => {
+                const picked = fromPickerDate(date);
+                return (
+                  !startDate ||
+                  diffCalendarDays(picked, startDate) < 0 ||
+                  diffCalendarDays(picked, today) > 0
+                );
+              }}
+            />
           </div>
         </div>
         <DialogFooter className="gap-2 sm:justify-end">

@@ -35,7 +35,6 @@ export function MascotAvatar({
     setVideoFailed(false);
     const el = videoRef.current;
     if (el) {
-      el.load();
       el.play().catch(() => {
         // Autoplay may be blocked in some power-saving modes; poster stays visible
       });
@@ -68,8 +67,8 @@ export function MascotAvatar({
       onError={() => setVideoFailed(true)}
       className={cn('h-full w-full rounded-full object-cover scale-[1.04] pointer-events-none select-none', className)}
     >
-      <source src={`/mascot/${mood}.webm`} type="video/webm" />
       <source src={`/mascot/${mood}.mp4`} type="video/mp4" />
+      <source src={`/mascot/${mood}.webm`} type="video/webm" />
     </video>
   );
 }

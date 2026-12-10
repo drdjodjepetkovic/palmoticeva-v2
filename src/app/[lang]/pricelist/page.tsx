@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
+import { isIosStandalonePwa } from '@/lib/firebase/client';
 import { useLanguage } from '@/context/language-context';
 import { useContent } from '@/hooks/use-content';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -123,7 +124,7 @@ function renderFormattedPrice(rawPrice: string) {
     return (
       <>
         {parts[0].trim()}
-        {hasRsd && <span className="text-[10px] font-normal opacity-60 ml-1">RSD</span>}
+        {hasRsd && <span className="text-[10px] font-medium opacity-85 ml-1">RSD</span>}
         {' + '}
         <span className="text-[11px] font-normal">{parts.slice(1).join('+').trim()}</span>
       </>
@@ -336,7 +337,20 @@ export default function PricelistPage() {
             </span>
             <button
               type="button"
-              onClick={() => window.print()}
+              onClick={async () => {
+                if (isIosStandalonePwa() && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+                  try {
+                    await navigator.share({
+                      title: titleText,
+                      url: 'https://www.palmoticeva.com/cenovnik',
+                    });
+                    return;
+                  } catch (err: any) {
+                    if (err?.name === 'AbortError') return;
+                  }
+                }
+                window.print();
+              }}
               className="inline-flex items-center gap-1.5 rounded-full bg-white text-[#00284a] hover:bg-[#deeaf5] px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer shadow-sm"
             >
               <LucideIcons.Printer className="h-3.5 w-3.5" />
@@ -433,7 +447,7 @@ export default function PricelistPage() {
               if (e.target.value.trim()) setActiveTab(null);
             }}
             placeholder={content['searchServices'] || copy.searchPlaceholder}
-            className="w-full h-[48px] pl-11 pr-10 rounded-xl bg-[#f0f7fa] text-[var(--color-on-surface)] text-sm placeholder:text-[var(--color-on-surface-variant)]/60 border-2 border-[#00284a]/20 focus:border-[#00284a] focus:ring-2 focus:ring-[#00284a]/15 focus:outline-none transition-all shadow-sm"
+            className="w-full h-[48px] pl-11 pr-10 rounded-xl bg-[#f0f7fa] text-[var(--color-on-surface)] text-base md:text-sm placeholder:text-[var(--color-on-surface-variant)]/75 border-2 border-[#00284a]/20 focus:border-[#00284a] focus:ring-2 focus:ring-[#00284a]/15 focus:outline-none transition-all shadow-sm"
           />
           {searchTerm && (
             <button
@@ -476,7 +490,7 @@ export default function PricelistPage() {
               <p className="text-[11px] font-bold uppercase tracking-widest text-[#00284a] mb-2 px-1">
                 {selectedCategoryObj.category_name[language] ||
                   selectedCategoryObj.category_name['se-lat']}
-                <span className="text-[var(--color-on-surface-variant)]/60 font-normal normal-case tracking-normal ml-2">
+                <span className="text-[var(--color-on-surface-variant)]/85 font-normal normal-case tracking-normal ml-2">
                   — {selectedCategoryObj.services.length} {copy.servicesUnit}
                 </span>
               </p>
@@ -544,7 +558,7 @@ export default function PricelistPage() {
                 <div key={cat.category_key}>
                   <h2 className="text-xs font-bold uppercase tracking-widest text-[#00284a] mb-2 px-1 font-body">
                     {catName}
-                    <span className="text-[var(--color-on-surface-variant)]/60 font-normal normal-case tracking-normal ml-2">
+                    <span className="text-[var(--color-on-surface-variant)]/85 font-normal normal-case tracking-normal ml-2">
                       — {cat.services.length} {copy.servicesUnit}
                     </span>
                   </h2>

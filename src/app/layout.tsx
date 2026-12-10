@@ -7,8 +7,7 @@ import { LanguageProvider, useLanguage } from '@/context/language-context';
 import { AuthProvider } from '@/context/auth-context';
 import { Toaster } from '@/components/ui/toaster';
 import { cn } from '@/lib/utils';
-import Script from 'next/script';
-import { Outfit, Roboto_Slab, Press_Start_2P } from 'next/font/google';
+import { Outfit, Roboto_Slab } from 'next/font/google';
 import { AppStateSynchronizer } from '@/components/app-state-synchronizer';
 import { TourHandler } from '@/components/tour-handler';
 import { Suspense } from 'react';
@@ -33,101 +32,63 @@ const headlineFont = Roboto_Slab({
   display: 'swap',
 });
 
-const pressStart2P = Press_Start_2P({
-  subsets: ['latin', 'cyrillic'],
-  weight: '400',
-  variable: '--font-pixel',
-  display: 'swap',
-});
-
 
 const YEARS_OF_EXPERIENCE = getYearsOfExperience();
 const APP_NAME = "Palm +";
-const APP_TITLE = `Ginekologija Palmotićeva | ${YEARS_OF_EXPERIENCE} godina poverenja i savremene nege`;
-const APP_DESCRIPTION = "Ginekološka ordinacija Palmotićeva u centru Beograda: pregledi, vođenje trudnoće, histeroskopija, laparoskopija i estetska ginekologija uz savremenu tehnologiju.";
+const APP_TITLE = `Palm + | Portal i menstrualni kalendar — Ginekologija Palmotićeva`;
+const APP_DESCRIPTION = `Mobilna web aplikacija (PWA) za pacijentkinje Ginekološke ordinacije Palmotićeva u Beogradu (${YEARS_OF_EXPERIENCE} godina poverenja): menstrualni kalendar, PDF nalazi i brzo zakazivanje.`;
 const APP_URL = CLINIC_TRUTH.siteUrl;
 const OG_IMAGE_URL = "https://firebasestorage.googleapis.com/v0/b/palmoticeva-portal.firebasestorage.app/o/images%2Fpalmoticeva-cekaonica-mural.png?alt=media";
 
+// SEO Option 1: Declare this subdomain as the clinic's WebApplication (PWA),
+// attributing the MedicalClinic entity to the canonical main website https://www.palmoticeva.com.
 const jsonLd = {
   "@context": "https://schema.org",
-  "@type": "MedicalClinic",
-  "@id": `${APP_URL}/#clinic`,
-  "name": "Ginekološka ordinacija Palmotićeva",
+  "@type": "WebApplication",
+  "@id": `${APP_URL}/#app`,
+  "name": "Palm + · Ginekologija Palmotićeva",
+  "alternateName": "Palm +",
+  "applicationCategory": "HealthApplication",
+  "operatingSystem": "iOS, Android, Web",
+  "browserRequirements": "Requires JavaScript",
+  "isAccessibleForFree": true,
   "description": APP_DESCRIPTION,
   "url": APP_URL,
-  "sameAs": [CLINIC_TRUTH.mainSiteUrl],
-  "logo": "https://ginekologija.palmoticeva.com/pwa/icon-512x512.png",
   "image": OG_IMAGE_URL,
-  "telephone": [
-    CLINIC_TRUTH.phones.primaryRaw,
-    CLINIC_TRUTH.phones.altRaw,
-  ],
-  "email": CLINIC_TRUTH.email,
-  "foundingDate": String(CLINIC_TRUTH.foundedYear),
-  "address": {
-    "@type": "PostalAddress",
-    "streetAddress": CLINIC_TRUTH.address.street,
-    "addressLocality": CLINIC_TRUTH.address.city,
-    "postalCode": CLINIC_TRUTH.address.postalCode,
-    "addressCountry": CLINIC_TRUTH.address.country,
+  "inLanguage": ["sr-Latn", "en", "ru"],
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "RSD",
   },
-  "geo": {
-    "@type": "GeoCoordinates",
-    "latitude": CLINIC_TRUTH.address.geo.lat,
-    "longitude": CLINIC_TRUTH.address.geo.lng,
-  },
-  "founder": {
-    "@type": "Physician",
-    "name": CLINIC_TRUTH.doctors[0].fullName,
-    "identifier": `LKS ${CLINIC_TRUTH.doctors[0].licenseNumber}`,
-  },
-  "employee": CLINIC_TRUTH.doctors.map((doc) => ({
-    "@type": "Physician",
-    "name": doc.fullName,
-    "identifier": `LKS ${doc.licenseNumber}`,
-  })),
-  "openingHoursSpecification": [
-    {
-      "@type": "OpeningHoursSpecification",
-      "dayOfWeek": [
-        "Monday",
-        "Tuesday",
-        "Wednesday",
-        "Thursday",
-        "Friday"
-      ],
-      "opens": "08:00",
-      "closes": "20:00"
+  "publisher": {
+    "@type": "MedicalClinic",
+    "@id": `${CLINIC_TRUTH.mainSiteUrl}/#clinic`,
+    "name": "Ginekološka ordinacija Palmotićeva",
+    "url": CLINIC_TRUTH.mainSiteUrl,
+    "telephone": CLINIC_TRUTH.phones.primaryRaw,
+    "email": CLINIC_TRUTH.email,
+    "address": {
+      "@type": "PostalAddress",
+      "streetAddress": CLINIC_TRUTH.address.street,
+      "addressLocality": CLINIC_TRUTH.address.city,
+      "postalCode": CLINIC_TRUTH.address.postalCode,
+      "addressCountry": CLINIC_TRUTH.address.country,
     },
-    {
-      "@type": "OpeningHoursSpecification",
-      "dayOfWeek": "Saturday",
-      "opens": "08:00",
-      "closes": "15:00"
-    }
-  ],
-  "priceRange": "$$$",
-  "medicalSpecialty": ["https://schema.org/Gynecologic", "https://schema.org/Obstetric"],
-  "availableService": [
-    { "@type": "MedicalProcedure", "name": "Histeroskopija" },
-    { "@type": "MedicalProcedure", "name": "Laparoskopija" },
-    { "@type": "MedicalProcedure", "name": "Labioplastika" },
-    { "@type": "MedicalProcedure", "name": "Eksplorativna kiretaža" },
-    { "@type": "MedicalProcedure", "name": "Biopsija grlića materice" },
-    { "@type": "MedicalTest", "name": "PAPA test" },
-    { "@type": "MedicalTest", "name": "Kolposkopija" },
-    { "@type": "MedicalTest", "name": "Ultrazvučni pregled" }
-  ],
-  "isAcceptingNewPatients": true,
-  "paymentAccepted": ["Cash"],
-  "currenciesAccepted": CLINIC_TRUTH.currenciesAccepted,
-  "knowsAbout": ["Women's Health", "Pregnancy", "Menopause", "Infertility"]
+  },
 };
+
+function isIndexableAppPath(pathname: string | null): boolean {
+  if (!pathname || pathname === '/') return true;
+  const normalized = pathname.replace(/\/+$/, '') || '/';
+  return /^\/(se-lat|se|en|ru)(\/menstrual-calendar)?$/.test(normalized);
+}
 
 function RootLayoutContent({ children }: { children: React.ReactNode }) {
   const { language } = useLanguage();
   const pathname = usePathname();
   const canonicalUrl = `${APP_URL}${!pathname || pathname === '/' ? '/se-lat' : pathname}`;
+  const shouldIndex = isIndexableAppPath(pathname);
   // 2026-04-18 — favicon sada dolazi iz lokalnog `src/app/favicon.ico` (Next.js App Router auto-pickup), kopiran iz PalmLondon repo-a.
   // Stari Firebase Storage URL ostavljen u istoriji za rollback ako bude trebalo.
   const iconUrl = "/favicon.ico";
@@ -148,7 +109,8 @@ function RootLayoutContent({ children }: { children: React.ReactNode }) {
         {/* --- CORE METADATA --- */}
         <title>{APP_TITLE}</title>
         <meta name="description" content={APP_DESCRIPTION} />
-        <link rel="canonical" href={canonicalUrl} />
+        <meta name="robots" content={shouldIndex ? "index, follow" : "noindex, follow"} />
+        {shouldIndex && <link rel="canonical" href={canonicalUrl} />}
 
         {/* --- PWA & APP METADATA --- */}
         <meta name="application-name" content={APP_NAME} />
@@ -198,17 +160,16 @@ function RootLayoutContent({ children }: { children: React.ReactNode }) {
         <meta name="twitter:image" content={OG_IMAGE_URL} />
 
         {/* --- JSON-LD STRUCTURED DATA --- */}
-        <Script
+        <script
           id="json-ld"
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c') }}
         />
       </head>
       <body className={cn(
-        "theme-london min-h-screen bg-background text-foreground antialiased",
+        "theme-london min-h-[100dvh] bg-background text-foreground antialiased",
         inter.variable,
-        headlineFont.variable,
-        pressStart2P.variable
+        headlineFont.variable
       )}>
         {/* Temporarily disabled - causing blank logo */}
         {/* <Suspense fallback={<SplashScreen />}> */}
