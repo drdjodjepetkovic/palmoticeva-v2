@@ -160,11 +160,29 @@ export interface CycleDisplayMeta {
   intervalStatus: CycleIntervalStatus;
 }
 
+export const MIN_TYPICAL_PERIOD_DAYS = 2;
+export const MAX_TYPICAL_PERIOD_DAYS = 8;
+
+/**
+ * Returns a physiologically normal average period duration (2–8 days) for
+ * predictions and unclosed-cycle estimates so an isolated prolonged bleeding
+ * episode (> 8 days) never corrupts future forecasts or overwrites the fertile window.
+ */
+export function getEffectiveAveragePeriodLength(avgPeriodLength?: number | null): number {
+  if (!avgPeriodLength || !Number.isFinite(avgPeriodLength) || avgPeriodLength <= 0) {
+    return 5;
+  }
+  return Math.max(
+    MIN_TYPICAL_PERIOD_DAYS,
+    Math.min(MAX_TYPICAL_PERIOD_DAYS, Math.round(avgPeriodLength))
+  );
+}
+
 /**
  * Industry-standard (Flo / Clue / Apple Health) display and clinical metadata for a regular cycle:
  * - Only the most recent cycle with endDate=null AND started within <= max(10, avgPeriod+4) days
  *   is treated as truly "ongoing" ("u toku").
- * - Older cycles with endDate=null auto-close to an estimated end date (start + avgPeriod - 1,
+ * - Older cycles with endDate=null auto-close to an estimated end date (start + safeAvgPeriod - 1,
  *   clamped before nextCycle - 1 and today) so 2024/2025 entries never display as "u toku".
  * - Intervals > 60 days are classified as tracking gaps (not 464-day cycles); intervals < 14 days
  *   are flagged as short gaps (possible accidental end-date entry or intermenstrual bleeding).
@@ -175,7 +193,7 @@ export function getCycleDisplayMeta(
   avgPeriodLength: number,
   today: Date = getTodayBelgrade()
 ): CycleDisplayMeta {
-  const safeAvgPeriod = Math.max(1, Math.min(10, avgPeriodLength || 5));
+  const safeAvgPeriod = getEffectiveAveragePeriodLength(avgPeriodLength);
   const daysSinceStart = diffCalendarDays(today, cycle.startDate);
   const ongoingWindow = Math.max(10, safeAvgPeriod + 4);
 
@@ -261,11 +279,11 @@ export const recalculateAverages = (
     }
   }
 
-  let newAvgPeriodLength = currentAvgPeriodLength || 5;
+  let newAvgPeriodLength = getEffectiveAveragePeriodLength(currentAvgPeriodLength);
   const completedPeriods = sortedCycles
     .filter((c) => c.endDate)
     .map((c) => diffCalendarDays(c.endDate!, c.startDate) + 1)
-    .filter((l) => l > 0 && l < 15);
+    .filter((l) => l >= MIN_TYPICAL_PERIOD_DAYS && l <= MAX_TYPICAL_PERIOD_DAYS);
   const recentPeriodLengths = completedPeriods.slice(-6);
   if (recentPeriodLengths.length > 0) {
     newAvgPeriodLength = Math.round(
@@ -308,7 +326,7 @@ export function buildCalendarExport(
 ): CalendarExportResult {
   const lang: 'sr' | 'en' | 'ru' = rawLang === 'se' || rawLang === 'se-lat' ? 'sr' : rawLang;
   const avgCycleLength = Math.max(15, Math.min(60, avgCycleLengthInput || 28));
-  const avgPeriodLength = Math.max(1, Math.min(15, avgPeriodLengthInput || 5));
+  const avgPeriodLength = getEffectiveAveragePeriodLength(avgPeriodLengthInput);
 
   const regularCycles = cycles.filter((c) => c.type === 'regular');
   if (regularCycles.length === 0) {

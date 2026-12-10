@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import { buttonVariants } from "@/components/ui/button";
 import { useContent } from "@/hooks/use-content";
 import { useLanguage } from "@/context/language-context";
-import { User, FileText, BarChart3, BrainCircuit, FolderKanban, FlaskConical, PieChart, Bell, Users } from 'lucide-react';
+import { User, FileText, BarChart3, BrainCircuit, FolderKanban, PieChart, Bell, Users } from 'lucide-react';
 import { Skeleton } from "../ui/skeleton";
 import { useAuth } from "@/hooks/use-auth";
 
@@ -42,26 +42,26 @@ export function MyProfileSidebarNav() {
     { titleKey: 'profile_nav_analytics', href: `/${language}/admin/analytics`, title: adminLabels.analytics, icon: BarChart3, disabled: false, isExternal: false, roles: ['admin'] },
     { titleKey: 'profile_nav_reports', href: `/${language}/admin/reports`, title: adminLabels.reports, icon: PieChart, disabled: false, isExternal: false, roles: ['admin'] },
     { titleKey: 'profile_nav_ai_feedback', href: `/${language}/admin/ai-feedback`, icon: BrainCircuit, disabled: false, isExternal: false, roles: ['admin'] },
-    { titleKey: 'ai_test_page', href: `/${language}/admin/ai-test`, title: 'AI Test', icon: FlaskConical, disabled: false, isExternal: false, roles: ['admin'] },
     { titleKey: 'storage_manager', href: `/${language}/admin/storage-manager`, title: 'Storage Manager', icon: FolderKanban, disabled: false, isExternal: false, roles: ['admin'] },
   ];
 
   return (
-    <nav className="grid grid-cols-2 gap-2 md:flex md:flex-col md:space-y-1">
+    <nav className="flex items-center gap-1.5 overflow-x-auto pb-2 -mx-1 px-1 lg:mx-0 lg:px-0 lg:pb-0 lg:flex-col lg:items-stretch lg:space-y-1 lg:overflow-visible">
       {items.map((item) => {
         if (!item.roles.includes(role)) {
           return null;
         }
         
         const Icon = item.icon;
+        const isActive = !item.isExternal && pathname === item.href;
         
         const commonProps = {
           className: cn(
             buttonVariants({ variant: "ghost" }),
-            !item.isExternal && pathname === item.href
-              ? "bg-muted hover:bg-muted"
-              : "hover:bg-transparent hover:underline",
-            "justify-start gap-2 relative",
+            isActive
+              ? "bg-[#003561] text-white hover:bg-[#003561]/95 hover:text-white lg:bg-muted lg:text-foreground lg:hover:bg-muted lg:hover:text-foreground"
+              : "bg-white/80 border border-[#003561]/10 lg:bg-transparent lg:border-transparent hover:bg-muted/70",
+            "justify-start gap-2 relative whitespace-nowrap shrink-0 rounded-full lg:rounded-md h-9 lg:h-10 px-3.5 lg:px-3 text-xs sm:text-sm",
             item.disabled && "cursor-not-allowed opacity-50"
           ),
           "aria-disabled": item.disabled,

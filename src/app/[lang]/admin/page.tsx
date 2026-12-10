@@ -1,36 +1,31 @@
 
 "use client";
 
-import { useEffect, useState, useTransition, ChangeEvent } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { Terminal, Search, User, Upload, Loader2, FileUp, BellRing, FlaskConical } from 'lucide-react';
-import { useContent } from '@/hooks/use-content';
+import { Badge } from '@/components/ui/badge';
+import { Search, Loader2, BellRing, FlaskConical, BadgeCheck, UserCheck } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { searchUsers, sendTestPushToSelf, dryRunCycleNotifications } from '@/lib/actions/admin-actions';
+import {
+  searchUsers,
+  getPendingVerifications,
+  verifyUser,
+  sendTestPushToSelf,
+  dryRunCycleNotifications,
+} from '@/lib/actions/admin-actions';
 import type { CronCheckResult } from '@/lib/actions/cron-actions';
 import { type UserProfile } from '@/types/user';
 import { Separator } from '@/components/ui/separator';
 import { useToast } from '@/hooks/use-toast';
-import { ref, uploadBytes } from 'firebase/storage';
-import { storage, setupNotifications } from '@/lib/firebase/client';
+import { setupNotifications } from '@/lib/firebase/client';
 import { MyProfileSidebarNav } from '@/components/layout/my-profile-sidebar-nav';
 import { useLanguage } from '@/context/language-context';
 import Link from 'next/link';
 import AiInsights from '@/components/admin/ai-insights';
-
-
-const contentIds = [
-  'admin_title',
-  'admin_description',
-  'admin_alert_title',
-  'admin_alert_desc',
-  'admin_body_text'
-];
 
 export default function AdminPage() {
   const { user, userProfile, role, loading } = useAuth();
@@ -41,11 +36,57 @@ export default function AdminPage() {
   const [searchTerm, setSearchTerm] = useState('');
   const [isSearching, startSearchTransition] = useTransition();
   const [searchResults, setSearchResults] = useState<UserProfile[]>([]);
+  const [pendingVerifications, setPendingVerifications] = useState<UserProfile[]>([]);
+  const [loadingPending, setLoadingPending] = useState(true);
+  const [verifyingUid, setVerifyingUid] = useState<string | null>(null);
   const [isRegisteringDevice, setIsRegisteringDevice] = useState(false);
   const [isTestingPush, setIsTestingPush] = useState(false);
   const [isTestingDelayedPush, setIsTestingDelayedPush] = useState(false);
   const [isRunningDryRun, setIsRunningDryRun] = useState(false);
   const [dryRunResult, setDryRunResult] = useState<CronCheckResult | null>(null);
+  const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (!user || role !== 'admin') return;
+    let active = true;
+    const loadPending = async () => {
+      setLoadingPending(true);
+      try {
+        const idToken = await user.getIdToken();
+        const res = await getPendingVerifications(idToken);
+        if (active && res.users) {
+          setPendingVerifications(res.users);
+        }
+      } catch (err) {
+        console.error('Failed to load pending verifications:', err);
+      } finally {
+        if (active) setLoadingPending(false);
+      }
+    };
+    loadPending();
+    return () => {
+      active = false;
+    };
+  }, [user, role]);
+
+  const handleQuickVerify = async (targetUid: string) => {
+    if (!user) return;
+    setVerifyingUid(targetUid);
+    try {
+      const idToken = await user.getIdToken();
+      const res = await verifyUser(idToken, targetUid);
+      if (res.success) {
+        setPendingVerifications((prev) => prev.filter((u) => u.uid !== targetUid));
+        toast({ title: 'Verifikovana!', description: 'Pacijentkinja je uspešno verifikovana i obaveštena.' });
+      } else {
+        toast({ variant: 'destructive', title: 'Greška', description: res.error || 'Verifikacija nije uspela.' });
+      }
+    } catch (err: any) {
+      toast({ variant: 'destructive', title: 'Greška', description: err?.message || 'Verifikacija nije uspela.' });
+    } finally {
+      setVerifyingUid(null);
+    }
+  };
 
   const handleRegisterAdminDevice = async () => {
     if (!user) return;
@@ -116,20 +157,34 @@ export default function AdminPage() {
   };
 
   const handleSearch = (term: string) => {
-    startSearchTransition(async () => {
-      if (term.length > 2 && user) {
-        const idToken = await user.getIdToken();
-        const result = await searchUsers(idToken, term);
-        if (result.users) {
-          setSearchResults(result.users);
-        } else if (result.error) {
-          toast({ variant: 'destructive', title: 'Greška', description: result.error });
+    if (searchDebounceRef.current) {
+      clearTimeout(searchDebounceRef.current);
+    }
+    const cleaned = term.trim();
+    if (cleaned.length < 2) {
+      setSearchResults([]);
+      return;
+    }
+    searchDebounceRef.current = setTimeout(() => {
+      startSearchTransition(async () => {
+        if (user) {
+          const idToken = await user.getIdToken();
+          const result = await searchUsers(idToken, cleaned);
+          if (result.users) {
+            setSearchResults(result.users);
+          } else if (result.error) {
+            toast({ variant: 'destructive', title: 'Greška', description: result.error });
+          }
         }
-      } else {
-        setSearchResults([]);
-      }
-    });
+      });
+    }, 250);
   };
+
+  useEffect(() => {
+    return () => {
+      if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (!loading && role !== 'admin') {
@@ -165,17 +220,85 @@ export default function AdminPage() {
           <MyProfileSidebarNav />
         </aside>
         <div className="flex-1 lg:max-w-5xl">
+          {(loadingPending || pendingVerifications.length > 0) && (
+            <Card className="mb-8 border-[#F2C94C]/60 bg-[#FDF4D7]/35">
+              <CardHeader className="pb-3">
+                <div className="flex items-center justify-between gap-2">
+                  <CardTitle className="flex items-center gap-2 text-base sm:text-lg text-[#003561]">
+                    <UserCheck className="h-5 w-5 text-[#007A82]" />
+                    Čekaonica za verifikaciju
+                  </CardTitle>
+                  {!loadingPending && (
+                    <Badge variant="secondary" className="bg-[#003561] text-white">
+                      {pendingVerifications.length}
+                    </Badge>
+                  )}
+                </div>
+                <CardDescription>
+                  Pacijentkinje koje su zatražile pristup nalazima i status verifikovane pacijentkinje.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                {loadingPending ? (
+                  <div className="space-y-2">
+                    <Skeleton className="h-12 w-full" />
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {pendingVerifications.map((pending) => (
+                      <div
+                        key={pending.uid}
+                        className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl bg-white border border-[#003561]/10 p-3"
+                      >
+                        <Link
+                          href={`/${language}/admin/users/${pending.uid}`}
+                          className="min-w-0 flex-1 hover:underline"
+                        >
+                          <div className="font-semibold text-sm text-[#003561] truncate">
+                            {pending.displayName || 'Korisnica bez imena'}
+                          </div>
+                          <div className="text-xs text-muted-foreground truncate">
+                            {pending.email || 'Bez emaila'}
+                            {pending.phone ? ` · ${pending.phone}` : ''}
+                          </div>
+                        </Link>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <Button
+                            size="sm"
+                            onClick={() => handleQuickVerify(pending.uid)}
+                            disabled={verifyingUid === pending.uid}
+                            className="h-9"
+                          >
+                            {verifyingUid === pending.uid ? (
+                              <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+                            ) : (
+                              <BadgeCheck className="mr-1.5 h-4 w-4" />
+                            )}
+                            Verifikuj
+                          </Button>
+                          <Button asChild size="sm" variant="outline" className="h-9">
+                            <Link href={`/${language}/admin/users/${pending.uid}`}>Detalji</Link>
+                          </Button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
+
           <Card className="mb-8">
             <CardHeader>
               <CardTitle>Pretraga Korisnika</CardTitle>
-              <CardDescription>Pronađite korisnika po imenu ili email adresi da vidite njihove unose.</CardDescription>
+              <CardDescription>Pronađite pacijentkinju po imenu, email adresi ili broju telefona.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-6">
               <div className="space-y-4">
                 <div className="relative">
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-muted-foreground" />
                   <Input
-                    placeholder="Pretraži pacijente po imenu ili email-u..."
+                    placeholder="Pretraži po imenu, email-u ili telefonu..."
                     className="pl-10"
                     value={searchTerm}
                     onChange={(e) => {
@@ -186,19 +309,41 @@ export default function AdminPage() {
                 </div>
                 {isSearching && <Loader2 className="animate-spin mx-auto" />}
                 {searchResults.length > 0 && (
-                  <div className="border rounded-md max-h-60 overflow-y-auto">
-                    {searchResults.map(user => (
-                      <Link href={`/${language}/admin/users/${user.uid}`} key={user.uid} className="block">
-                        <div className="flex items-center gap-3 p-3 hover:bg-muted cursor-pointer border-b">
-                          <img src={user.photoURL || ''} alt="" className="h-8 w-8 rounded-full" />
-                          <div>
-                            <div className="font-semibold">{user.displayName}</div>
-                            <div className="text-xs text-muted-foreground">{user.email}</div>
+                  <div className="border rounded-md max-h-72 overflow-y-auto">
+                    {searchResults.map((matchedUser) => (
+                      <Link href={`/${language}/admin/users/${matchedUser.uid}`} key={matchedUser.uid} className="block">
+                        <div className="flex items-center justify-between gap-3 p-3 hover:bg-muted cursor-pointer border-b last:border-b-0">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <img src={matchedUser.photoURL || '/favicon.png'} alt="" className="h-8 w-8 rounded-full object-cover shrink-0 bg-muted" />
+                            <div className="min-w-0">
+                              <div className="font-semibold text-sm truncate">{matchedUser.displayName || 'Bez imena'}</div>
+                              <div className="text-xs text-muted-foreground truncate">
+                                {matchedUser.email}
+                                {matchedUser.phone ? ` · ${matchedUser.phone}` : ''}
+                              </div>
+                            </div>
                           </div>
+                          <Badge
+                            variant={matchedUser.role === 'verified' || matchedUser.role === 'admin' ? 'default' : 'outline'}
+                            className="shrink-0 text-[11px]"
+                          >
+                            {matchedUser.role === 'admin'
+                              ? 'Admin'
+                              : matchedUser.role === 'verified'
+                              ? 'Verifikovana'
+                              : matchedUser.verificationRequested
+                              ? 'Čeka verifikaciju'
+                              : 'Ulogovana'}
+                          </Badge>
                         </div>
                       </Link>
                     ))}
                   </div>
+                )}
+                {!isSearching && searchTerm.trim().length >= 2 && searchResults.length === 0 && (
+                  <p className="text-xs text-muted-foreground text-center py-2">
+                    Nema pronađenih korisnica za upit „{searchTerm.trim()}“.
+                  </p>
                 )}
               </div>
             </CardContent>

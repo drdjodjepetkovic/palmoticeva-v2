@@ -269,37 +269,70 @@ export async function searchUsers(
       return { users: [] };
     }
 
-    const usersRef = dbAdmin.collection('users');
-    const [nameSnapshot, emailSnapshot] = await Promise.all([
-      usersRef
-        .orderBy('displayName')
-        .startAt(trimmed)
-        .endAt(trimmed + '\uf8ff')
-        .limit(30)
-        .get(),
-      usersRef
-        .orderBy('email')
-        .startAt(trimmed)
-        .endAt(trimmed + '\uf8ff')
-        .limit(30)
-        .get(),
-    ]);
+    const qLower = trimmed.toLowerCase();
+    const qDigits = trimmed.replace(/[^0-9+]/g, '');
 
-    const usersMap = new Map<string, UserProfile>();
-    const processDoc = (docSnap: FirebaseFirestore.QueryDocumentSnapshot) => {
-      usersMap.set(
-        docSnap.id,
-        serializeUserProfile(docSnap.id, docSnap.data() as Record<string, unknown>)
-      );
-    };
+    // Case-insensitive substring search across displayName, email, and phone
+    const snapshot = await dbAdmin.collection('users').limit(2000).get();
+    const matched: UserProfile[] = [];
 
-    nameSnapshot.forEach(processDoc);
-    emailSnapshot.forEach(processDoc);
+    snapshot.forEach((docSnap) => {
+      if (matched.length >= 30) return;
+      const data = docSnap.data() as Record<string, unknown>;
+      const name = String(data.displayName || '').toLowerCase();
+      const email = String(data.email || '').toLowerCase();
+      const phoneRaw = String(data.phone || '');
+      const phoneClean = phoneRaw.replace(/[^0-9+]/g, '');
 
-    return { users: Array.from(usersMap.values()) };
+      const matchesText = name.includes(qLower) || email.includes(qLower);
+      const matchesPhone =
+        (qDigits.length >= 3 && phoneClean.includes(qDigits)) ||
+        phoneRaw.toLowerCase().includes(qLower);
+
+      if (matchesText || matchesPhone) {
+        matched.push(serializeUserProfile(docSnap.id, data));
+      }
+    });
+
+    matched.sort((a, b) => (a.displayName || a.email || '').localeCompare(b.displayName || b.email || '', 'sr'));
+
+    return { users: matched };
   } catch (error: any) {
     console.error('Error searching users:', error);
     return { error: `Greška na serveru: ${error.message}` };
+  }
+}
+
+export async function getPendingVerifications(
+  idToken: string
+): Promise<{ users: UserProfile[]; error?: string }> {
+  try {
+    await requireAdmin(idToken);
+    const snap = await dbAdmin
+      .collection('users')
+      .where('verificationRequested', '==', true)
+      .limit(100)
+      .get();
+
+    const users: UserProfile[] = [];
+    snap.forEach((docSnap) => {
+      const data = docSnap.data() as Record<string, unknown>;
+      const role = typeof data.role === 'string' ? data.role : 'authenticated';
+      if (role !== 'verified' && role !== 'admin') {
+        users.push(serializeUserProfile(docSnap.id, data));
+      }
+    });
+
+    users.sort((a, b) => {
+      const ta = typeof a.createdAt === 'string' ? a.createdAt : '';
+      const tb = typeof b.createdAt === 'string' ? b.createdAt : '';
+      return tb.localeCompare(ta);
+    });
+
+    return { users };
+  } catch (error: any) {
+    console.error('Error fetching pending verifications:', error);
+    return { users: [], error: `Greška na serveru: ${error.message}` };
   }
 }
 
@@ -660,6 +693,7 @@ export async function generateUsersReport(
 
 export type UnansweredQuestion = {
   id: string;
+  source: 'ai_logs' | 'ai_conversations';
   userQuestion: string;
   modelAnswer: string;
   userId: string;
@@ -709,32 +743,38 @@ export async function getUnansweredQuestions(
 
     const resolveName = createUserDisplayNameResolver();
     const allConversations = await Promise.all([
-      ...logsSnapshot.docs.map(async (d) => {
-        const data = d.data();
-        const userName = await resolveName(data.userId || 'anonymous');
-        return {
-          id: d.id,
-          userQuestion: data.question || '',
-          modelAnswer: data.answer || '',
-          userId: data.userId || 'anonymous',
-          createdAt: safeToIso(data.timestamp, new Date().toISOString()),
-          language: (data.language || 'se-lat') as LanguageCode,
-          userName,
-        };
-      }),
-      ...legacySnapshot.docs.map(async (d) => {
-        const data = d.data();
-        const userName = await resolveName(data.userId || 'anonymous');
-        return {
-          id: d.id,
-          userQuestion: data.userQuestion || '',
-          modelAnswer: data.modelAnswer || '',
-          userId: data.userId || 'anonymous',
-          createdAt: safeToIso(data.createdAt, new Date().toISOString()),
-          language: (data.language || 'en') as LanguageCode,
-          userName,
-        };
-      }),
+      ...logsSnapshot.docs
+        .filter((d) => !d.data().resolvedByAdmin)
+        .map(async (d) => {
+          const data = d.data();
+          const userName = await resolveName(data.userId || 'anonymous');
+          return {
+            id: d.id,
+            source: 'ai_logs' as const,
+            userQuestion: data.question || '',
+            modelAnswer: data.answer || '',
+            userId: data.userId || 'anonymous',
+            createdAt: safeToIso(data.timestamp, new Date().toISOString()),
+            language: (data.language || 'se-lat') as LanguageCode,
+            userName,
+          };
+        }),
+      ...legacySnapshot.docs
+        .filter((d) => !d.data().resolvedByAdmin)
+        .map(async (d) => {
+          const data = d.data();
+          const userName = await resolveName(data.userId || 'anonymous');
+          return {
+            id: d.id,
+            source: 'ai_conversations' as const,
+            userQuestion: data.userQuestion || '',
+            modelAnswer: data.modelAnswer || '',
+            userId: data.userId || 'anonymous',
+            createdAt: safeToIso(data.createdAt, new Date().toISOString()),
+            language: (data.language || 'en') as LanguageCode,
+            userName,
+          };
+        }),
     ]);
 
     const filteredQuestions = allConversations.filter((convo) => {
@@ -746,6 +786,31 @@ export async function getUnansweredQuestions(
   } catch (error: any) {
     console.error('Error fetching unanswered questions:', error);
     return { questions: [], error: `Server Error: ${error.message}` };
+  }
+}
+
+export async function resolveUnansweredQuestion(
+  idToken: string,
+  docId: string,
+  source: 'ai_logs' | 'ai_conversations'
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const { uid } = await requireAdmin(idToken);
+    if (!docId || (source !== 'ai_logs' && source !== 'ai_conversations')) {
+      return { success: false, error: 'Neispravan identifikator stavke.' };
+    }
+    await dbAdmin.collection(source).doc(docId).set(
+      {
+        resolvedByAdmin: true,
+        resolvedByUid: uid,
+        resolvedAt: Timestamp.now(),
+      },
+      { merge: true }
+    );
+    return { success: true };
+  } catch (error: any) {
+    console.error('Error resolving unanswered question:', error);
+    return { success: false, error: `Server Error: ${error.message}` };
   }
 }
 

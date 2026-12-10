@@ -8,9 +8,11 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useContent } from '@/hooks/use-content';
 import { MyProfileSidebarNav } from '@/components/layout/my-profile-sidebar-nav';
 import { Separator } from '@/components/ui/separator';
-import { getUnansweredQuestions, type UnansweredQuestion } from '@/lib/actions/admin-actions';
+import { getUnansweredQuestions, resolveUnansweredQuestion, type UnansweredQuestion } from '@/lib/actions/admin-actions';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { Lightbulb, Loader2 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { useToast } from '@/hooks/use-toast';
+import { Check, Lightbulb, Loader2 } from 'lucide-react';
 import { format, type Locale } from 'date-fns';
 import { useLanguage } from '@/context/language-context';
 import { sr, ru, srLatn, enUS } from 'date-fns/locale';
@@ -63,13 +65,41 @@ function AiFeedbackPageSkeleton() {
   );
 }
 
+function formatPlainAiText(text: string): string {
+  return (text || '')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .trim();
+}
+
 export default function AiFeedbackPage() {
   const { user, role, loading } = useAuth();
   const { language } = useLanguage();
+  const { toast } = useToast();
   const { content, loading: contentLoading } = useContent(contentIds);
   const [questions, setQuestions] = useState<UnansweredQuestion[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [resolvingId, setResolvingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const handleResolve = async (q: UnansweredQuestion) => {
+    if (!user) return;
+    setResolvingId(q.id);
+    try {
+      const idToken = await user.getIdToken();
+      const res = await resolveUnansweredQuestion(idToken, q.id, q.source);
+      if (res.success) {
+        setQuestions((prev) => prev.filter((item) => item.id !== q.id));
+        toast({ title: 'Označeno kao rešeno', description: 'Pitanje je uklonjeno sa liste.' });
+      } else {
+        toast({ variant: 'destructive', title: 'Greška', description: res.error });
+      }
+    } catch (err: any) {
+      toast({ variant: 'destructive', title: 'Greška', description: err?.message });
+    } finally {
+      setResolvingId(null);
+    }
+  };
 
   const T = (id: string, fallback?: string) => content[id] || fallback || id;
 
@@ -141,30 +171,47 @@ export default function AiFeedbackPage() {
                   <AlertTitle>{T('ai_feedback_no_results')}</AlertTitle>
                 </Alert>
               ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>{T('ai_feedback_question_col')}</TableHead>
-                      <TableHead>{T('ai_feedback_answer_col')}</TableHead>
-                      <TableHead className="text-right">{T('ai_feedback_user_col')}</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {questions.map((q) => (
-                      <TableRow key={q.id}>
-                        <TableCell className="font-medium align-top">{q.userQuestion}</TableCell>
-                        <TableCell className="text-muted-foreground align-top">{q.modelAnswer}</TableCell>
-                        <TableCell className="text-right align-top">
-                          <div className="flex flex-col items-end">
-                            <div>{q.userName}</div>
-                            <div className="text-xs text-muted-foreground">{format(new Date(q.createdAt), 'dd.MM.yyyy HH:mm', { locale: localeMap[language] })}</div>
-                            <Badge variant="outline" className="mt-1">{q.language.toUpperCase()}</Badge>
-                          </div>
-                        </TableCell>
+                <div className="overflow-x-auto">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>{T('ai_feedback_question_col')}</TableHead>
+                        <TableHead>{T('ai_feedback_answer_col')}</TableHead>
+                        <TableHead className="text-right">{T('ai_feedback_user_col')}</TableHead>
                       </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+                    </TableHeader>
+                    <TableBody>
+                      {questions.map((q) => (
+                        <TableRow key={q.id}>
+                          <TableCell className="font-medium align-top">{q.userQuestion}</TableCell>
+                          <TableCell className="text-muted-foreground align-top">{formatPlainAiText(q.modelAnswer)}</TableCell>
+                          <TableCell className="text-right align-top">
+                            <div className="flex flex-col items-end gap-1">
+                              <div>{q.userName}</div>
+                              <div className="text-xs text-muted-foreground">{format(new Date(q.createdAt), 'dd.MM.yyyy HH:mm', { locale: localeMap[language] })}</div>
+                              <Badge variant="outline">{q.language.toUpperCase()}</Badge>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => handleResolve(q)}
+                                disabled={resolvingId === q.id}
+                                className="h-7 px-2 text-xs text-[#007A82] hover:text-[#003561] mt-1"
+                              >
+                                {resolvingId === q.id ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />
+                                ) : (
+                                  <Check className="h-3.5 w-3.5 mr-1" />
+                                )}
+                                Rešeno
+                              </Button>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
               )}
             </CardContent>
           </Card>

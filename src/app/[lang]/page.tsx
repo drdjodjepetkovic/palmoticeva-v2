@@ -620,7 +620,7 @@ function HomePageInternal() {
             {isVerified && (
               <span className="inline-flex items-center gap-1 rounded-full bg-[#F2C94C]/25 border border-[#F2C94C]/40 px-2.5 py-0.5 text-[11px] font-semibold text-[#F2C94C]">
                 <CheckCircle2 className="h-3 w-3" />
-                {copy.verifiedBadge}
+                {role === "admin" ? "Admin" : copy.verifiedBadge}
               </span>
             )}
           </div>

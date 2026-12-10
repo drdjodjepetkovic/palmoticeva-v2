@@ -46,6 +46,7 @@ import { UserEventType } from '@/lib/events';
 import {
   addCalendarDays,
   diffCalendarDays,
+  getEffectiveAveragePeriodLength,
   getTodayBelgrade,
   isSameCalendarDay,
   parseCyclesSafe,
@@ -202,6 +203,7 @@ function MenstrualCalendarClient() {
   const [cycles, setCycles] = useState<Cycle[]>([]);
   const [avgCycleLength, setAvgCycleLength] = useState(0);
   const [avgPeriodLength, setAvgPeriodLength] = useState(0);
+  const [isIrregular, setIsIrregular] = useState(false);
   const [dailyEvents, setDailyEvents] = useState<Record<string, DailyEvent>>({});
   const [dataLoaded, setDataLoaded] = useState(false);
 
@@ -229,10 +231,12 @@ function MenstrualCalendarClient() {
         setCycles(fetchedCycles);
         setAvgCycleLength(data.avgCycleLength || 0);
         setAvgPeriodLength(data.avgPeriodLength || 0);
+        setIsIrregular(Boolean(data.isIrregular));
       } else {
         setCycles([]);
         setAvgCycleLength(0);
         setAvgPeriodLength(0);
+        setIsIrregular(false);
       }
 
       const eventsSnapshot = await getDocs(collection(db, 'users', user.uid, 'dailyEvents'));
@@ -647,25 +651,56 @@ function MenstrualCalendarClient() {
     }
   };
 
-  const periodDays = useMemo(() => {
-    const days = new Set<string>();
-    if (avgPeriodLength === 0 && cycles.length === 0) return days;
-    cycles
+  const effectiveAvgPeriod = useMemo(
+    () => getEffectiveAveragePeriodLength(avgPeriodLength),
+    [avgPeriodLength]
+  );
+
+  const { periodDays, ongoingPredictedPeriodDays } = useMemo(() => {
+    const confirmed = new Set<string>();
+    const ongoingExpected = new Set<string>();
+    if (avgPeriodLength === 0 && cycles.length === 0) {
+      return { periodDays: confirmed, ongoingPredictedPeriodDays: ongoingExpected };
+    }
+    const regularSorted = cycles
       .filter((c) => c.type === 'regular')
-      .forEach((cycle) => {
-        const end = cycle.endDate
-          ? cycle.endDate
-          : addCalendarDays(cycle.startDate, (avgPeriodLength || 5) - 1);
-        const span = Math.max(0, Math.min(30, diffCalendarDays(end, cycle.startDate)));
+      .slice()
+      .sort((a, b) => diffCalendarDays(a.startDate, b.startDate));
+
+    regularSorted.forEach((cycle, idx) => {
+      const nextCycle = regularSorted[idx + 1];
+      if (cycle.endDate) {
+        const span = Math.max(0, Math.min(30, diffCalendarDays(cycle.endDate, cycle.startDate)));
         for (let offset = 0; offset <= span; offset++) {
-          days.add(toBelgradeDateKey(addCalendarDays(cycle.startDate, offset)));
+          confirmed.add(toBelgradeDateKey(addCalendarDays(cycle.startDate, offset)));
         }
-      });
-    return days;
-  }, [cycles, avgPeriodLength]);
+      } else {
+        // Unclosed period: estimate up to physiological effectiveAvgPeriod (2–8d),
+        // clamped before the next cycle start; never paint future days as confirmed red bleeding.
+        let estEnd = addCalendarDays(cycle.startDate, effectiveAvgPeriod - 1);
+        if (nextCycle) {
+          const dayBeforeNext = addCalendarDays(nextCycle.startDate, -1);
+          if (diffCalendarDays(estEnd, dayBeforeNext) > 0) {
+            estEnd = diffCalendarDays(dayBeforeNext, cycle.startDate) >= 0 ? dayBeforeNext : cycle.startDate;
+          }
+        }
+        const span = Math.max(0, Math.min(effectiveAvgPeriod - 1, diffCalendarDays(estEnd, cycle.startDate)));
+        for (let offset = 0; offset <= span; offset++) {
+          const d = addCalendarDays(cycle.startDate, offset);
+          const key = toBelgradeDateKey(d);
+          if (diffCalendarDays(d, today) <= 0) {
+            confirmed.add(key);
+          } else {
+            ongoingExpected.add(key);
+          }
+        }
+      }
+    });
+    return { periodDays: confirmed, ongoingPredictedPeriodDays: ongoingExpected };
+  }, [cycles, avgPeriodLength, effectiveAvgPeriod, today]);
 
   const predictions = useMemo(() => {
-    const predictedPeriodDays = new Set<string>();
+    const predictedPeriodDays = new Set<string>(ongoingPredictedPeriodDays);
     const ovulationDays = new Set<string>();
     const fertileDays = new Set<string>();
 
@@ -680,7 +715,7 @@ function MenstrualCalendarClient() {
     if (!lastActualCycle) return { predictedPeriodDays, ovulationDays, fertileDays };
 
     const safeAvgCycle = Math.max(15, Math.min(60, avgCycleLength || 28));
-    const safeAvgPeriod = Math.max(1, Math.min(15, avgPeriodLength || 5));
+    const safeAvgPeriod = effectiveAvgPeriod;
 
     for (let i = 1; i <= 6; i++) {
       const nextCycleStartDate = addCalendarDays(lastActualCycle.startDate, safeAvgCycle * i);
@@ -693,14 +728,20 @@ function MenstrualCalendarClient() {
       }
 
       const ovulationDate = addCalendarDays(nextCycleStartDate, -14);
-      ovulationDays.add(toBelgradeDateKey(ovulationDate));
+      const ovulationKey = toBelgradeDateKey(ovulationDate);
+      if (!periodDays.has(ovulationKey)) {
+        ovulationDays.add(ovulationKey);
+      }
 
       for (let j = -4; j <= 1; j++) {
-        fertileDays.add(toBelgradeDateKey(addCalendarDays(ovulationDate, j)));
+        const fertileKey = toBelgradeDateKey(addCalendarDays(ovulationDate, j));
+        if (!periodDays.has(fertileKey)) {
+          fertileDays.add(fertileKey);
+        }
       }
     }
     return { predictedPeriodDays, ovulationDays, fertileDays };
-  }, [cycles, avgCycleLength, avgPeriodLength, periodDays]);
+  }, [cycles, avgCycleLength, effectiveAvgPeriod, periodDays, ongoingPredictedPeriodDays]);
 
   const { predictedPeriodDays, ovulationDays, fertileDays } = predictions;
 
@@ -950,6 +991,8 @@ function MenstrualCalendarClient() {
                     <CycleLegend
                       cycles={cycles}
                       avgCycleLength={avgCycleLength}
+                      periodDays={periodDays}
+                      isIrregular={isIrregular}
                       language={language}
                       t={t}
                     />
@@ -998,7 +1041,7 @@ function MenstrualCalendarClient() {
         />
 
         <CycleStats
-          avgPeriodLength={avgPeriodLength}
+          avgPeriodLength={effectiveAvgPeriod}
           avgCycleLength={avgCycleLength}
           cycles={cycles}
           localeLang={language}

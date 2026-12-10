@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Calendar as CalendarIcon, Download, Loader2 } from 'lucide-react';
-import { format, subDays, type Locale } from 'date-fns';
+import { format, startOfMonth, endOfMonth, subMonths, subDays, type Locale } from 'date-fns';
 import { DateRange } from 'react-day-picker';
 import { useToast } from '@/hooks/use-toast';
 import { generateAiConversationsReport, generateUsersReport } from '@/lib/actions/admin-actions';
@@ -62,6 +62,18 @@ const downloadCsv = (csvData: string, baseFilename: string) => {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+
+const buildQuickRanges = (): { label: string; range: DateRange }[] => {
+  const now = new Date();
+  const prevMonth = subMonths(now, 1);
+  return [
+    { label: '7 dana', range: { from: subDays(now, 6), to: now } },
+    { label: '30 dana', range: { from: subDays(now, 29), to: now } },
+    { label: 'Ovaj mesec', range: { from: startOfMonth(now), to: now } },
+    { label: 'Prošli mesec', range: { from: startOfMonth(prevMonth), to: endOfMonth(prevMonth) } },
+  ];
 };
 
 
@@ -159,6 +171,20 @@ export default function AdminReportsPage() {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
+              <div className="flex flex-wrap gap-1.5">
+                {buildQuickRanges().map((preset) => (
+                  <Button
+                    key={preset.label}
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setAiDateRange(preset.range)}
+                    className="h-7 rounded-full text-xs px-2.5"
+                  >
+                    {preset.label}
+                  </Button>
+                ))}
+              </div>
               <div className="grid gap-2">
                 <Popover>
                   <PopoverTrigger asChild>
@@ -187,6 +213,20 @@ export default function AdminReportsPage() {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
+              <div className="flex flex-wrap gap-1.5">
+                {buildQuickRanges().map((preset) => (
+                  <Button
+                    key={preset.label}
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setUserDateRange(preset.range)}
+                    className="h-7 rounded-full text-xs px-2.5"
+                  >
+                    {preset.label}
+                  </Button>
+                ))}
+              </div>
               <div className="grid gap-2">
                 <Popover>
                   <PopoverTrigger asChild>
