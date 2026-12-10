@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useAuth } from '@/context/auth-context';
 import { useLanguage } from '@/context/language-context';
 import { useRouter, usePathname } from 'next/navigation';
 import { cn } from '@/lib/utils';
+import { logAnalyticsEvent } from '@/lib/firebase/client';
 
 const SUPPORTED_LANGUAGES = ['en', 'se', 'ru', 'se-lat'];
 
@@ -13,6 +14,21 @@ export function AppStateSynchronizer() {
   const { language } = useLanguage();
   const router = useRouter();
   const pathname = usePathname();
+  const lastTrackedPathRef = useRef<string | null>(null);
+
+  // Track Next.js SPA route transitions in GA4 (prevents missed pageviews on client nav)
+  useEffect(() => {
+    if (!pathname || lastTrackedPathRef.current === pathname) return;
+    lastTrackedPathRef.current = pathname;
+    const timer = setTimeout(() => {
+      logAnalyticsEvent('page_view', {
+        page_path: pathname,
+        page_location: typeof window !== 'undefined' ? window.location.href : pathname,
+        language,
+      });
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [pathname, language]);
 
   useEffect(() => {
     // Enforce unified Clinical Atelier (London) theme across the entire portal

@@ -17,7 +17,8 @@ import { useAuth } from '@/hooks/use-auth';
 import { useToast } from '@/hooks/use-toast';
 import { useEventBus } from '@/context/event-bus-context';
 import { UserEventType } from '@/lib/events';
-import { logAnalyticsEvent } from '@/lib/firebase/client';
+import { isIosStandalonePwa, logAnalyticsEvent } from '@/lib/firebase/client';
+import { useModalBackHandler } from '@/hooks/use-modal-back-handler';
 import type { Cycle, DailyEvent } from '@/types/user';
 import type { LanguageCode } from '@/types/content';
 import { diffCalendarDays, getCycleDisplayMeta, getTodayBelgrade } from '@/lib/cycle-utils';
@@ -413,11 +414,26 @@ export function GynecologistReportDialog({
     }
   };
 
-  const handlePrint = () => {
+  const handlePrint = async () => {
     logAnalyticsEvent('gynecologist_report_shared', { method: 'print', language: langKey });
+    // In iOS Standalone PWA, window.print() is frequently unavailable or freezes;
+    // prefer native iOS Share sheet when running in standalone mode on iOS.
+    if (isIosStandalonePwa() && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: `Palmotićeva + | ${copy.dialogTitle}`,
+          text: plainTextReport,
+        });
+        return;
+      } catch (err: any) {
+        if (err?.name === 'AbortError') return;
+      }
+    }
     document.body.classList.add('printing-clinical-report');
     window.print();
   };
+
+  useModalBackHandler(open, () => setOpen(false), 'gynecologist-report');
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -443,7 +459,7 @@ export function GynecologistReportDialog({
         </button>
       </DialogTrigger>
 
-      <DialogContent className="printable-clinical-report max-w-lg w-[calc(100vw-1.5rem)] max-h-[88vh] overflow-y-auto rounded-2xl border-0 p-5 sm:p-6">
+      <DialogContent className="printable-clinical-report max-w-lg w-[calc(100vw-1.5rem)] max-h-[85dvh] overflow-y-auto rounded-2xl border-0 p-5 sm:p-6">
         <DialogHeader className="text-left">
           <DialogTitle className="font-headline text-xl font-normal text-[#003561]">
             {copy.dialogTitle}

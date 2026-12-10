@@ -4,6 +4,20 @@ import { withSentryConfig } from "@sentry/nextjs";
 const nextConfig = {
     reactStrictMode: true,
 
+    async rewrites() {
+        return [
+            // First-party Firebase Auth handler proxy (prevents iOS Safari ITP blocking in Standalone PWA)
+            {
+                source: '/__/auth/:path*',
+                destination: 'https://palmoticeva-portal.firebaseapp.com/__/auth/:path*',
+            },
+            {
+                source: '/__/firebase/init.json',
+                destination: 'https://palmoticeva-portal.firebaseapp.com/__/firebase/init.json',
+            },
+        ];
+    },
+
     async headers() {
         return [
             {

@@ -8,7 +8,6 @@ import { doc, Timestamp, updateDoc } from 'firebase/firestore';
 import { CalendarCheck2, CalendarPlus, ShieldCheck, Pencil } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Calendar } from '@/components/ui/calendar';
 import { useAuth } from '@/hooks/use-auth';
 import { useLanguage } from '@/context/language-context';
@@ -226,15 +225,20 @@ export function PapaReminderCard() {
                 {copy.emptyTitle}
               </h3>
               <p className="text-xs text-[#4a5b6d] mt-0.5 leading-relaxed">{copy.emptyDesc}</p>
-              <div className="mt-3">
-                <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
-                  <PopoverTrigger asChild>
-                    <Button size="sm" variant="outline" className="h-9 rounded-xl text-xs">
-                      <CalendarCheck2 className="h-3.5 w-3.5 mr-1.5 text-[#007A82]" />
-                      {copy.setDateBtn}
-                    </Button>
-                  </PopoverTrigger>
-                  <PopoverContent className="w-auto p-0" align="start">
+              <div className="mt-3 space-y-2.5">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setPickerOpen((prev) => !prev)}
+                  aria-expanded={pickerOpen}
+                  className="min-h-[40px] rounded-xl text-xs touch-manipulation"
+                >
+                  <CalendarCheck2 className="h-3.5 w-3.5 mr-1.5 text-[#007A82]" />
+                  {copy.setDateBtn}
+                </Button>
+                {pickerOpen && (
+                  <div className="rounded-2xl border border-[#003561]/15 bg-[#F2F6FA]/70 p-2 inline-flex flex-col items-center touch-manipulation">
                     <Calendar
                       mode="single"
                       selected={undefined}
@@ -242,10 +246,10 @@ export function PapaReminderCard() {
                       disabled={(d) => diffCalendarDays(fromPickerDate(d), today) > 0}
                       locale={locale}
                       weekStartsOn={1}
-                      initialFocus
+                      className="p-1"
                     />
-                  </PopoverContent>
-                </Popover>
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -291,31 +295,32 @@ export function PapaReminderCard() {
             </div>
           </div>
 
-          <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
-            <PopoverTrigger asChild>
-              <button
-                type="button"
-                disabled={saving}
-                aria-label={copy.changeDate}
-                className="text-[#4a5b6d] hover:text-[#003561] h-10 w-10 flex items-center justify-center rounded-xl hover:bg-black/5 shrink-0"
-              >
-                <Pencil className="h-4 w-4" />
-              </button>
-            </PopoverTrigger>
-            <PopoverContent className="w-auto p-0" align="end">
-              <Calendar
-                mode="single"
-                selected={lastPapaDate}
-                defaultMonth={lastPapaDate}
-                onSelect={handleSelectDate}
-                disabled={(d) => diffCalendarDays(fromPickerDate(d), today) > 0}
-                locale={locale}
-                weekStartsOn={1}
-                initialFocus
-              />
-            </PopoverContent>
-          </Popover>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => setPickerOpen((prev) => !prev)}
+            aria-label={copy.changeDate}
+            aria-expanded={pickerOpen}
+            className="text-[#4a5b6d] hover:text-[#003561] h-10 w-10 flex items-center justify-center rounded-xl hover:bg-black/5 shrink-0 touch-manipulation"
+          >
+            <Pencil className="h-4 w-4" />
+          </button>
         </div>
+
+        {pickerOpen && (
+          <div className="rounded-2xl border border-[#003561]/15 bg-white p-2 flex justify-center touch-manipulation">
+            <Calendar
+              mode="single"
+              selected={lastPapaDate}
+              defaultMonth={lastPapaDate}
+              onSelect={handleSelectDate}
+              disabled={(d) => diffCalendarDays(fromPickerDate(d), today) > 0}
+              locale={locale}
+              weekStartsOn={1}
+              className="p-1"
+            />
+          </div>
+        )}
 
         <div className="flex flex-wrap gap-2">
           {isDueSoon ? (

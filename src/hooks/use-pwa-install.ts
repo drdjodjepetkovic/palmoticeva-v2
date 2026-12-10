@@ -46,6 +46,7 @@ export const usePwaInstall = () => {
   const { emit } = useEventBus();
   const [canInstall, setCanInstall] = useState(isReady);
   const [isIOS, setIsIOS] = useState(false);
+  const [isIosInAppBrowser, setIsIosInAppBrowser] = useState(false);
   const [isStandalone, setIsStandalone] = useState(false);
 
   useEffect(() => {
@@ -61,8 +62,14 @@ export const usePwaInstall = () => {
     window.addEventListener(PWA_STATE_EVENT, syncState);
 
     const userAgent = window.navigator.userAgent.toLowerCase();
-    const isIosDevice = /iphone|ipad|ipod/.test(userAgent);
+    const isIosDevice =
+      /iphone|ipad|ipod/.test(userAgent) ||
+      (userAgent.includes("macintosh") && (window.navigator.maxTouchPoints || 0) > 1);
     setIsIOS(isIosDevice);
+
+    // Detect Viber / Instagram / Facebook / Line / WhatsApp embedded webviews on iOS
+    const inApp = isIosDevice && /fban|fbav|instagram|viber|whatsapp|line\/|twitter|tiktok/.test(userAgent);
+    setIsIosInAppBrowser(inApp);
 
     return () => {
       window.removeEventListener(PWA_STATE_EVENT, syncState);
@@ -95,5 +102,5 @@ export const usePwaInstall = () => {
     }
   }, [emit]);
 
-  return { canInstall, install, isIOS, isStandalone };
+  return { canInstall, install, isIOS, isIosInAppBrowser, isStandalone };
 };

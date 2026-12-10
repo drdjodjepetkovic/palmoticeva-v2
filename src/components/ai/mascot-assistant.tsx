@@ -17,6 +17,7 @@ import { useEventBus } from '@/context/event-bus-context';
 import { UserEventType } from '@/lib/events';
 import { MascotAvatar, type MascotMood } from '@/components/ai/mascot-avatar';
 import { logAnalyticsEvent } from '@/lib/firebase/client';
+import { useModalBackHandler } from '@/hooks/use-modal-back-handler';
 
 const AiAssistant = dynamic(() => import('@/components/ai/ai-assistant'), {
   ssr: false,
@@ -90,6 +91,8 @@ export function MascotAssistant() {
   const { on } = useEventBus();
 
   const copy = LABELS[language] || LABELS['se-lat'];
+
+  useModalBackHandler(open, () => setOpen(false), 'ai-assistant');
 
   const triggerReaction = (mood: MascotMood, tip?: string, durationMs = 4200) => {
     if (moodTimerRef.current) clearTimeout(moodTimerRef.current);
@@ -171,7 +174,7 @@ export function MascotAssistant() {
     <>
       <div
         aria-hidden={isDocked && !bubbleTip}
-        className={`fixed right-4 bottom-20 md:bottom-6 z-40 flex flex-col items-end gap-2 print:hidden transition-all duration-300 ease-out ${
+        className={`fixed right-4 bottom-[calc(5rem+env(safe-area-inset-bottom))] md:bottom-6 z-40 flex flex-col items-end gap-2 print:hidden transition-all duration-300 ease-out ${
           isDocked && !bubbleTip
             ? 'opacity-0 scale-50 translate-y-3 pointer-events-none'
             : 'opacity-100 scale-100 translate-y-0'
@@ -223,7 +226,7 @@ export function MascotAssistant() {
               </div>
             </div>
           </DialogHeader>
-          <div className="h-[68vh] max-h-[540px] w-full min-w-0 max-w-full overflow-hidden bg-white">
+          <div className="h-[68dvh] max-h-[540px] w-full min-w-0 max-w-full overflow-hidden bg-white">
             <Suspense fallback={<Skeleton className="h-full w-full" />}>
               <AiAssistant
                 embedded

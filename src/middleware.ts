@@ -45,6 +45,7 @@ export function middleware(request: NextRequest) {
 
   if (
     pathname.startsWith('/api/') ||
+    pathname.startsWith('/__/') ||
     pathname.startsWith('/monitoring') ||
     pathname.startsWith('/_next/') ||
     isPublicFile
@@ -71,6 +72,6 @@ export function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
-    '/((?!api|monitoring|_next/static|_next/image|favicon.ico|.*\\..*).*)',
+    '/((?!api|__|monitoring|_next/static|_next/image|favicon.ico|.*\\..*).*)',
   ],
 };

@@ -9,8 +9,8 @@ import { MyProfileSidebarNav } from '@/components/layout/my-profile-sidebar-nav'
 import { Button } from '@/components/ui/button';
 import { ArrowRight, Loader2, CheckCircle, ClipboardCheck, Download, Hospital, HelpCircle, Newspaper, ChevronRight, LogIn } from 'lucide-react';
 import Link from 'next/link';
-import { signInWithPopup, getAuth, updateEmail, sendEmailVerification } from 'firebase/auth';
-import { auth, googleProvider, isConfigured, db } from '@/lib/firebase/client';
+import { getAuth, updateEmail, sendEmailVerification } from 'firebase/auth';
+import { isConfigured, db, signInWithGoogle } from '@/lib/firebase/client';
 import { useEventBus } from '@/context/event-bus-context';
 import { UserEventType } from '@/lib/events';
 import { usePwaInstall } from '@/hooks/use-pwa-install';
@@ -442,7 +442,7 @@ export default function MyProfilePage() {
 
   const handleGuestSignIn = async () => {
     try {
-      await signInWithPopup(auth, googleProvider);
+      await signInWithGoogle();
     } catch (error: any) {
       if (error.code !== 'auth/popup-closed-by-user' && error.code !== 'auth/cancelled-popup-request') {
         console.error('Error signing in:', error);

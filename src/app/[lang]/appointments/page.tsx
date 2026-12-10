@@ -16,12 +16,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { Calendar } from "@/components/ui/calendar";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
+import { InlineDatePicker } from "@/components/ui/inline-date-picker";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -34,7 +29,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
-import { CalendarIcon, Loader2, Lock } from "lucide-react";
+import { Loader2, Lock } from "lucide-react";
 import { format, getDay, isValid, parseISO } from "date-fns";
 import { useContent } from "@/hooks/use-content";
 import { useToast } from "@/hooks/use-toast";
@@ -45,8 +40,8 @@ import type { LanguageCode } from '@/types/content';
 import type { Locale } from 'date-fns';
 import { useState, useEffect, useMemo, useRef, Suspense } from "react";
 import { useAuth } from "@/hooks/use-auth";
-import { auth, db, googleProvider, isConfigured, logAnalyticsEvent } from '@/lib/firebase/client';
-import { signInWithPopup, updateEmail } from 'firebase/auth';
+import { db, isConfigured, logAnalyticsEvent, signInWithGoogle } from '@/lib/firebase/client';
+import { updateEmail } from 'firebase/auth';
 import { doc, updateDoc } from 'firebase/firestore';
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useEventBus } from "@/context/event-bus-context";
@@ -300,7 +295,6 @@ function AppointmentsPageContent() {
   const quickServices = QUICK_SERVICES[langKey];
   const today = useMemo(() => getTodayBelgrade(), []);
 
-  const [isCalendarOpen, setIsCalendarOpen] = useState(false);
   const [postSubmitState, setPostSubmitState] = useState<PostSubmitState>('idle');
   const [latestFormData, setLatestFormData] = useState<Partial<FormData> | null>(null);
   const [formMode, setFormMode] = useState<FormMode>('appointment');
@@ -474,7 +468,7 @@ function AppointmentsPageContent() {
     }
 
     try {
-      await signInWithPopup(auth, googleProvider);
+      await signInWithGoogle();
     } catch (error: any) {
       if (error.code !== 'auth/popup-closed-by-user' && error.code !== 'auth/cancelled-popup-request') {
         console.error('Error signing in with Google: ', error);
@@ -730,43 +724,20 @@ function AppointmentsPageContent() {
                       render={({ field }) => (
                         <FormItem className="flex flex-col">
                           <FormLabel>{TS('appointments_date_label')}</FormLabel>
-                          <Popover open={isCalendarOpen} onOpenChange={setIsCalendarOpen}>
-                            <PopoverTrigger asChild>
-                              <FormControl>
-                                <Button
-                                  variant="outline"
-                                  className={cn(
-                                    'w-full pl-3 text-left font-normal',
-                                    !field.value && 'text-muted-foreground'
-                                  )}
-                                >
-                                  {field.value ? (
-                                    format(field.value as Date, 'PPP', { locale: localeMap[langKey] })
-                                  ) : (
-                                    <span>{T('appointments_date_placeholder')}</span>
-                                  )}
-                                  <CalendarIcon className="ml-auto h-4 w-4 opacity-50" />
-                                </Button>
-                              </FormControl>
-                            </PopoverTrigger>
-                            <PopoverContent className="w-auto p-0" align="start">
-                              <Calendar
-                                mode="single"
-                                selected={field.value as Date}
-                                onSelect={(date) => {
-                                  field.onChange(date);
-                                  setIsCalendarOpen(false);
-                                }}
-                                disabled={(date) =>
-                                  diffCalendarDays(fromPickerDate(date), today) < 0 ||
-                                  getDay(date) === 0
-                                }
-                                locale={localeMap[langKey]}
-                                weekStartsOn={1}
-                                initialFocus
-                              />
-                            </PopoverContent>
-                          </Popover>
+                          <FormControl>
+                            <InlineDatePicker
+                              id="appointment-date-picker"
+                              value={field.value as Date | undefined}
+                              onChange={(date) => field.onChange(date)}
+                              language={langKey}
+                              placeholder={T('appointments_date_placeholder')}
+                              dateFormat="PPP"
+                              disabledDate={(date) =>
+                                diffCalendarDays(fromPickerDate(date), today) < 0 ||
+                                getDay(date) === 0
+                              }
+                            />
+                          </FormControl>
                           <FormMessage />
                         </FormItem>
                       )}

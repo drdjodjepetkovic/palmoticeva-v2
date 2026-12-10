@@ -4,31 +4,20 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogTrigger } from '@/components/ui/dialog';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Calendar } from '@/components/ui/calendar';
+import { InlineDatePicker } from '@/components/ui/inline-date-picker';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
-import { Settings, Bell, CalendarClock, CalendarIcon } from 'lucide-react';
+import { Settings, Bell, CalendarClock } from 'lucide-react';
 import { useAuth } from '@/hooks/use-auth';
 import { doc, updateDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase/client';
 import { useToast } from '@/hooks/use-toast';
-import { cn } from '@/lib/utils';
-import { format } from 'date-fns';
 import type { Cycle, TrackingMode } from '@/types/user';
 import type { LanguageCode } from '@/types/content';
-import { enUS, sr, srLatn, ru, type Locale } from 'date-fns/locale';
 import { diffCalendarDays, fromPickerDate, getTodayBelgrade, safeToDate, toCalendarDate } from '@/lib/cycle-utils';
 
 import { ReminderSettings } from './reminder-settings';
 import { CalendarExport } from './calendar-export';
-
-const localeMap: Record<LanguageCode, Locale> = {
-  en: enUS,
-  'se-lat': srLatn,
-  se: sr,
-  ru: ru,
-};
 
 const SETTINGS_TOAST_COPY: Record<
   LanguageCode,
@@ -83,7 +72,6 @@ export function TrackingModeDialog({
   const [isOpen, setIsOpen] = useState(false);
   const [mode, setMode] = useState<TrackingMode>(userProfile?.trackingMode || 'cycling');
   const [lastPeriod, setLastPeriod] = useState<Date | undefined>(() => safeToDate(userProfile?.lastPeriodDate) ?? undefined);
-  const [isCalendarOpen, setIsCalendarOpen] = useState(false);
 
   useEffect(() => {
     if (userProfile) {
@@ -133,7 +121,7 @@ export function TrackingModeDialog({
           <Settings className="h-4 w-4" /> {t('trackingMode')}
         </Button>
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent className="w-[calc(100vw-1.5rem)] max-w-md max-h-[85dvh] overflow-y-auto rounded-2xl">
         <DialogHeader>
           <DialogTitle>{t('trackingMode')}</DialogTitle>
         </DialogHeader>
@@ -156,35 +144,13 @@ export function TrackingModeDialog({
           {(mode === 'menopause' || mode === 'pregnancy') && (
             <div className="flex flex-col space-y-2">
               <Label>{t('lastPeriodDate')}</Label>
-              <Popover open={isCalendarOpen} onOpenChange={setIsCalendarOpen}>
-                <PopoverTrigger asChild>
-                  <Button
-                    variant="outline"
-                    className={cn('w-full justify-start text-left font-normal', !lastPeriod && 'text-muted-foreground')}
-                  >
-                    <CalendarIcon className="mr-2 h-4 w-4" />
-                    {lastPeriod ? (
-                      format(lastPeriod, 'PPP', { locale: localeMap[langKey] })
-                    ) : (
-                      <span>{t('appointments_date_placeholder')}</span>
-                    )}
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent className="w-auto p-0">
-                  <Calendar
-                    mode="single"
-                    selected={lastPeriod}
-                    onSelect={(d) => {
-                      setLastPeriod(d ? fromPickerDate(d) : undefined);
-                      setIsCalendarOpen(false);
-                    }}
-                    disabled={(date) => diffCalendarDays(fromPickerDate(date), today) > 0}
-                    initialFocus
-                    locale={localeMap[langKey]}
-                    weekStartsOn={1}
-                  />
-                </PopoverContent>
-              </Popover>
+              <InlineDatePicker
+                value={lastPeriod}
+                onChange={(d) => setLastPeriod(d)}
+                language={langKey}
+                placeholder={t('appointments_date_placeholder')}
+                disabledDate={(date) => diffCalendarDays(fromPickerDate(date), today) > 0}
+              />
             </div>
           )}
         </div>

@@ -2,7 +2,6 @@
 
 import React, { useState, useEffect, Suspense } from "react";
 import Link from "next/link";
-import { signInWithPopup } from "firebase/auth";
 import { doc, getDoc } from "firebase/firestore";
 import {
   ArrowRight,
@@ -26,7 +25,7 @@ import {
 import { PapaReminderCard } from "@/components/profile/papa-reminder-card";
 import { useLanguage } from "@/context/language-context";
 import { useAuth } from "@/context/auth-context";
-import { auth, db, googleProvider, isConfigured, logAnalyticsEvent } from "@/lib/firebase/client";
+import { db, isConfigured, logAnalyticsEvent, signInWithGoogle } from "@/lib/firebase/client";
 import { requestVerification } from "@/lib/actions/admin-actions";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -541,7 +540,7 @@ function HomePageInternal() {
 
   const handleSignIn = async () => {
     try {
-      await signInWithPopup(auth, googleProvider);
+      await signInWithGoogle();
     } catch (error: any) {
       if (error.code !== "auth/popup-closed-by-user" && error.code !== "auth/cancelled-popup-request") {
         console.error("Error signing in:", error);
@@ -625,7 +624,10 @@ function HomePageInternal() {
               </span>
             )}
           </div>
-          <h1 className="font-headline text-[clamp(1.65rem,5vw,2.35rem)] font-normal text-white tracking-tight leading-snug mt-2">
+          <h1
+            suppressHydrationWarning
+            className="font-headline text-[clamp(1.65rem,5vw,2.35rem)] font-normal text-white tracking-tight leading-snug mt-2"
+          >
             {isGuest || !firstName ? `${baseGreeting}!` : `${baseGreeting}, ${firstName}`}
           </h1>
           <p className="text-white/80 text-xs sm:text-sm mt-1">

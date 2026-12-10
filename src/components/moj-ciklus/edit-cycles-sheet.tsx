@@ -4,11 +4,10 @@ import { useState, useEffect, useMemo } from 'react';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { format, isValid } from 'date-fns';
-import { Trash2, Pencil, X, CalendarIcon } from 'lucide-react';
+import { Trash2, Pencil, X } from 'lucide-react';
 import type { Cycle } from '@/types/user';
 import type { LanguageCode } from '@/types/content';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Calendar } from '@/components/ui/calendar';
+import { InlineDatePicker } from '@/components/ui/inline-date-picker';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -176,11 +175,8 @@ function AddNewCycleForm({
 }) {
   const [startDate, setStartDate] = useState<Date | undefined>();
   const [endDate, setEndDate] = useState<Date | undefined>();
-  const [isStartOpen, setIsStartOpen] = useState(false);
-  const [isEndOpen, setIsEndOpen] = useState(false);
   const langKey: LanguageCode = language in SHEET_COPY ? language : 'se-lat';
   const copy = SHEET_COPY[langKey];
-  const locale = localeMap[langKey] || srLatn;
   const { toast } = useToast();
   const today = useMemo(() => getTodayBelgrade(), []);
 
@@ -232,70 +228,39 @@ function AddNewCycleForm({
     <div className="p-4 bg-gray-100 dark:bg-slate-800/50 rounded-lg border border-gray-200 dark:border-slate-700">
       <h3 className="font-semibold text-foreground mb-3">{t('log_new_cycle_title')}</h3>
       <div className="flex flex-col gap-2">
-        <Popover open={isStartOpen} onOpenChange={setIsStartOpen}>
-          <PopoverTrigger asChild>
-            <Button
-              variant="outline"
-              className="w-full justify-start text-left bg-white dark:bg-slate-900 border-gray-300 dark:border-slate-600 font-normal"
-            >
-              <CalendarIcon className="mr-2 h-4 w-4" />
-              {startDate
-                ? format(startDate, 'dd. MM. yyyy.', { locale })
-                : t('period_start_date_label')}
-            </Button>
-          </PopoverTrigger>
-          <PopoverContent className="w-auto p-0">
-            <Calendar
-              mode="single"
-              selected={startDate}
-              onSelect={(d) => {
-                const picked = d ? fromPickerDate(d) : undefined;
-                setStartDate(picked);
-                if (picked && endDate && diffCalendarDays(endDate, picked) < 0) {
-                  setEndDate(undefined);
-                }
-                setIsStartOpen(false);
-              }}
-              initialFocus
-              locale={locale}
-              weekStartsOn={1}
-              disabled={(date) => diffCalendarDays(fromPickerDate(date), today) > 0}
-            />
-          </PopoverContent>
-        </Popover>
+        <InlineDatePicker
+          value={startDate}
+          onChange={(picked) => {
+            setStartDate(picked);
+            if (picked && endDate && diffCalendarDays(endDate, picked) < 0) {
+              setEndDate(undefined);
+            }
+          }}
+          language={langKey}
+          placeholder={t('period_start_date_label')}
+          dateFormat="dd. MM. yyyy."
+          triggerVariant="compact"
+          disabledDate={(date) => diffCalendarDays(fromPickerDate(date), today) > 0}
+        />
 
-        <Popover open={isEndOpen} onOpenChange={setIsEndOpen}>
-          <PopoverTrigger asChild>
-            <Button
-              variant="outline"
-              className="w-full justify-start text-left bg-white dark:bg-slate-900 border-gray-300 dark:border-slate-600 font-normal"
-            >
-              <CalendarIcon className="mr-2 h-4 w-4" />
-              {endDate ? format(endDate, 'dd. MM. yyyy.', { locale }) : copy.endDatePlaceholder}
-            </Button>
-          </PopoverTrigger>
-          <PopoverContent className="w-auto p-0">
-            <Calendar
-              mode="single"
-              selected={endDate}
-              onSelect={(d) => {
-                setEndDate(d ? fromPickerDate(d) : undefined);
-                setIsEndOpen(false);
-              }}
-              initialFocus
-              locale={locale}
-              weekStartsOn={1}
-              disabled={(date) => {
-                const picked = fromPickerDate(date);
-                return (
-                  !startDate ||
-                  diffCalendarDays(picked, startDate) < 0 ||
-                  diffCalendarDays(picked, today) > 0
-                );
-              }}
-            />
-          </PopoverContent>
-        </Popover>
+        <InlineDatePicker
+          value={endDate}
+          onChange={(picked) => setEndDate(picked)}
+          language={langKey}
+          placeholder={copy.endDatePlaceholder}
+          dateFormat="dd. MM. yyyy."
+          triggerVariant="compact"
+          allowClear
+          defaultMonth={startDate || today}
+          disabledDate={(date) => {
+            const picked = fromPickerDate(date);
+            return (
+              !startDate ||
+              diffCalendarDays(picked, startDate) < 0 ||
+              diffCalendarDays(picked, today) > 0
+            );
+          }}
+        />
 
         <Button onClick={handleAdd} disabled={!startDate}>
           {copy.addBtn}
@@ -464,8 +429,6 @@ function CycleEditItem({
 }: CycleEditItemProps) {
   const [tempStartDate, setTempStartDate] = useState<Date>(cycle.startDate);
   const [tempEndDate, setTempEndDate] = useState<Date | null>(cycle.endDate);
-  const [isStartOpen, setIsStartOpen] = useState(false);
-  const [isEndOpen, setIsEndOpen] = useState(false);
 
   const langKey: LanguageCode = language in SHEET_COPY ? language : 'se-lat';
   const copy = SHEET_COPY[langKey];
@@ -491,68 +454,39 @@ function CycleEditItem({
       <div className="flex items-center justify-between w-full">
         {isEditing ? (
           <div className="flex-1 w-full flex flex-col gap-2">
-            <div className="flex flex-col sm:flex-row items-center gap-2">
-              <Popover open={isStartOpen} onOpenChange={setIsStartOpen}>
-                <PopoverTrigger asChild>
-                  <Button
-                    variant="outline"
-                    className="flex-1 w-full justify-center text-center font-normal bg-gray-100 border-gray-300 dark:bg-slate-800 dark:border-slate-600"
-                  >
-                    {format(tempStartDate, 'dd. MM. yyyy.', { locale })}
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent className="w-auto p-0">
-                  <Calendar
-                    mode="single"
-                    selected={tempStartDate}
-                    onSelect={(d) => {
-                      if (d) {
-                        const picked = fromPickerDate(d);
-                        setTempStartDate(picked);
-                        if (tempEndDate && diffCalendarDays(tempEndDate, picked) < 0) {
-                          setTempEndDate(null);
-                        }
-                      }
-                      setIsStartOpen(false);
-                    }}
-                    disabled={(date) => diffCalendarDays(fromPickerDate(date), today) > 0}
-                    initialFocus
-                    locale={locale}
-                    weekStartsOn={1}
-                  />
-                </PopoverContent>
-              </Popover>
-              <span className="text-muted-foreground hidden sm:block">-</span>
-              <Popover open={isEndOpen} onOpenChange={setIsEndOpen}>
-                <PopoverTrigger asChild>
-                  <Button
-                    variant="outline"
-                    className="flex-1 w-full justify-center text-center font-normal bg-gray-100 border-gray-300 dark:bg-slate-800 dark:border-slate-600"
-                  >
-                    {tempEndDate ? format(tempEndDate, 'dd. MM. yyyy.', { locale }) : '...'}
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent className="w-auto p-0">
-                  <Calendar
-                    mode="single"
-                    selected={tempEndDate || undefined}
-                    onSelect={(d) => {
-                      setTempEndDate(d ? fromPickerDate(d) : null);
-                      setIsEndOpen(false);
-                    }}
-                    initialFocus
-                    locale={locale}
-                    weekStartsOn={1}
-                    disabled={(date) => {
-                      const picked = fromPickerDate(date);
-                      return (
-                        diffCalendarDays(picked, tempStartDate) < 0 ||
-                        diffCalendarDays(picked, today) > 0
-                      );
-                    }}
-                  />
-                </PopoverContent>
-              </Popover>
+            <div className="flex flex-col gap-2">
+              <InlineDatePicker
+                value={tempStartDate}
+                onChange={(picked) => {
+                  if (picked) {
+                    setTempStartDate(picked);
+                    if (tempEndDate && diffCalendarDays(tempEndDate, picked) < 0) {
+                      setTempEndDate(null);
+                    }
+                  }
+                }}
+                language={langKey}
+                dateFormat="dd. MM. yyyy."
+                triggerVariant="compact"
+                disabledDate={(date) => diffCalendarDays(fromPickerDate(date), today) > 0}
+              />
+              <InlineDatePicker
+                value={tempEndDate || undefined}
+                onChange={(picked) => setTempEndDate(picked ?? null)}
+                language={langKey}
+                placeholder={copy.endDatePlaceholder}
+                dateFormat="dd. MM. yyyy."
+                triggerVariant="compact"
+                allowClear
+                defaultMonth={tempStartDate}
+                disabledDate={(date) => {
+                  const picked = fromPickerDate(date);
+                  return (
+                    diffCalendarDays(picked, tempStartDate) < 0 ||
+                    diffCalendarDays(picked, today) > 0
+                  );
+                }}
+              />
             </div>
             <div className="flex justify-end items-center gap-1 sm:gap-2 mt-1">
               <Button onClick={handleSave} size="sm">
