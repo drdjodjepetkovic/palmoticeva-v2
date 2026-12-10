@@ -26,13 +26,21 @@ const options: { code: LanguageCode; short: string; label: string }[] = [
 
 export default function LanguageSwitcher() {
   const { language, setLanguage } = useLanguage();
+  const ariaLabel =
+    language === "en"
+      ? "Select language"
+      : language === "ru"
+      ? "Выбрать язык"
+      : language === "se"
+      ? "Изаберите језик"
+      : "Izaberite jezik";
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          aria-label="Izaberite jezik"
+          aria-label={ariaLabel}
           className="inline-flex items-center gap-1.5 h-9 px-3 rounded-full bg-white/[0.08] border border-white/20 text-white hover:bg-white/15 transition-colors text-xs font-semibold tracking-wide focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2C94C]"
         >
           <Globe className="h-4 w-4 text-[#00A3AD]" />

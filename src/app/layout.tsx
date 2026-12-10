@@ -15,7 +15,6 @@ import SplashScreen from '@/components/layout/splash-screen';
 import { EventBusProvider } from '@/context/event-bus-context';
 import { UserInteractionHub } from '@/components/user-interaction-hub';
 import { PwaInstallToast } from '@/components/pwa-install-toast';
-import AppWalkthrough from '@/components/onboarding/app-walkthrough';
 import { CLINIC_TRUTH, getYearsOfExperience } from '@/lib/data/clinic-truth';
 
 
@@ -212,7 +211,6 @@ function RootLayoutContent({ children }: { children: React.ReactNode }) {
         {/* <Suspense fallback={<SplashScreen />}> */}
         <UserInteractionHub />
         <PwaInstallToast />
-        <AppWalkthrough />
         <Suspense fallback={null}>
           <TourHandler />
         </Suspense>
