@@ -127,9 +127,12 @@ function CycleHistoryItem({
 
   const ovulationDay = Math.max(1, barScaleLength - 14);
   const periodWidth = Math.min(100, Math.max(4, (periodLength / barScaleLength) * 100));
-  const fertileWindowStart = Math.max(0, Math.min(92, ((ovulationDay - 4) / barScaleLength) * 100));
-  const fertileWindowWidth = Math.min(100 - fertileWindowStart, (6 / barScaleLength) * 100);
+  const rawFertileStartPct = Math.max(0, Math.min(92, ((ovulationDay - 4) / barScaleLength) * 100));
+  const rawFertileEndPct = Math.min(100, rawFertileStartPct + (6 / barScaleLength) * 100);
+  const fertileWindowStart = Math.max(periodWidth, rawFertileStartPct);
+  const fertileWindowWidth = Math.max(0, rawFertileEndPct - fertileWindowStart);
   const ovulationPosition = Math.max(4, Math.min(96, (ovulationDay / barScaleLength) * 100));
+  const showOvulationDot = ovulationPosition >= periodWidth;
 
   const rightLabel =
     meta.intervalStatus === 'tracking_gap'
@@ -140,6 +143,14 @@ function CycleHistoryItem({
         : langKey === 'se'
         ? 'Пауза у уносу'
         : 'Pauza u unosu'
+      : meta.intervalStatus === 'short_gap' && rawIntervalLength !== null
+      ? langKey === 'en'
+        ? `Gap ${cycleLength}d`
+        : langKey === 'ru'
+        ? `Интервал ${cycleLength} д.`
+        : langKey === 'se'
+        ? `Размак ${cycleLength} д.`
+        : `Razmak ${cycleLength} d.`
       : rawIntervalLength !== null
       ? `${cycleLength} ${t('days') || 'dana'}`
       : langKey === 'en'
@@ -162,7 +173,20 @@ function CycleHistoryItem({
     ? `${meta.isEstimatedEnd ? '~' : ''}${format(meta.effectiveEndDate, 'd. MMM', { locale })}`
     : '';
 
-  const gapSuggestedDate = addCalendarDays(cycle.startDate, Math.round(avgCycleLength || 28));
+  let gapSuggestedDate = addCalendarDays(cycle.startDate, Math.round(avgCycleLength || 28));
+  // If the first predicted next cycle falls in the same calendar month as the period's own end date
+  // (e.g. period Mar 30 – Apr 10 → +28d = Apr 27), advance by one cycle so we never ask about
+  // a month that already has bleeding recorded.
+  if (
+    meta.effectiveEndDate &&
+    gapSuggestedDate.getFullYear() === meta.effectiveEndDate.getFullYear() &&
+    gapSuggestedDate.getMonth() === meta.effectiveEndDate.getMonth()
+  ) {
+    const advanced = addCalendarDays(gapSuggestedDate, Math.round(avgCycleLength || 28));
+    if (!nextCycle || diffCalendarDays(nextCycle.startDate, advanced) > 14) {
+      gapSuggestedDate = advanced;
+    }
+  }
   const showGapPrompt = isGap && !hasIrregularInGap && diffCalendarDays(gapSuggestedDate, today) <= 0;
 
   return (
@@ -181,14 +205,18 @@ function CycleHistoryItem({
             className="absolute top-0 left-0 h-full bg-[#C86D6D] rounded-l-full"
             style={{ width: `${periodWidth}%` }}
           />
-          <div
-            className="absolute top-0 h-full bg-[#00A3AD]/40"
-            style={{ left: `${fertileWindowStart}%`, width: `${fertileWindowWidth}%` }}
-          />
-          <div
-            className="absolute top-1/2 -translate-y-1/2 h-3 w-3 rounded-full bg-[#F2C94C] ring-1 ring-[#003561]/25"
-            style={{ left: `calc(${ovulationPosition}% - 6px)` }}
-          />
+          {fertileWindowWidth > 0 && (
+            <div
+              className="absolute top-0 h-full bg-[#00A3AD]/40"
+              style={{ left: `${fertileWindowStart}%`, width: `${fertileWindowWidth}%` }}
+            />
+          )}
+          {showOvulationDot && (
+            <div
+              className="absolute top-1/2 -translate-y-1/2 h-3 w-3 rounded-full bg-[#F2C94C] ring-1 ring-[#003561]/25"
+              style={{ left: `calc(${ovulationPosition}% - 6px)` }}
+            />
+          )}
         </div>
       </div>
 

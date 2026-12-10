@@ -7,7 +7,7 @@ import type { LanguageCode } from '@/types/content';
 import type { Cycle } from '@/types/user';
 import type { Locale } from 'date-fns';
 import { Sparkles } from 'lucide-react';
-import { addCalendarDays, diffCalendarDays, getTodayBelgrade } from '@/lib/cycle-utils';
+import { addCalendarDays, diffCalendarDays, getTodayBelgrade, toBelgradeDateKey } from '@/lib/cycle-utils';
 
 const localeMap: Record<LanguageCode, Locale> = {
   en: enUS,
@@ -27,6 +27,7 @@ const LEGEND_COPY: Record<
     expectedPeriodWas: string;
     latePrefix: string;
     pausedNotice: string;
+    irregularNotice: string;
     keyPeriod: string;
     keyFertile: string;
     keyOvulation: string;
@@ -41,6 +42,7 @@ const LEGEND_COPY: Record<
     expectedPeriodWas: 'Očekivana menstruacija',
     latePrefix: 'kasni',
     pausedNotice: 'Poslednji unos je stariji od 45 dana — kliknite u centar kruga da ažurirate prognoze.',
+    irregularNotice: 'Označili ste neredovne cikluse — procene ovulacije i naredne menstruacije su okvirne.',
     keyPeriod: 'Menstruacija',
     keyFertile: 'Plodni dani',
     keyOvulation: 'Ovulacija',
@@ -54,6 +56,7 @@ const LEGEND_COPY: Record<
     expectedPeriodWas: 'Очекивана менструација',
     latePrefix: 'касни',
     pausedNotice: 'Последњи унос је старији од 45 дана — кликните у центар круга да ажурирате прогнозе.',
+    irregularNotice: 'Означили сте нередовне циклусе — процене овулације и наредне менструације су оквирне.',
     keyPeriod: 'Менструација',
     keyFertile: 'Плодни дани',
     keyOvulation: 'Овулација',
@@ -67,6 +70,7 @@ const LEGEND_COPY: Record<
     expectedPeriodWas: 'Expected period',
     latePrefix: 'late by',
     pausedNotice: 'Last entry is older than 45 days — tap the center of the wheel to refresh predictions.',
+    irregularNotice: 'Irregular cycles enabled — ovulation and next-period estimates are approximate.',
     keyPeriod: 'Period',
     keyFertile: 'Fertile window',
     keyOvulation: 'Ovulation',
@@ -80,6 +84,7 @@ const LEGEND_COPY: Record<
     expectedPeriodWas: 'Ожидаемая менструация',
     latePrefix: 'задержка',
     pausedNotice: 'Последняя запись старше 45 дней — нажмите в центр круга, чтобы обновить прогнозы.',
+    irregularNotice: 'Отмечен нерегулярный цикл — прогнозы овуляции и следующей менструации ориентировочные.',
     keyPeriod: 'Менструация',
     keyFertile: 'Фертильные дни',
     keyOvulation: 'Овуляция',
@@ -113,11 +118,15 @@ function formatCountdown(daysUntil: number, lang: LanguageCode): string {
 export function CycleLegend({
   cycles,
   avgCycleLength,
+  periodDays,
+  isIrregular = false,
   language,
   t,
 }: {
   cycles: Cycle[];
   avgCycleLength: number;
+  periodDays?: Set<string>;
+  isIrregular?: boolean;
   language: LanguageCode;
   t: (key: string) => string;
 }) {
@@ -139,8 +148,20 @@ export function CycleLegend({
   const safeAvgCycle = Math.max(15, Math.min(60, Math.round(avgCycleLength || 28)));
   const nextPredictedPeriodStart = addCalendarDays(lastCycle.startDate, safeAvgCycle);
   const ovulationDate = addCalendarDays(nextPredictedPeriodStart, -14);
-  const fertileStart = addCalendarDays(ovulationDate, -4);
+  const rawFertileStart = addCalendarDays(ovulationDate, -4);
   const fertileEnd = addCalendarDays(ovulationDate, 1);
+
+  // Align displayed fertile start with actual non-bleeding days so summary card never contradicts Wheel/Calendar
+  let fertileStart: Date | null = rawFertileStart;
+  if (periodDays && periodDays.size > 0) {
+    let probe = rawFertileStart;
+    while (diffCalendarDays(probe, fertileEnd) <= 0 && periodDays.has(toBelgradeDateKey(probe))) {
+      probe = addCalendarDays(probe, 1);
+    }
+    fertileStart = diffCalendarDays(probe, fertileEnd) <= 0 ? probe : null;
+  }
+  const showOvulation = !periodDays || !periodDays.has(toBelgradeDateKey(ovulationDate));
+  const showFertileEnd = Boolean(fertileStart) && (!periodDays || !periodDays.has(toBelgradeDateKey(fertileEnd)));
 
   const colors = {
     period: '#C86D6D',
@@ -150,9 +171,15 @@ export function CycleLegend({
 
   const legendItems = [
     { label: t('legendPeriodStart'), date: nextPredictedPeriodStart, id: 'start', color: colors.period },
-    { label: t('legendFertileStart'), date: fertileStart, id: 'fertileStart', color: colors.fertile },
-    { label: t('legendOvulation'), date: ovulationDate, id: 'ovulation', color: colors.ovulation, icon: Sparkles },
-    { label: t('legendFertileEnd'), date: fertileEnd, id: 'fertileEnd', color: colors.fertile },
+    ...(fertileStart
+      ? [{ label: t('legendFertileStart'), date: fertileStart, id: 'fertileStart', color: colors.fertile }]
+      : []),
+    ...(showOvulation
+      ? [{ label: t('legendOvulation'), date: ovulationDate, id: 'ovulation', color: colors.ovulation, icon: Sparkles }]
+      : []),
+    ...(showFertileEnd
+      ? [{ label: t('legendFertileEnd'), date: fertileEnd, id: 'fertileEnd', color: colors.fertile }]
+      : []),
   ];
 
   const upcomingItems = legendItems.filter((item) => diffCalendarDays(item.date, today) >= 0);
@@ -205,6 +232,12 @@ export function CycleLegend({
             </span>
           </div>
         </div>
+      )}
+
+      {isIrregular && (
+        <p className="text-[11px] text-[#003561]/80 bg-[#FDF4D7]/80 border border-[#F2C94C]/50 rounded-lg px-2.5 py-1.5 leading-snug">
+          {copy.irregularNotice}
+        </p>
       )}
 
       <div className="pt-2.5 border-t border-[#003561]/10 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-[11px] text-[#42474f]">

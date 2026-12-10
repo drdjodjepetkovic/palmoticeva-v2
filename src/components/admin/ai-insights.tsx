@@ -6,7 +6,16 @@ import { getAiLogs, type AiLog } from '@/app/actions/admin-actions';
 import { useAuth } from '@/hooks/use-auth';
 import { Loader2, MessageSquare, Activity, Calendar } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
+
+function formatPlainAnswer(text: string): string {
+    return (text || '')
+        .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+        .replace(/\*\*([^*]+)\*\*/g, '$1')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
 
 export default function AiInsights() {
     const { user } = useAuth();
@@ -14,6 +23,8 @@ export default function AiInsights() {
     const [loading, setLoading] = useState(true);
     const [stats, setStats] = useState({ total: 0, topTopic: '', actionCount: 0 });
     const [topTopics, setTopTopics] = useState<{ word: string, count: number }[]>([]);
+    const [onlyActions, setOnlyActions] = useState(false);
+    const [visibleCount, setVisibleCount] = useState(15);
 
     useEffect(() => {
         if (!user) return;
@@ -108,42 +119,93 @@ export default function AiInsights() {
             </div>
 
             <div className="grid gap-4 md:grid-cols-7">
-                <Card className="col-span-4">
-                    <CardHeader>
-                        <CardTitle>Nedavne Interakcije</CardTitle>
-                        <CardDescription>
-                            Šta korisnici pitaju AI asistenta.
-                        </CardDescription>
+                <Card className="md:col-span-4">
+                    <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div>
+                            <CardTitle>Nedavne Interakcije</CardTitle>
+                            <CardDescription>
+                                Šta korisnici pitaju AI asistenta.
+                            </CardDescription>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant={!onlyActions ? 'default' : 'outline'}
+                                onClick={() => { setOnlyActions(false); setVisibleCount(15); }}
+                                className="h-8 text-xs"
+                            >
+                                Sve ({logs.length})
+                            </Button>
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant={onlyActions ? 'default' : 'outline'}
+                                onClick={() => { setOnlyActions(true); setVisibleCount(15); }}
+                                className="h-8 text-xs"
+                            >
+                                Akcije ({stats.actionCount})
+                            </Button>
+                        </div>
                     </CardHeader>
                     <CardContent>
-                        <ScrollArea className="h-[400px] pr-4">
-                            <div className="space-y-4">
-                                {logs.map((log) => (
-                                    <div key={log.id} className="flex flex-col space-y-2 border-b pb-4 last:border-0 last:pb-0">
-                                        <div className="flex items-center justify-between">
-                                            <span className="text-xs text-muted-foreground">
-                                                {log.timestamp ? new Date(log.timestamp).toLocaleString('sr-RS') : 'N/A'}
-                                            </span>
-                                            {log.action && (
-                                                <Badge variant="secondary" className="text-[10px]">
-                                                    {log.action.type}
-                                                </Badge>
+                        {(() => {
+                            const filtered = onlyActions ? logs.filter((l) => Boolean(l.action)) : logs;
+                            const displayed = filtered.slice(0, visibleCount);
+                            return (
+                                <>
+                                    <ScrollArea className="h-[400px] pr-4">
+                                        <div className="space-y-4">
+                                            {displayed.map((log) => {
+                                                const cleanAnswer = formatPlainAnswer(log.answer);
+                                                return (
+                                                    <div key={log.id} className="flex flex-col space-y-2 border-b pb-4 last:border-0 last:pb-0">
+                                                        <div className="flex items-center justify-between">
+                                                            <span className="text-xs text-muted-foreground">
+                                                                {log.timestamp ? new Date(log.timestamp).toLocaleString('sr-RS') : 'N/A'}
+                                                            </span>
+                                                            {log.action && (
+                                                                <Badge variant="secondary" className="text-[10px]">
+                                                                    {log.action.type}
+                                                                </Badge>
+                                                            )}
+                                                        </div>
+                                                        <div className="font-medium text-sm">
+                                                            Q: {log.question}
+                                                        </div>
+                                                        <div className="text-xs text-muted-foreground bg-muted/30 p-2 rounded-md">
+                                                            A: {cleanAnswer.substring(0, 170)}{cleanAnswer.length > 170 ? '…' : ''}
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                            {displayed.length === 0 && (
+                                                <p className="text-xs text-muted-foreground text-center py-8">
+                                                    Nema zabeleženih interakcija za ovaj filter.
+                                                </p>
                                             )}
                                         </div>
-                                        <div className="font-medium text-sm">
-                                            Q: {log.question}
+                                    </ScrollArea>
+                                    {filtered.length > visibleCount && (
+                                        <div className="pt-3 flex justify-center">
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                size="sm"
+                                                onClick={() => setVisibleCount((c) => c + 20)}
+                                                className="text-xs"
+                                            >
+                                                Prikaži još ({filtered.length - visibleCount} preostalo)
+                                            </Button>
                                         </div>
-                                        <div className="text-xs text-muted-foreground bg-muted/30 p-2 rounded-md">
-                                            A: {log.answer.substring(0, 150)}{log.answer.length > 150 ? '...' : ''}
-                                        </div>
-                                    </div>
-                                ))}
-                            </div>
-                        </ScrollArea>
+                                    )}
+                                </>
+                            );
+                        })()}
                     </CardContent>
                 </Card>
 
-                <Card className="col-span-3">
+                <Card className="md:col-span-3">
                     <CardHeader>
                         <CardTitle>Popularne Teme</CardTitle>
                         <CardDescription>

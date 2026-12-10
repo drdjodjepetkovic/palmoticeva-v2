@@ -13,6 +13,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Loader2, User, Calendar, Droplet, Heart, Frown, Smile, Sun, Moon, UserCheck, ShieldAlert, BadgeCheck, Trash2, Languages, Palette, Bell, Info, Send, Award } from 'lucide-react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { format, differenceInDays } from 'date-fns';
+import { getCycleDisplayMeta, diffCalendarDays, getTodayBelgrade } from '@/lib/cycle-utils';
 import { Badge } from '@/components/ui/badge';
 import type { DailyEvent, Cycle } from '@/types/user';
 import { Button } from '@/components/ui/button';
@@ -106,6 +107,25 @@ function UserDetailsPageSkeleton() {
         </div>
     );
 }
+
+const LANGUAGE_LABELS: Record<string, string> = {
+    'se-lat': 'Srpski (latinica)',
+    se: 'Srpski (ćirilica)',
+    en: 'Engleski',
+    ru: 'Ruski',
+};
+
+const MODE_LABELS: Record<string, string> = {
+    cycling: 'Praćenje ciklusa',
+    pregnancy: 'Trudnoća',
+    menopause: 'Menopauza',
+};
+
+const ROLE_LABELS: Record<string, string> = {
+    admin: 'Admin',
+    verified: 'Verifikovana pacijentkinja',
+    authenticated: 'Ulogovana korisnica',
+};
 
 const eventIcons: { [key in keyof Omit<DailyEvent, 'id' | 'date'>]: React.ElementType } = {
     intercourse: Heart,
@@ -242,41 +262,18 @@ export default function UserDetailsPage() {
                                     <h3 className="text-2xl font-bold">{userDetails.profile.displayName}</h3>
                                     <p className="text-muted-foreground">{userDetails.profile.email}</p>
                                     <p className="text-sm text-muted-foreground">Telefon: {userDetails.profile.phone || 'N/A'}</p>
-                                    <Badge variant={userDetails.profile.role === 'verified' ? 'default' : 'outline'} className="mt-2">
-                                        {userDetails.profile.role}
+                                    <Badge variant={userDetails.profile.role === 'verified' || userDetails.profile.role === 'admin' ? 'default' : 'outline'} className="mt-2">
+                                        {ROLE_LABELS[userDetails.profile.role] || userDetails.profile.role}
                                     </Badge>
                                 </div>
                                 <div className="flex flex-col sm:flex-row gap-2">
-                                    {userDetails.profile.role === 'authenticated' && userDetails.profile.verificationRequested && (
+                                    {userDetails.profile.role === 'authenticated' && (
                                         <Button onClick={handleVerify} disabled={isVerifying}>
                                             {isVerifying && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                                             <BadgeCheck className="mr-2 h-4 w-4" />
                                             Verifikuj
                                         </Button>
                                     )}
-                                    <AlertDialog>
-                                        <AlertDialogTrigger asChild>
-                                             <Button variant="destructive" disabled={isDeleting}>
-                                                <Trash2 className="mr-2 h-4 w-4" />
-                                                Obriši
-                                            </Button>
-                                        </AlertDialogTrigger>
-                                        <AlertDialogContent>
-                                            <AlertDialogHeader>
-                                                <AlertDialogTitle>Da li ste sigurni?</AlertDialogTitle>
-                                                <AlertDialogDescription>
-                                                    Ova akcija će trajno obrisati korisnika i sve njegove podatke.
-                                                </AlertDialogDescription>
-                                            </AlertDialogHeader>
-                                            <AlertDialogFooter>
-                                                <AlertDialogCancel>Otkaži</AlertDialogCancel>
-                                                <AlertDialogAction onClick={handleDelete} disabled={isDeleting}>
-                                                    {isDeleting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                                                    Obriši
-                                                </AlertDialogAction>
-                                            </AlertDialogFooter>
-                                        </AlertDialogContent>
-                                    </AlertDialog>
                                 </div>
                             </div>
 
@@ -285,11 +282,11 @@ export default function UserDetailsPage() {
                                 <CardContent>
                                     <ul className="text-sm text-muted-foreground space-y-2">
                                         <li className="flex items-center gap-2"><Calendar className="h-4 w-4" /> <strong>Registrovan:</strong> {userDetails.profile.createdAt && !Number.isNaN(new Date(userDetails.profile.createdAt).getTime()) ? format(new Date(userDetails.profile.createdAt), 'dd.MM.yyyy HH:mm') : 'N/A'}</li>
-                                        <li className="flex items-center gap-2"><Languages className="h-4 w-4" /> <strong>Jezik:</strong> {userDetails.profile.preferredLanguage || 'N/A'}</li>
-                                        <li className="flex items-center gap-2"><Palette className="h-4 w-4" /> <strong>Tema:</strong> {userDetails.profile.preferredTheme || 'theme-default'}</li>
+                                        <li className="flex items-center gap-2"><Languages className="h-4 w-4" /> <strong>Jezik:</strong> {LANGUAGE_LABELS[userDetails.profile.preferredLanguage || ''] || userDetails.profile.preferredLanguage || 'N/A'}</li>
+                                        <li className="flex items-center gap-2"><Palette className="h-4 w-4" /> <strong>Tema:</strong> {userDetails.profile.preferredTheme === 'theme-london' ? 'London (aktivna)' : (userDetails.profile.preferredTheme || 'London')}</li>
                                         <li className="flex items-center gap-2"><Bell className="h-4 w-4" /> <strong>Nepročitanih notifikacija:</strong> {userDetails.profile.unreadNotifications || 0}</li>
                                         <li className="flex items-center gap-2"><UserCheck className="h-4 w-4" /> <strong>Zatražena verifikacija:</strong> {userDetails.profile.verificationRequested ? 'Da' : 'Ne'}</li>
-                                        <li className="flex items-center gap-2"><Calendar className="h-4 w-4" /> <strong>Mod praćenja:</strong> {userDetails.profile.trackingMode || 'cycling'}</li>
+                                        <li className="flex items-center gap-2"><Calendar className="h-4 w-4" /> <strong>Mod praćenja:</strong> {MODE_LABELS[userDetails.profile.trackingMode || 'cycling'] || userDetails.profile.trackingMode}</li>
                                         {userDetails.profile.lastPeriodDate && !Number.isNaN(new Date(userDetails.profile.lastPeriodDate).getTime()) && <li className="flex items-center gap-2"><Calendar className="h-4 w-4" /> <strong>Poslednja menstruacija:</strong> {format(new Date(userDetails.profile.lastPeriodDate), 'dd.MM.yyyy')}</li>}
                                     </ul>
                                 </CardContent>
@@ -320,23 +317,53 @@ export default function UserDetailsPage() {
                             <Card>
                                 <CardHeader><CardTitle>Ciklusi</CardTitle></CardHeader>
                                 <CardContent>
-                                    {userDetails.cycles.length > 0 ? (
-                                        <div className="space-y-2">
-                                            {userDetails.cycles.slice().reverse().map(cycle => (
-                                                <div key={cycle.id} className="flex justify-between items-center p-2 rounded-md border">
-                                                    <div>
-                                                        <span className="font-semibold">
-                                                            {format(cycle.startDate, 'dd.MM.yyyy')} - {cycle.endDate ? format(cycle.endDate, 'dd.MM.yyyy') : '...'}
-                                                        </span>
-                                                    </div>
-                                                    <Badge variant={cycle.type === 'irregular' ? 'destructive' : 'outline'}>{cycle.type}</Badge>
-                                                    <span className="text-sm text-muted-foreground">
-                                                        {cycle.endDate ? `${differenceInDays(cycle.endDate, cycle.startDate) + 1} dana` : 'Aktivan'}
-                                                    </span>
-                                                </div>
-                                            ))}
-                                        </div>
-                                    ) : <p className="text-muted-foreground text-sm">Nema unetih ciklusa.</p>}
+                                    {userDetails.cycles.length > 0 ? (() => {
+                                        const sortedAsc = userDetails.cycles
+                                            .slice()
+                                            .sort((a, b) => diffCalendarDays(new Date(a.startDate), new Date(b.startDate)));
+                                        const reversed = sortedAsc.slice().reverse();
+                                        const today = getTodayBelgrade();
+                                        return (
+                                            <div className="space-y-2">
+                                                {reversed.map((cycle, idx) => {
+                                                    let nextCycle: Cycle | undefined;
+                                                    for (let k = idx - 1; k >= 0; k--) {
+                                                        if (reversed[k].type === 'regular') {
+                                                            nextCycle = reversed[k];
+                                                            break;
+                                                        }
+                                                    }
+                                                    const startDate = new Date(cycle.startDate);
+                                                    const endDate = cycle.endDate ? new Date(cycle.endDate) : null;
+                                                    const normalizedCycle: Cycle = { ...cycle, startDate, endDate };
+                                                    const normalizedNext = nextCycle
+                                                        ? { ...nextCycle, startDate: new Date(nextCycle.startDate), endDate: nextCycle.endDate ? new Date(nextCycle.endDate) : null }
+                                                        : undefined;
+                                                    const meta = getCycleDisplayMeta(normalizedCycle, normalizedNext, 5, today);
+                                                    const statusText = endDate
+                                                        ? `${differenceInDays(endDate, startDate) + 1} dana`
+                                                        : meta.isActuallyOngoing
+                                                        ? 'Aktivan (u toku)'
+                                                        : 'Bez završnog datuma';
+                                                    return (
+                                                        <div key={cycle.id} className="flex flex-wrap justify-between items-center gap-2 p-2.5 rounded-md border">
+                                                            <span className="font-semibold text-sm">
+                                                                {format(startDate, 'dd.MM.yyyy')} - {endDate ? format(endDate, 'dd.MM.yyyy') : '…'}
+                                                            </span>
+                                                            <div className="flex items-center gap-2">
+                                                                <Badge variant={cycle.type === 'irregular' ? 'destructive' : 'outline'}>
+                                                                    {cycle.type === 'irregular' ? 'Neredovan' : 'Redovan'}
+                                                                </Badge>
+                                                                <span className={cn("text-xs sm:text-sm", meta.isActuallyOngoing ? "font-semibold text-[#007A82]" : "text-muted-foreground")}>
+                                                                    {statusText}
+                                                                </span>
+                                                            </div>
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        );
+                                    })() : <p className="text-muted-foreground text-sm">Nema unetih ciklusa.</p>}
                                 </CardContent>
                             </Card>
 
@@ -361,6 +388,42 @@ export default function UserDetailsPage() {
                                     ) : <p className="text-muted-foreground text-sm">Nema dnevnih unosa.</p>}
                                 </CardContent>
                             </Card>
+
+                            {user?.uid !== uid && (
+                                <Card className="border-destructive/40 bg-destructive/5">
+                                    <CardHeader className="pb-2">
+                                        <CardTitle className="text-base text-destructive">Opasna zona</CardTitle>
+                                        <CardDescription>
+                                            Trajno brisanje naloga i svih unosa ciklusa, događaja i obaveštenja ove korisnice.
+                                        </CardDescription>
+                                    </CardHeader>
+                                    <CardContent>
+                                        <AlertDialog>
+                                            <AlertDialogTrigger asChild>
+                                                <Button variant="destructive" disabled={isDeleting}>
+                                                    <Trash2 className="mr-2 h-4 w-4" />
+                                                    Obriši nalog korisnice
+                                                </Button>
+                                            </AlertDialogTrigger>
+                                            <AlertDialogContent>
+                                                <AlertDialogHeader>
+                                                    <AlertDialogTitle>Da li ste sigurni?</AlertDialogTitle>
+                                                    <AlertDialogDescription>
+                                                        Ova akcija će trajno obrisati korisnika i sve njegove podatke.
+                                                    </AlertDialogDescription>
+                                                </AlertDialogHeader>
+                                                <AlertDialogFooter>
+                                                    <AlertDialogCancel>Otkaži</AlertDialogCancel>
+                                                    <AlertDialogAction onClick={handleDelete} disabled={isDeleting}>
+                                                        {isDeleting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                                                        Obriši
+                                                    </AlertDialogAction>
+                                                </AlertDialogFooter>
+                                            </AlertDialogContent>
+                                        </AlertDialog>
+                                    </CardContent>
+                                </Card>
+                            )}
                         </div>
                     ) : (
                         <p>Nema podataka za ovog korisnika.</p>

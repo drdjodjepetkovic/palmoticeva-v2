@@ -158,10 +158,11 @@ export function CycleWheel({
       const dateKey = toBelgradeDateKey(dayDate);
 
       let type: 'default' | 'period' | 'predicted' | 'fertile' | 'ovulation' = 'default';
-      if (ovulationDays.has(dateKey)) {
-        type = 'ovulation';
-      } else if (periodDays.has(dateKey)) {
+      // Confirmed bleeding always takes priority so Wheel and Monthly Grid never contradict
+      if (periodDays.has(dateKey)) {
         type = 'period';
+      } else if (ovulationDays.has(dateKey)) {
+        type = 'ovulation';
       } else if (fertileDays.has(dateKey)) {
         type = 'fertile';
       } else if (predictedPeriodDays.has(dateKey)) {

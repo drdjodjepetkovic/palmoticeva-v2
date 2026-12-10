@@ -315,38 +315,42 @@ export default function StorageManagerPage() {
                       ))}
                       {files.map((file) => (
                         <TableRow key={file.name}>
-                          <TableCell>
-                            {file.isImage ? <img src={file.url} alt={file.name} className="h-10 w-10 object-cover rounded-md" /> : <FileIcon className="h-8 w-8 text-muted-foreground"/>}
+                          <TableCell className="w-14 shrink-0">
+                            {file.isImage ? <img src={file.url} alt={file.name} className="h-10 w-10 object-cover rounded-md bg-muted" /> : <FileIcon className="h-8 w-8 text-muted-foreground"/>}
                           </TableCell>
-                          <TableCell className="font-medium">{file.name}</TableCell>
-                          <TableCell className="text-right space-x-2">
-                            <Button variant="ghost" size="icon" onClick={() => copyToClipboard(file.url)}>
-                              <Copy className="h-4 w-4" />
-                            </Button>
-                            <a href={file.url} target="_blank" rel="noopener noreferrer">
-                              <Button variant="ghost" size="icon">
-                                <Download className="h-4 w-4" />
+                          <TableCell className="font-medium max-w-[160px] sm:max-w-[300px] md:max-w-[380px]">
+                            <span className="block truncate" title={file.name}>{file.name}</span>
+                          </TableCell>
+                          <TableCell className="text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1">
+                              <Button variant="ghost" size="icon" onClick={() => copyToClipboard(file.url)} title="Kopiraj link">
+                                <Copy className="h-4 w-4" />
                               </Button>
-                            </a>
-                             <AlertDialog>
-                              <AlertDialogTrigger asChild>
-                                <Button variant="ghost" size="icon" className="text-destructive hover:text-destructive">
-                                  <Trash2 className="h-4 w-4" />
+                              <a href={file.url} target="_blank" rel="noopener noreferrer" title="Preuzmi">
+                                <Button variant="ghost" size="icon">
+                                  <Download className="h-4 w-4" />
                                 </Button>
-                              </AlertDialogTrigger>
-                              <AlertDialogContent>
-                                <AlertDialogHeader>
-                                  <AlertDialogTitle>Da li ste sigurni?</AlertDialogTitle>
-                                  <AlertDialogDescription>
-                                    Ova akcija se ne može opozvati. Fajl će biti trajno obrisan.
-                                  </AlertDialogDescription>
-                                </AlertDialogHeader>
-                                <AlertDialogFooter>
-                                  <AlertDialogCancel>Otkaži</AlertDialogCancel>
-                                  <AlertDialogAction onClick={() => handleDelete(file.ref)}>Obriši</AlertDialogAction>
-                                </AlertDialogFooter>
-                              </AlertDialogContent>
-                            </AlertDialog>
+                              </a>
+                              <AlertDialog>
+                                <AlertDialogTrigger asChild>
+                                  <Button variant="ghost" size="icon" className="text-destructive hover:text-destructive" title="Obriši">
+                                    <Trash2 className="h-4 w-4" />
+                                  </Button>
+                                </AlertDialogTrigger>
+                                <AlertDialogContent>
+                                  <AlertDialogHeader>
+                                    <AlertDialogTitle>Da li ste sigurni?</AlertDialogTitle>
+                                    <AlertDialogDescription>
+                                      Ova akcija se ne može opozvati. Fajl će biti trajno obrisan.
+                                    </AlertDialogDescription>
+                                  </AlertDialogHeader>
+                                  <AlertDialogFooter>
+                                    <AlertDialogCancel>Otkaži</AlertDialogCancel>
+                                    <AlertDialogAction onClick={() => handleDelete(file.ref)}>Obriši</AlertDialogAction>
+                                  </AlertDialogFooter>
+                                </AlertDialogContent>
+                              </AlertDialog>
+                            </div>
                           </TableCell>
                         </TableRow>
                       ))}
