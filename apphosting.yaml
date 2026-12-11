@@ -26,7 +26,7 @@ env:
   - variable: NEXT_PUBLIC_FIREBASE_API_KEY
     value: AIzaSyAOL8BHg4CV6r3CCRjAVuiyXXPkp7aOpq0
   - variable: NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN
-    value: palmoticeva-portal.firebaseapp.com
+    value: ginekologija.palmoticeva.com
   - variable: NEXT_PUBLIC_FIREBASE_PROJECT_ID
     value: palmoticeva-portal
   - variable: NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET
