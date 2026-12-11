@@ -411,6 +411,9 @@ export async function deliverPatientResult(
       lastResultUploadedAt: FieldValue.serverTimestamp(),
       unreadNotifications: FieldValue.increment(1),
     };
+    if (uploadedFileNames.length > 0) {
+      updates.unreadResultsCount = FieldValue.increment(uploadedFileNames.length);
+    }
 
     const existingRole = typeof profile.role === 'string' ? profile.role : 'authenticated';
     if (existingRole !== 'admin' && existingRole !== 'verified') {

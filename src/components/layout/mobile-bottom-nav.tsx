@@ -23,13 +23,15 @@ export function MobileBottomNav() {
   const pathname = usePathname();
 
   const labels = TAB_LABELS[language] || TAB_LABELS['se-lat'];
-  const unreadCount = userProfile?.unreadNotifications || 0;
+  const totalUnread =
+    Math.max(0, userProfile?.unreadResultsCount || 0) +
+    Math.max(0, userProfile?.unreadNotifications || 0);
 
   const navItems = [
     { href: '/', label: labels.home, icon: Home, badge: 0 },
     { href: '/menstrual-calendar', label: labels.calendar, icon: CalendarHeart, badge: 0 },
     { href: '/appointments', label: labels.book, icon: CalendarPlus, badge: 0 },
-    { href: '/my-profile', label: labels.profile, icon: User, badge: unreadCount },
+    { href: '/my-profile', label: labels.profile, icon: User, badge: totalUnread },
   ];
 
   return (
@@ -62,7 +64,7 @@ export function MobileBottomNav() {
               <span className="relative">
                 <Icon className="h-5 w-5 mb-0.5" />
                 {item.badge > 0 && (
-                  <span className="absolute -top-1 -right-2 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#00A3AD] px-1 text-[10px] font-bold text-white">
+                  <span className="absolute -top-1.5 -right-2.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#00A3AD] px-1 text-[10px] font-bold leading-none text-white ring-2 ring-[#003561]">
                     {item.badge > 9 ? '9+' : item.badge}
                   </span>
                 )}

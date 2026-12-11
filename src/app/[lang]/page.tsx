@@ -74,6 +74,9 @@ type HomeCopy = {
   cardResults: string;
   cardResultsDesc: string;
   cardResultsLockedDesc: string;
+  newResultsBannerTitle: (count: number) => string;
+  newResultsBannerCta: string;
+  newResultsBadge: (count: number) => string;
   cardPrep: string;
   cardPrepDesc: string;
   waVerifyBtn: string;
@@ -145,6 +148,16 @@ const COPY: Record<LanguageCode, HomeCopy> = {
     cardResults: "Moji nalazi",
     cardResultsDesc: "PDF rezultati",
     cardResultsLockedDesc: "Za verifikovane pacijentkinje",
+    newResultsBannerTitle: (n) =>
+      n === 1 ? "Stigao je novi nalaz (1)" : `Stigli su novi nalazi (${n})`,
+    newResultsBannerCta: "Pogledaj u Moji nalazi",
+    newResultsBadge: (n) => {
+      const m10 = n % 10;
+      const m100 = n % 100;
+      if (m10 === 1 && m100 !== 11) return `${n} NOVO`;
+      if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return `${n} NOVA`;
+      return `${n} NOVIH`;
+    },
     cardPrep: "Priprema za pregled",
     cardPrepDesc: "Ček-liste korak po korak",
     waVerifyBtn: "Brza provera broja na WhatsApp",
@@ -215,6 +228,16 @@ const COPY: Record<LanguageCode, HomeCopy> = {
     cardResults: "Моји налази",
     cardResultsDesc: "ПДФ резултати",
     cardResultsLockedDesc: "За верификоване пацијенткиње",
+    newResultsBannerTitle: (n) =>
+      n === 1 ? "Стигао је нови налаз (1)" : `Стигли су нови налази (${n})`,
+    newResultsBannerCta: "Погледај у Моји налази",
+    newResultsBadge: (n) => {
+      const m10 = n % 10;
+      const m100 = n % 100;
+      if (m10 === 1 && m100 !== 11) return `${n} НОВО`;
+      if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return `${n} НОВА`;
+      return `${n} НОВИХ`;
+    },
     cardPrep: "Припрема за преглед",
     cardPrepDesc: "Чек-листе корак по корак",
     waVerifyBtn: "Брза провера броја на WhatsApp",
@@ -285,6 +308,10 @@ const COPY: Record<LanguageCode, HomeCopy> = {
     cardResults: "My Results",
     cardResultsDesc: "PDF reports",
     cardResultsLockedDesc: "Verified patients only",
+    newResultsBannerTitle: (n) =>
+      n === 1 ? "New medical report ready (1)" : `New medical reports ready (${n})`,
+    newResultsBannerCta: "View in My Results",
+    newResultsBadge: (n) => `${n} NEW`,
     cardPrep: "Exam Preparation",
     cardPrepDesc: "Interactive checklists",
     waVerifyBtn: "Quick phone check via WhatsApp",
@@ -355,6 +382,10 @@ const COPY: Record<LanguageCode, HomeCopy> = {
     cardResults: "Мои анализы",
     cardResultsDesc: "PDF-результаты",
     cardResultsLockedDesc: "Для верифицированных",
+    newResultsBannerTitle: (n) =>
+      n === 1 ? "Готов новый анализ (1)" : `Готовы новые анализы (${n})`,
+    newResultsBannerCta: "Открыть в «Мои результаты»",
+    newResultsBadge: (n) => (n % 10 === 1 && n % 100 !== 11 ? `${n} НОВОЕ` : `${n} НОВЫХ`),
     cardPrep: "Подготовка к приему",
     cardPrepDesc: "Интерактивные чек-листы",
     waVerifyBtn: "Быстрая проверка в WhatsApp",
@@ -609,7 +640,7 @@ function HomePageInternal() {
     return { weeks: Math.floor(days / 7), remDays: days % 7 };
   })();
 
-  const unreadCount = userProfile?.unreadNotifications || 0;
+  const unseenResultsCount = isVerified ? Math.max(0, userProfile?.unreadResultsCount || 0) : 0;
 
   return (
     <div className="min-h-screen pb-24">
@@ -757,6 +788,35 @@ function HomePageInternal() {
         {/* ═══ TIER 2 & 3: LOGGED-IN MEMBER (AUTHENTICATED OR VERIFIED) ═══ */}
         {!isGuest && (
           <>
+            {/* Discreet Unseen PDF Results Top Strip (immediately below hero) */}
+            {unseenResultsCount > 0 && (
+              <Link href={`/${language}/my-profile/results`} className="block no-underline group">
+                <Card className="atelier-card border border-white/25 bg-gradient-to-r from-[#007A82] to-[#00969F] text-white overflow-hidden hover:-translate-y-0.5 transition-all shadow-md">
+                  <CardContent className="p-4 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="relative w-10 h-10 rounded-xl bg-[#F2C94C] text-[#003561] flex items-center justify-center shrink-0 shadow-xs">
+                        <FileText className="h-5 w-5" />
+                        <span className="absolute -top-1.5 -right-1.5 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#003561] px-1 text-[10px] font-bold leading-none text-[#F2C94C] ring-2 ring-[#007A82]">
+                          {unseenResultsCount > 99 ? "99+" : unseenResultsCount}
+                        </span>
+                      </div>
+                      <div className="min-w-0">
+                        <p className="font-headline text-sm sm:text-base font-bold text-white leading-snug">
+                          {copy.newResultsBannerTitle(unseenResultsCount)}
+                        </p>
+                        <p className="text-xs text-white/90 mt-0.5">
+                          {copy.newResultsBannerCta}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="w-8 h-8 rounded-full bg-white/15 flex items-center justify-center shrink-0 text-[#F2C94C] transition-transform group-hover:translate-x-0.5">
+                      <ArrowRight className="h-4 w-4" />
+                    </div>
+                  </CardContent>
+                </Card>
+              </Link>
+            )}
+
             {/* Signature Warm Yellow Soft (#FDF4D7) Smart Calendar Card */}
             <Card className="atelier-card border-0 bg-[#FDF4D7]">
               <CardContent className="p-5 flex items-center justify-between gap-3">
@@ -900,9 +960,9 @@ function HomePageInternal() {
               {isVerified ? (
                 <Link href={`/${language}/my-profile/results`} className="block no-underline">
                   <Card className="h-full atelier-card border-0 hover:-translate-y-0.5 transition-all relative">
-                    {unreadCount > 0 && Boolean(userProfile?.lastResultUploadedAt) && (
-                      <span className="absolute top-3.5 right-3.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#00A3AD] text-white">
-                        {unreadCount} {language === "en" ? "NEW" : language === "ru" ? "НОВОЕ" : language === "se" ? "НОВО" : "NOVO"}
+                    {unseenResultsCount > 0 && (
+                      <span className="absolute top-3.5 right-3.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#00A3AD] text-white shadow-xs">
+                        {copy.newResultsBadge(unseenResultsCount)}
                       </span>
                     )}
                     <CardContent className="p-4 sm:p-5">

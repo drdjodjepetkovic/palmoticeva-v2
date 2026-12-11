@@ -963,6 +963,769 @@ export async function getAnalyticsDashboardData(
   }
 }
 
+// +------------------------------------------+
+// |   ENHANCED ANALYTICS & DRILL-DOWN        |
+// +------------------------------------------+
+
+export type AnalyticsMetricKey =
+  | 'totalUsers'
+  | 'newUsers30d'
+  | 'activeUsers30d'
+  | 'verifiedUsers'
+  | 'pushEnabledUsers'
+  | 'sentResults30d'
+  | 'aiConversations'
+  | 'loggedCycles'
+  | 'loggedEvents';
+
+export type AnalyticsTrendDay = {
+  date: string; // YYYY-MM-DD (Europe/Belgrade)
+  label: string; // DD.MM.
+  shortDay: string; // Pon, Uto, ...
+  newUsers: number;
+  sentResults: number;
+};
+
+export type AnalyticsUserItem = {
+  uid: string;
+  displayName: string | null;
+  email: string | null;
+  phone: string | null;
+  role: UserProfile['role'];
+  clinicChartId: string | null;
+  createdAt: string | null;
+  lastActive: string | null;
+  lastActiveSource: 'session' | 'ai' | 'registration' | 'profile' | null;
+  isNew30d: boolean;
+  isActive30d: boolean;
+  hasPush: boolean;
+  pushTokenCount: number;
+  verificationRequested: boolean;
+  cycleCount: number;
+  eventCount: number;
+  lastCycleDate: string | null;
+};
+
+export type AnalyticsSentResultItem = {
+  id: string;
+  sentAt: string;
+  recipientName: string | null;
+  recipientEmail: string;
+  patientUid: string | null;
+  fileNames: string[];
+  categories: ResultCategoryKey[];
+  deliveryMode: 'portal_and_email' | 'preupload_and_email';
+  emailStatus: 'sent' | 'skipped' | 'not_configured' | 'failed';
+  pushSentCount: number;
+  seen: boolean;
+  openedFileCount: number;
+  preuploadClaimed?: boolean;
+};
+
+export type AnalyticsAiConversationItem = {
+  id: string;
+  source: 'ai_logs' | 'ai_conversations';
+  userId: string;
+  userName: string;
+  userEmail: string | null;
+  hasProfile: boolean;
+  question: string;
+  answer: string;
+  messagePreview: string;
+  language: string;
+  createdAt: string;
+  actionType: string | null;
+};
+
+export type EnhancedAnalyticsKpis = {
+  totalUsers: number;
+  newUsers30d: number;
+  activeUsers30d: number;
+  verifiedUsers: number;
+  pushEnabledUsers: number;
+  verifiedWithoutPush: number;
+  sentResults30d: number;
+  openedResults30d: number;
+  aiConversations: number;
+  loggedCycles: number;
+  loggedEvents: number;
+  calendarActiveUsers: number;
+  pendingVerifications: number;
+};
+
+export type EnhancedAnalyticsData = {
+  kpis: EnhancedAnalyticsKpis;
+  trend14d: AnalyticsTrendDay[];
+  users: AnalyticsUserItem[];
+  sentResults: AnalyticsSentResultItem[];
+  aiConversations: AnalyticsAiConversationItem[];
+  generatedAt: string;
+};
+
+export type EnhancedAnalyticsResult =
+  | { data: EnhancedAnalyticsData; error?: undefined }
+  | { data?: undefined; error: string };
+
+export type AnalyticsDrilldownResult =
+  | {
+      metric: AnalyticsMetricKey;
+      totalCount: number;
+      users?: AnalyticsUserItem[];
+      verifiedWithoutPushUsers?: AnalyticsUserItem[];
+      sentResults?: AnalyticsSentResultItem[];
+      aiConversations?: AnalyticsAiConversationItem[];
+      error?: undefined;
+    }
+  | { metric: AnalyticsMetricKey; error: string };
+
+const SR_SHORT_DAYS = ['Ned', 'Pon', 'Uto', 'Sre', 'Čet', 'Pet', 'Sub'] as const;
+
+const VALID_ANALYTICS_METRICS: ReadonlySet<AnalyticsMetricKey> = new Set<AnalyticsMetricKey>([
+  'totalUsers',
+  'newUsers30d',
+  'activeUsers30d',
+  'verifiedUsers',
+  'pushEnabledUsers',
+  'sentResults30d',
+  'aiConversations',
+  'loggedCycles',
+  'loggedEvents',
+]);
+
+function toBelgradeDateKey(date: Date): string {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Europe/Belgrade',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const y = parts.find((p) => p.type === 'year')?.value || '1970';
+  const m = parts.find((p) => p.type === 'month')?.value || '01';
+  const d = parts.find((p) => p.type === 'day')?.value || '01';
+  return `${y}-${m}-${d}`;
+}
+
+function buildLast14BelgradeDays(now: Date): AnalyticsTrendDay[] {
+  const todayKey = toBelgradeDateKey(now);
+  const [yStr, mStr, dStr] = todayKey.split('-');
+  const todayNoonUtc = new Date(
+    Date.UTC(Number(yStr), Number(mStr) - 1, Number(dStr), 12, 0, 0, 0)
+  );
+
+  const days: AnalyticsTrendDay[] = [];
+  for (let offset = 13; offset >= 0; offset--) {
+    const dt = new Date(todayNoonUtc.getTime() - offset * 86_400_000);
+    const yyyy = dt.getUTCFullYear();
+    const mm = String(dt.getUTCMonth() + 1).padStart(2, '0');
+    const dd = String(dt.getUTCDate()).padStart(2, '0');
+    days.push({
+      date: `${yyyy}-${mm}-${dd}`,
+      label: `${dd}.${mm}.`,
+      shortDay: SR_SHORT_DAYS[dt.getUTCDay()] || '',
+      newUsers: 0,
+      sentResults: 0,
+    });
+  }
+  return days;
+}
+
+function cleanAiTextForPreview(raw: unknown, maxLen: number = 220): string {
+  const cleaned = String(raw || '')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/\*([^*]+)\*/g, '$1')
+    .replace(/^#+\s*/gm, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (cleaned.length <= maxLen) return cleaned;
+  return `${cleaned.slice(0, maxLen).trimEnd()}…`;
+}
+
+type AuthUserActivityMeta = {
+  creationTime: Date | null;
+  lastActiveTime: Date | null;
+  displayName: string | null;
+  email: string | null;
+};
+
+async function fetchAuthActivityMap(): Promise<Map<string, AuthUserActivityMeta>> {
+  const map = new Map<string, AuthUserActivityMeta>();
+  try {
+    let pageToken: string | undefined;
+    let pages = 0;
+    do {
+      const res = await authAdmin.listUsers(1000, pageToken);
+      for (const rec of res.users) {
+        const creationTime = safeToDate(rec.metadata.creationTime);
+        const lastSignIn = safeToDate(rec.metadata.lastSignInTime);
+        const lastRefresh = safeToDate(rec.metadata.lastRefreshTime);
+        let lastActiveTime: Date | null = null;
+        if (lastRefresh && lastSignIn) {
+          lastActiveTime =
+            lastRefresh.getTime() >= lastSignIn.getTime() ? lastRefresh : lastSignIn;
+        } else {
+          lastActiveTime = lastRefresh || lastSignIn || null;
+        }
+        map.set(rec.uid, {
+          creationTime,
+          lastActiveTime,
+          displayName: rec.displayName || null,
+          email: rec.email || null,
+        });
+      }
+      pageToken = res.pageToken;
+      pages += 1;
+    } while (pageToken && pages < 5);
+  } catch (err) {
+    console.warn('[analytics] authAdmin.listUsers unavailable, using Firestore signals:', err);
+  }
+  return map;
+}
+
+async function computeEnhancedAnalyticsSnapshot(): Promise<EnhancedAnalyticsData> {
+  const now = new Date();
+  const thirtyDaysAgo = new Date(now.getTime() - 30 * 86_400_000);
+  const thirtyDaysAgoMs = thirtyDaysAgo.getTime();
+  const thirtyDaysAgoTimestamp = Timestamp.fromDate(thirtyDaysAgo);
+
+  const [
+    usersSnapshot,
+    aiLogsSnapshot,
+    legacyAiSnapshot,
+    sentResultsSnapshot,
+    authActivityMap,
+  ] = await Promise.all([
+    dbAdmin.collection('users').get(),
+    dbAdmin
+      .collection('ai_logs')
+      .where('timestamp', '>=', thirtyDaysAgoTimestamp)
+      .orderBy('timestamp', 'desc')
+      .limit(1000)
+      .get(),
+    dbAdmin
+      .collection('ai_conversations')
+      .where('createdAt', '>=', thirtyDaysAgoTimestamp)
+      .orderBy('createdAt', 'desc')
+      .limit(500)
+      .get()
+      .catch(() => null),
+    dbAdmin
+      .collection('sent_results_log')
+      .where('sentAt', '>=', thirtyDaysAgoTimestamp)
+      .orderBy('sentAt', 'desc')
+      .limit(1000)
+      .get(),
+    fetchAuthActivityMap(),
+  ]);
+
+  // Track latest AI timestamp per userId (for activity signal)
+  const latestAiByUid = new Map<string, Date>();
+  const registerAiActivity = (uid: string, dt: Date | null) => {
+    if (!uid || uid === 'anonymous' || !dt) return;
+    const prev = latestAiByUid.get(uid);
+    if (!prev || dt.getTime() > prev.getTime()) {
+      latestAiByUid.set(uid, dt);
+    }
+  };
+
+  for (const d of aiLogsSnapshot.docs) {
+    const data = d.data() || {};
+    registerAiActivity(String(data.userId || ''), safeToDate(data.timestamp));
+  }
+  if (legacyAiSnapshot) {
+    for (const d of legacyAiSnapshot.docs) {
+      const data = d.data() || {};
+      registerAiActivity(String(data.userId || ''), safeToDate(data.createdAt));
+    }
+  }
+
+  // Fetch per-user cycle & event counts in safe parallel batches of 25
+  const calendarStatsByUid = new Map<
+    string,
+    { cycles: number; events: number; lastCycleDate: string | null }
+  >();
+  let totalCycles = 0;
+  let totalEvents = 0;
+  let calendarActiveUsers = 0;
+
+  const BATCH_SIZE = 25;
+  for (let i = 0; i < usersSnapshot.docs.length; i += BATCH_SIZE) {
+    const slice = usersSnapshot.docs.slice(i, i + BATCH_SIZE);
+    const counts = await Promise.all(
+      slice.map(async (userDoc) => {
+        const [cycleSnap, eventsCountSnap] = await Promise.all([
+          userDoc.ref.collection('cycleData').doc('main').get(),
+          userDoc.ref.collection('dailyEvents').count().get(),
+        ]);
+        let cyclesCount = 0;
+        let latestCycleMs = -1;
+        let lastCycleDate: string | null = null;
+        if (cycleSnap.exists) {
+          const rawCycles = cycleSnap.data()?.cycles;
+          if (Array.isArray(rawCycles)) {
+            for (const c of rawCycles) {
+              if (!c || c.id === 'predicted') continue;
+              cyclesCount += 1;
+              const startDt = safeToDate(c.startDate);
+              if (startDt && startDt.getTime() > latestCycleMs) {
+                latestCycleMs = startDt.getTime();
+                lastCycleDate = startDt.toISOString();
+              }
+            }
+          }
+        }
+        const eventsCount = eventsCountSnap.data().count;
+        return {
+          uid: userDoc.id,
+          cycles: cyclesCount,
+          events: eventsCount,
+          lastCycleDate,
+        };
+      })
+    );
+    for (const c of counts) {
+      calendarStatsByUid.set(c.uid, {
+        cycles: c.cycles,
+        events: c.events,
+        lastCycleDate: c.lastCycleDate,
+      });
+      totalCycles += c.cycles;
+      totalEvents += c.events;
+      if (c.cycles > 0 || c.events > 0) {
+        calendarActiveUsers += 1;
+      }
+    }
+  }
+
+  // Prepare 14-day trend map
+  const trend14d = buildLast14BelgradeDays(now);
+  const trendByDate = new Map<string, AnalyticsTrendDay>();
+  for (const day of trend14d) {
+    trendByDate.set(day.date, day);
+  }
+
+  // Build sanitized users list + lookup maps (for AI logs & sent results seen resolution)
+  const users: AnalyticsUserItem[] = [];
+  const userSummaryByUid = new Map<string, { displayName: string | null; email: string | null }>();
+  const seenResultsByUid = new Map<string, Set<string>>();
+  const uidByNormalizedEmail = new Map<string, string>();
+
+  let newUsers30d = 0;
+  let activeUsers30d = 0;
+  let verifiedUsers = 0;
+  let pushEnabledUsers = 0;
+  let verifiedWithoutPush = 0;
+  let pendingVerifications = 0;
+
+  for (const docSnap of usersSnapshot.docs) {
+    const uid = docSnap.id;
+    const raw = (docSnap.data() || {}) as Record<string, unknown>;
+    const authMeta = authActivityMap.get(uid);
+
+    const roleRaw = typeof raw.role === 'string' ? raw.role : 'authenticated';
+    const role: UserProfile['role'] =
+      roleRaw === 'admin' || roleRaw === 'verified' || roleRaw === 'authenticated'
+        ? roleRaw
+        : 'authenticated';
+
+    const displayName =
+      typeof raw.displayName === 'string' && raw.displayName.trim()
+        ? raw.displayName.trim()
+        : authMeta?.displayName || null;
+    const email =
+      typeof raw.email === 'string' && raw.email.trim()
+        ? raw.email.trim()
+        : authMeta?.email || null;
+    const phone =
+      typeof raw.phone === 'string' && raw.phone.trim() ? raw.phone.trim() : null;
+    const clinicChartId =
+      raw.clinicChartId !== undefined &&
+      raw.clinicChartId !== null &&
+      String(raw.clinicChartId).trim() !== ''
+        ? String(raw.clinicChartId).trim()
+        : null;
+
+    // Push token count without exposing raw token secrets
+    const tokenSet = new Set<string>();
+    if (typeof raw.fcmToken === 'string' && raw.fcmToken.trim()) {
+      tokenSet.add(raw.fcmToken.trim());
+    }
+    if (Array.isArray(raw.fcmTokens)) {
+      for (const t of raw.fcmTokens) {
+        if (typeof t === 'string' && t.trim()) tokenSet.add(t.trim());
+      }
+    }
+    const pushTokenCount = tokenSet.size;
+    const hasPush = pushTokenCount > 0;
+
+    const verificationRequested =
+      Boolean(raw.verificationRequested) && role !== 'verified' && role !== 'admin';
+
+    const createdAtDate = safeToDate(raw.createdAt) || authMeta?.creationTime || null;
+    const createdAtIso = createdAtDate ? createdAtDate.toISOString() : null;
+
+    // Determine latest real activity timestamp & source
+    const activityCandidates: Array<{
+      date: Date;
+      source: 'session' | 'ai' | 'registration' | 'profile';
+    }> = [];
+    if (authMeta?.lastActiveTime) {
+      activityCandidates.push({ date: authMeta.lastActiveTime, source: 'session' });
+    }
+    const aiDate = latestAiByUid.get(uid);
+    if (aiDate) {
+      activityCandidates.push({ date: aiDate, source: 'ai' });
+    }
+    const profileTouchDate =
+      safeToDate(raw.lastActiveAt) || safeToDate(raw.lastActive) || safeToDate(raw.updatedAt);
+    if (profileTouchDate) {
+      activityCandidates.push({ date: profileTouchDate, source: 'profile' });
+    }
+    if (createdAtDate) {
+      activityCandidates.push({ date: createdAtDate, source: 'registration' });
+    }
+
+    activityCandidates.sort((a, b) => b.date.getTime() - a.date.getTime());
+    const bestActivity = activityCandidates[0] || null;
+    const lastActiveIso = bestActivity ? bestActivity.date.toISOString() : null;
+    const lastActiveSource = bestActivity ? bestActivity.source : null;
+
+    const calStats = calendarStatsByUid.get(uid) || {
+      cycles: 0,
+      events: 0,
+      lastCycleDate: null,
+    };
+
+    const isNew30d = Boolean(createdAtDate && createdAtDate.getTime() >= thirtyDaysAgoMs);
+    const isActive30d = Boolean(bestActivity && bestActivity.date.getTime() >= thirtyDaysAgoMs);
+
+    if (isNew30d) {
+      newUsers30d += 1;
+    }
+    if (createdAtDate) {
+      const bucket = trendByDate.get(toBelgradeDateKey(createdAtDate));
+      if (bucket) bucket.newUsers += 1;
+    }
+    if (isActive30d) {
+      activeUsers30d += 1;
+    }
+    if (role === 'verified') {
+      verifiedUsers += 1;
+      if (!hasPush) verifiedWithoutPush += 1;
+    }
+    if (hasPush) {
+      pushEnabledUsers += 1;
+    }
+    if (verificationRequested) {
+      pendingVerifications += 1;
+    }
+
+    userSummaryByUid.set(uid, { displayName, email });
+    if (email) {
+      uidByNormalizedEmail.set(normalizeEmail(email), uid);
+    }
+    if (Array.isArray(raw.linkedEmails)) {
+      for (const linked of raw.linkedEmails) {
+        if (typeof linked === 'string' && linked.includes('@')) {
+          uidByNormalizedEmail.set(normalizeEmail(linked), uid);
+        }
+      }
+    }
+    const seenList = Array.isArray(raw.seenResults)
+      ? raw.seenResults.filter((s): s is string => typeof s === 'string')
+      : [];
+    seenResultsByUid.set(uid, new Set(seenList));
+
+    users.push({
+      uid,
+      displayName,
+      email,
+      phone,
+      role,
+      clinicChartId,
+      createdAt: createdAtIso,
+      lastActive: lastActiveIso,
+      lastActiveSource,
+      isNew30d,
+      isActive30d,
+      hasPush,
+      pushTokenCount,
+      verificationRequested,
+      cycleCount: calStats.cycles,
+      eventCount: calStats.events,
+      lastCycleDate: calStats.lastCycleDate,
+    });
+  }
+
+  // Sort users newest first by default
+  users.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+
+  // Resolve preverified_emails claim status for preupload_and_email sent_results_log entries
+  const preuploadEmails = Array.from(
+    new Set(
+      sentResultsSnapshot.docs
+        .map((docSnap) => {
+          const d = docSnap.data() || {};
+          if (d.deliveryMode !== 'preupload_and_email') return '';
+          return normalizeEmail(String(d.recipientEmail || ''));
+        })
+        .filter(Boolean)
+    )
+  );
+
+  const preverifyStatusByEmail = new Map<
+    string,
+    { claimed: boolean; claimedByUid: string | null }
+  >();
+  const PREVERIFY_CHUNK = 100;
+  for (let i = 0; i < preuploadEmails.length; i += PREVERIFY_CHUNK) {
+    const chunk = preuploadEmails.slice(i, i + PREVERIFY_CHUNK);
+    const refs = chunk.map((em) => dbAdmin.collection('preverified_emails').doc(em));
+    const snaps = await dbAdmin.getAll(...refs);
+    for (const snap of snaps) {
+      if (snap.exists) {
+        const pd = snap.data() || {};
+        preverifyStatusByEmail.set(snap.id.toLowerCase(), {
+          claimed: pd.claimed === true,
+          claimedByUid: typeof pd.claimedByUid === 'string' ? pd.claimedByUid : null,
+        });
+      }
+    }
+  }
+
+  let openedResults30d = 0;
+  const allSentResults: AnalyticsSentResultItem[] = sentResultsSnapshot.docs.map((docSnap) => {
+    const d = docSnap.data() || {};
+    const sentAtDate = safeToDate(d.sentAt) || now;
+    const trendBucket = trendByDate.get(toBelgradeDateKey(sentAtDate));
+    if (trendBucket) trendBucket.sentResults += 1;
+
+    const email = normalizeEmail(String(d.recipientEmail || ''));
+    const deliveryMode =
+      d.deliveryMode === 'preupload_and_email' ? 'preupload_and_email' : 'portal_and_email';
+    const fileNames = Array.isArray(d.fileNames) ? d.fileNames.map(String) : [];
+    const targetUid = typeof d.targetUid === 'string' && d.targetUid ? d.targetUid : null;
+    const preverifyInfo =
+      deliveryMode === 'preupload_and_email' ? preverifyStatusByEmail.get(email) : undefined;
+    const patientUid =
+      targetUid || preverifyInfo?.claimedByUid || uidByNormalizedEmail.get(email) || null;
+    const seenSet = patientUid ? seenResultsByUid.get(patientUid) : undefined;
+    const openedFileCount =
+      seenSet && fileNames.length > 0
+        ? fileNames.filter((fn) => seenSet.has(fn)).length
+        : 0;
+    const seen = openedFileCount > 0;
+    if (seen) openedResults30d += 1;
+
+    const userSummary = patientUid ? userSummaryByUid.get(patientUid) : undefined;
+    const recipientName =
+      (typeof d.recipientName === 'string' && d.recipientName.trim()
+        ? d.recipientName.trim()
+        : null) ||
+      userSummary?.displayName ||
+      null;
+
+    return {
+      id: docSnap.id,
+      sentAt: sentAtDate.toISOString(),
+      recipientName,
+      recipientEmail: email,
+      patientUid,
+      fileNames,
+      categories: Array.isArray(d.categories) ? (d.categories as ResultCategoryKey[]) : [],
+      deliveryMode,
+      emailStatus:
+        d.emailStatus === 'sent' ||
+        d.emailStatus === 'skipped' ||
+        d.emailStatus === 'not_configured' ||
+        d.emailStatus === 'failed'
+          ? d.emailStatus
+          : 'skipped',
+      pushSentCount: typeof d.pushSentCount === 'number' ? d.pushSentCount : 0,
+      seen,
+      openedFileCount,
+      preuploadClaimed:
+        deliveryMode === 'preupload_and_email' ? Boolean(preverifyInfo?.claimed) : undefined,
+    };
+  });
+
+  // Merge and sort recent AI conversations (30d)
+  const mergedAiConversations: AnalyticsAiConversationItem[] = [
+    ...aiLogsSnapshot.docs.map((docSnap) => {
+      const d = docSnap.data() || {};
+      const userId = String(d.userId || 'anonymous');
+      const userSummary = userId !== 'anonymous' ? userSummaryByUid.get(userId) : undefined;
+      const question = String(d.question || '').trim().slice(0, 500);
+      const answer = cleanAiTextForPreview(d.answer, 900);
+      const actionType =
+        d.action && typeof d.action === 'object' && typeof d.action.type === 'string'
+          ? d.action.type
+          : null;
+      return {
+        id: docSnap.id,
+        source: 'ai_logs' as const,
+        userId,
+        userName:
+          userSummary?.displayName ||
+          userSummary?.email ||
+          (userId === 'anonymous' ? 'Anonimna korisnica' : 'Korisnica'),
+        userEmail: userSummary?.email || null,
+        hasProfile: Boolean(userSummary),
+        question,
+        answer,
+        messagePreview: cleanAiTextForPreview(d.answer, 180),
+        language: typeof d.language === 'string' ? d.language : 'se-lat',
+        createdAt: safeToIso(d.timestamp, now.toISOString()),
+        actionType,
+      };
+    }),
+    ...(legacyAiSnapshot
+      ? legacyAiSnapshot.docs.map((docSnap) => {
+          const d = docSnap.data() || {};
+          const userId = String(d.userId || 'anonymous');
+          const userSummary = userId !== 'anonymous' ? userSummaryByUid.get(userId) : undefined;
+          const question = String(d.userQuestion || '').trim().slice(0, 500);
+          const answer = cleanAiTextForPreview(d.modelAnswer, 900);
+          return {
+            id: docSnap.id,
+            source: 'ai_conversations' as const,
+            userId,
+            userName:
+              userSummary?.displayName ||
+              userSummary?.email ||
+              (userId === 'anonymous' ? 'Anonimna korisnica' : 'Korisnica'),
+            userEmail: userSummary?.email || null,
+            hasProfile: Boolean(userSummary),
+            question,
+            answer,
+            messagePreview: cleanAiTextForPreview(d.modelAnswer, 180),
+            language: typeof d.language === 'string' ? d.language : 'se-lat',
+            createdAt: safeToIso(d.createdAt, now.toISOString()),
+            actionType: null,
+          };
+        })
+      : []),
+  ].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+  return {
+    kpis: {
+      totalUsers: users.length,
+      newUsers30d,
+      activeUsers30d,
+      verifiedUsers,
+      pushEnabledUsers,
+      verifiedWithoutPush,
+      sentResults30d: allSentResults.length,
+      openedResults30d,
+      aiConversations: mergedAiConversations.length,
+      loggedCycles: totalCycles,
+      loggedEvents: totalEvents,
+      calendarActiveUsers,
+      pendingVerifications,
+    },
+    trend14d,
+    users,
+    sentResults: allSentResults.slice(0, 250),
+    aiConversations: mergedAiConversations.slice(0, 200),
+    generatedAt: now.toISOString(),
+  };
+}
+
+export async function getEnhancedAnalyticsData(
+  idToken: string
+): Promise<EnhancedAnalyticsResult> {
+  try {
+    await requireAdmin(idToken);
+    const data = await computeEnhancedAnalyticsSnapshot();
+    return { data };
+  } catch (error: any) {
+    console.error('Error fetching enhanced analytics data:', error);
+    return { error: `Greška na serveru: ${error?.message || 'Nepoznata greška.'}` };
+  }
+}
+
+export async function getAnalyticsDrilldown(
+  idToken: string,
+  metric: AnalyticsMetricKey
+): Promise<AnalyticsDrilldownResult> {
+  try {
+    await requireAdmin(idToken);
+    if (!VALID_ANALYTICS_METRICS.has(metric)) {
+      return { metric, error: 'Nepoznata analitička metrika.' };
+    }
+
+    const snapshot = await computeEnhancedAnalyticsSnapshot();
+
+    switch (metric) {
+      case 'totalUsers':
+        return {
+          metric,
+          totalCount: snapshot.users.length,
+          users: snapshot.users,
+        };
+      case 'newUsers30d': {
+        const list = snapshot.users
+          .filter((u) => u.isNew30d)
+          .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+        return { metric, totalCount: list.length, users: list };
+      }
+      case 'activeUsers30d': {
+        const list = snapshot.users
+          .filter((u) => u.isActive30d)
+          .sort((a, b) => (b.lastActive || '').localeCompare(a.lastActive || ''));
+        return { metric, totalCount: list.length, users: list };
+      }
+      case 'verifiedUsers': {
+        const list = snapshot.users
+          .filter((u) => u.role === 'verified')
+          .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+        return { metric, totalCount: list.length, users: list };
+      }
+      case 'pushEnabledUsers': {
+        const withPush = snapshot.users
+          .filter((u) => u.hasPush)
+          .sort((a, b) => (b.lastActive || b.createdAt || '').localeCompare(a.lastActive || a.createdAt || ''));
+        const verifiedWithoutPush = snapshot.users
+          .filter((u) => u.role === 'verified' && !u.hasPush)
+          .sort((a, b) => (b.lastActive || b.createdAt || '').localeCompare(a.lastActive || a.createdAt || ''));
+        return {
+          metric,
+          totalCount: withPush.length,
+          users: withPush,
+          verifiedWithoutPushUsers: verifiedWithoutPush,
+        };
+      }
+      case 'sentResults30d':
+        return {
+          metric,
+          totalCount: snapshot.kpis.sentResults30d,
+          sentResults: snapshot.sentResults,
+        };
+      case 'aiConversations':
+        return {
+          metric,
+          totalCount: snapshot.kpis.aiConversations,
+          aiConversations: snapshot.aiConversations,
+        };
+      case 'loggedCycles': {
+        const list = snapshot.users
+          .filter((u) => u.cycleCount > 0)
+          .sort((a, b) => b.cycleCount - a.cycleCount || b.eventCount - a.eventCount);
+        return { metric, totalCount: snapshot.kpis.loggedCycles, users: list };
+      }
+      case 'loggedEvents': {
+        const list = snapshot.users
+          .filter((u) => u.eventCount > 0)
+          .sort((a, b) => b.eventCount - a.eventCount || b.cycleCount - a.cycleCount);
+        return { metric, totalCount: snapshot.kpis.loggedEvents, users: list };
+      }
+    }
+  } catch (error: any) {
+    console.error(`Error fetching analytics drilldown (${metric}):`, error);
+    return { metric, error: `Greška na serveru: ${error?.message || 'Nepoznata greška.'}` };
+  }
+}
+
 // +--------------------------------+
 // |   USER DETAILS FETCHER         |
 // +--------------------------------+

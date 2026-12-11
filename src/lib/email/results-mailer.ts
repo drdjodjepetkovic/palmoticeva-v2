@@ -60,6 +60,7 @@ const EMAIL_FONT_STACK =
   "'Outfit', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
 const GOOGLE_FONTS_OUTFIT_URL =
   'https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap';
+const PREHEADER_PADDING = '&zwnj;&nbsp;'.repeat(90);
 
 const SIGN_OFF_LINE_RE =
   /^(srdačan\s+pozdrav|srdačno|srdačni\s+pozdravi|s\s+poštovanjem|lep\s+pozdrav|topli\s+pozdravi|pozdrav|срдачан\s+поздрав|срдачно|с\s+поштовањем|warm\s+regards|best\s+regards|kind\s+regards|с\s+уважением)[,!.\s]*$/i;
@@ -90,6 +91,10 @@ function escapeHtml(value: string): string {
 
 function stripHeaderBreaks(value: string): string {
   return value.replace(/[\r\n]+/g, ' ').trim();
+}
+
+function buildHiddenPreheaderHtml(text: string): string {
+  return `<div style="display:none;font-size:1px;line-height:1px;max-height:0px;max-width:0px;opacity:0;overflow:hidden;mso-hide:all;color:#EEF3F8;">${escapeHtml(text)}&nbsp;${PREHEADER_PADDING}</div>`;
 }
 
 function formatEmailNoAutoLink(email: string): string {
@@ -292,9 +297,8 @@ function getLocalizedLabels(
   if (language === 'en') {
     return {
       htmlLang: 'en',
-      subject: pluralFiles
-        ? 'Your medical reports are ready · Palmotićeva Clinic'
-        : 'Your medical report is ready · Palmotićeva Clinic',
+      subject: 'Documentation — Palmotićeva',
+      preheader: 'You have a new message from Palmotićeva Clinic. Open for details.',
       greeting: firstName ? `Dear ${firstName},` : 'Dear Patient,',
       defaultIntro: pluralFiles
         ? 'Please find the original PDF medical reports from Palmotićeva Gynecology Clinic attached.'
@@ -336,9 +340,8 @@ function getLocalizedLabels(
   if (language === 'ru') {
     return {
       htmlLang: 'ru',
-      subject: pluralFiles
-        ? 'Медицинские анализы готовы · Клиника «Палмотичева»'
-        : 'Медицинский анализ готов · Клиника «Палмотичева»',
+      subject: 'Документация — Палмотичева',
+      preheader: 'У вас новое сообщение из клиники «Палмотичева». Откройте для подробностей.',
       greeting: firstName ? `Уважаемая ${firstName},` : 'Уважаемая пациентка,',
       defaultIntro: pluralFiles
         ? 'Во вложении направляем оригинальные PDF-результаты анализов из гинекологической клиники «Палмотичева».'
@@ -380,9 +383,8 @@ function getLocalizedLabels(
   if (language === 'se') {
     return {
       htmlLang: 'sr',
-      subject: pluralFiles
-        ? 'Медицински налази су спремни · Ординација Палмотићева'
-        : 'Медицински налаз је спреман · Ординација Палмотићева',
+      subject: 'Документација — Палмотићева',
+      preheader: 'Имате нову поруку из ординације Палмотићева. Отворите за детаље.',
       greeting: firstName ? `Поштована ${firstName},` : 'Поштована,',
       defaultIntro: pluralFiles
         ? 'У прилогу достављамо оригиналне PDF налазе из гинеколошке ординације Палмотићева.'
@@ -423,9 +425,8 @@ function getLocalizedLabels(
 
   return {
     htmlLang: 'sr',
-    subject: pluralFiles
-      ? 'Medicinski nalazi su spremni · Ordinacija Palmotićeva'
-      : 'Medicinski nalaz je spreman · Ordinacija Palmotićeva',
+    subject: 'Dokumentacija — Palmotićeva',
+    preheader: 'Imate novu poruku iz ordinacije Palmotićeva. Otvorite za detalje.',
     greeting: firstName ? `Poštovana ${firstName},` : 'Poštovana,',
     defaultIntro: pluralFiles
       ? 'U prilogu dostavljamo originalne PDF nalaze iz ginekološke ordinacije Palmotićeva.'
@@ -786,6 +787,7 @@ export function buildResultsEmailContent(params: {
   </style>
 </head>
 <body style="margin:0;padding:0;background-color:#EEF3F8;font-family:${EMAIL_FONT_STACK};color:#1E293B;-webkit-font-smoothing:antialiased;">
+  ${buildHiddenPreheaderHtml(labels.preheader)}
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#EEF3F8" style="background-color:#EEF3F8;padding:28px 14px;font-family:${EMAIL_FONT_STACK};">
     <tr>
       <td align="center">
