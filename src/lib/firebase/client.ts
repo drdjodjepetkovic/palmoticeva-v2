@@ -115,12 +115,58 @@ export function isIosStandalonePwa(): boolean {
 }
 
 export const AUTH_REDIRECT_PENDING_KEY = 'palm_auth_redirect_pending';
+export const AUTH_REDIRECT_TTL_MS = 10 * 60 * 1000;
 
 function markRedirectPending() {
+  const now = String(Date.now());
   try {
-    sessionStorage.setItem(AUTH_REDIRECT_PENDING_KEY, '1');
+    sessionStorage.setItem(AUTH_REDIRECT_PENDING_KEY, now);
   } catch {
     // ignore storage errors
+  }
+  try {
+    // Also persist a short-lived timestamp in localStorage so iOS Standalone PWA
+    // still recovers the redirect even if WebKit discards sessionStorage during 2FA/app-switch.
+    localStorage.setItem(AUTH_REDIRECT_PENDING_KEY, now);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function hasPendingAuthRedirect(): boolean {
+  if (typeof window === 'undefined') return false;
+  const now = Date.now();
+  const isFresh = (raw: string | null) => {
+    if (!raw) return false;
+    if (raw === '1') return true;
+    const ts = Number(raw);
+    return Number.isFinite(ts) && ts > 0 && now - ts < AUTH_REDIRECT_TTL_MS;
+  };
+  try {
+    if (isFresh(sessionStorage.getItem(AUTH_REDIRECT_PENDING_KEY))) return true;
+  } catch {
+    // ignore
+  }
+  try {
+    const raw = localStorage.getItem(AUTH_REDIRECT_PENDING_KEY);
+    if (isFresh(raw)) return true;
+    if (raw) localStorage.removeItem(AUTH_REDIRECT_PENDING_KEY);
+  } catch {
+    // ignore
+  }
+  return false;
+}
+
+export function clearPendingAuthRedirect() {
+  try {
+    sessionStorage.removeItem(AUTH_REDIRECT_PENDING_KEY);
+  } catch {
+    // ignore
+  }
+  try {
+    localStorage.removeItem(AUTH_REDIRECT_PENDING_KEY);
+  } catch {
+    // ignore
   }
 }
 

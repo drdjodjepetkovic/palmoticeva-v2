@@ -3,7 +3,7 @@
 import { createContext, useState, useEffect, ReactNode, useContext } from 'react';
 import { onAuthStateChanged, getRedirectResult, User } from 'firebase/auth';
 import { doc, setDoc, Timestamp, onSnapshot, updateDoc, collection, addDoc } from 'firebase/firestore';
-import { auth, db, logAnalyticsEvent, AUTH_REDIRECT_PENDING_KEY } from '@/lib/firebase/client';
+import { auth, db, logAnalyticsEvent, hasPendingAuthRedirect, clearPendingAuthRedirect } from '@/lib/firebase/client';
 import { UserProfile, UserRole } from '@/types/user';
 import { requestVerification } from '@/lib/actions/admin-actions';
 import { useEventBus } from './event-bus-context';
@@ -69,21 +69,16 @@ export const AuthProviderInternal = ({ children }: { children: ReactNode }) => {
     // Resolve pending OAuth redirect login ONLY when a redirect sign-in was actually initiated.
     // Avoiding unconditional getRedirectResult() prevents Firebase from injecting a cross-origin
     // auth iframe & gapi script on every guest page load (faster mobile LCP & clean WebKit onload).
-    let hasPendingRedirect = false;
-    try {
-      hasPendingRedirect = sessionStorage.getItem(AUTH_REDIRECT_PENDING_KEY) === '1';
-      if (hasPendingRedirect) {
-        sessionStorage.removeItem(AUTH_REDIRECT_PENDING_KEY);
-      }
-    } catch {
-      // ignore storage errors
-    }
-    if (hasPendingRedirect) {
-      getRedirectResult(auth).catch((err) => {
-        if (err?.code && err.code !== 'auth/no-auth-event') {
-          console.warn('Auth redirect result error:', err.code, err.message);
-        }
-      });
+    if (hasPendingAuthRedirect()) {
+      getRedirectResult(auth)
+        .catch((err) => {
+          if (err?.code && err.code !== 'auth/no-auth-event') {
+            console.warn('Auth redirect result error:', err.code, err.message);
+          }
+        })
+        .finally(() => {
+          clearPendingAuthRedirect();
+        });
     }
 
     const unsubscribeAuth = onAuthStateChanged(auth, (firebaseUser) => {
