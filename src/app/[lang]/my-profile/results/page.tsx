@@ -19,10 +19,14 @@ import {
   ArrowRight,
   ExternalLink,
   LogIn,
+  Stethoscope,
+  Pill,
+  CalendarClock,
 } from 'lucide-react';
 import { db, isConfigured, logAnalyticsEvent, signInWithGoogle, storage } from '@/lib/firebase/client';
 import { getDownloadURL, getMetadata, listAll, ref } from 'firebase/storage';
-import { arrayUnion, doc, updateDoc } from 'firebase/firestore';
+import { arrayUnion, collection, doc, getDocs, orderBy, query, updateDoc } from 'firebase/firestore';
+import type { ResultNote } from '@/types/user';
 import { Button } from '@/components/ui/button';
 import { format } from 'date-fns';
 import { requestVerification } from '@/lib/actions/admin-actions';
@@ -234,6 +238,145 @@ function ResultsPageSkeleton() {
   );
 }
 
+const NOTE_COPY: Record<
+  LanguageCode,
+  {
+    heading: string;
+    therapyLabel: string;
+    recsLabel: string;
+    doctorNoteLabel: string;
+    followUpLabel: string;
+    approvedBy: string;
+  }
+> = {
+  'se-lat': {
+    heading: 'Mišljenje i preporuka lekara',
+    therapyLabel: 'Propisana terapija',
+    recsLabel: 'Opšte preporuke',
+    doctorNoteLabel: 'Dodatna napomena lekara',
+    followUpLabel: 'Zakazana kontrola',
+    approvedBy: 'Odobrio lekar',
+  },
+  se: {
+    heading: 'Мишљење и препорука лекара',
+    therapyLabel: 'Прописана терапија',
+    recsLabel: 'Опште препоруке',
+    doctorNoteLabel: 'Додатна напомена лекара',
+    followUpLabel: 'Заказана контрола',
+    approvedBy: 'Одобрио лекар',
+  },
+  en: {
+    heading: 'Physician Opinion & Recommendations',
+    therapyLabel: 'Prescribed Therapy',
+    recsLabel: 'General Recommendations',
+    doctorNoteLabel: 'Additional Note',
+    followUpLabel: 'Scheduled Follow-Up',
+    approvedBy: 'Approved by',
+  },
+  ru: {
+    heading: 'Заключение и рекомендации врача',
+    therapyLabel: 'Назначенная терапия',
+    recsLabel: 'Общие рекомендации',
+    doctorNoteLabel: 'Дополнительная заметка врача',
+    followUpLabel: 'Контрольный прием',
+    approvedBy: 'Врач',
+  },
+};
+
+function DoctorNoteCard({
+  note,
+  langKey,
+}: {
+  note: ResultNote;
+  langKey: LanguageCode;
+}) {
+  const copy = NOTE_COPY[langKey] || NOTE_COPY['se-lat'];
+  const approvedDate = note.approvedAt ? new Date(note.approvedAt) : null;
+  const approvedLabel =
+    approvedDate && !Number.isNaN(approvedDate.getTime())
+      ? format(approvedDate, 'dd.MM.yyyy.')
+      : '';
+  const followUpDateObj = note.followUpDate ? new Date(note.followUpDate) : null;
+  const followUpLabel =
+    followUpDateObj && !Number.isNaN(followUpDateObj.getTime())
+      ? format(followUpDateObj, 'dd.MM.yyyy. HH:mm')
+      : note.followUpDate || '';
+
+  return (
+    <div className="mt-3 rounded-xl border border-[#003561]/15 bg-white p-4 space-y-3 shadow-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#003561]/10">
+        <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-[#003561]">
+          <Stethoscope className="h-4 w-4 text-[#00A3AD] shrink-0" />
+          <span>{copy.heading}</span>
+        </div>
+        <span className="text-[11px] text-[#42474f]">
+          {note.doctorName}
+          {approvedLabel ? ` · ${approvedLabel}` : ''}
+        </span>
+      </div>
+
+      {note.approvedSummary && (
+        <p className="text-xs sm:text-sm text-[#1F2937] leading-relaxed whitespace-pre-line">
+          {note.approvedSummary}
+        </p>
+      )}
+
+      {note.medications && note.medications.length > 0 && (
+        <div className="rounded-xl bg-[#FDF4D7]/65 border border-[#F2C94C]/60 p-3 space-y-1.5">
+          <div className="flex items-center gap-1.5 text-xs font-bold text-[#003561] uppercase tracking-wide">
+            <Pill className="h-3.5 w-3.5 text-[#003561]" />
+            <span>{copy.therapyLabel}</span>
+          </div>
+          <ul className="space-y-1">
+            {note.medications.map((med, idx) => (
+              <li key={idx} className="text-xs sm:text-sm text-[#003561] leading-snug">
+                <strong className="font-semibold">• {med.name}</strong>
+                {med.dosage ? <span className="text-[#334155]"> — {med.dosage}</span> : null}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {note.recommendations && note.recommendations.length > 0 && (
+        <div className="space-y-1.5">
+          <p className="text-[11px] font-bold uppercase tracking-wide text-[#003561]/75">
+            {copy.recsLabel}
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {note.recommendations.map((rec, idx) => (
+              <span
+                key={idx}
+                className="inline-flex items-center rounded-full bg-[#EAF3F8] text-[#003561] px-2.5 py-1 text-xs font-medium"
+              >
+                {rec}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {note.doctorNote && (
+        <div className="rounded-lg bg-[#F2F6FA] px-3 py-2 text-xs sm:text-sm text-[#334155] whitespace-pre-line">
+          <span className="block text-[11px] font-semibold text-[#003561] mb-0.5">
+            {copy.doctorNoteLabel}:
+          </span>
+          {note.doctorNote}
+        </div>
+      )}
+
+      {followUpLabel && (
+        <div className="flex items-center gap-2 rounded-lg bg-[#EAF3F8]/80 px-3 py-2 text-xs font-semibold text-[#003561]">
+          <CalendarClock className="h-4 w-4 text-[#00A3AD] shrink-0" />
+          <span>
+            {copy.followUpLabel}: {followUpLabel}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function MyResultsPage() {
   const { user, userProfile, role, loading } = useAuth();
   const { language } = useLanguage();
@@ -241,6 +384,7 @@ export default function MyResultsPage() {
   const { content, loading: contentLoading } = useContent(contentIds);
 
   const [files, setFiles] = useState<UserFile[]>([]);
+  const [resultNotes, setResultNotes] = useState<ResultNote[]>([]);
   const [isLoadingFiles, setIsLoadingFiles] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [activeCategory, setActiveCategory] = useState<ResultCategory>('all');
@@ -276,40 +420,62 @@ export default function MyResultsPage() {
     setIsLoadingFiles(true);
     setError(null);
     const userFolderRef = ref(storage, `files/${user.uid}`);
-    listAll(userFolderRef)
-      .then(async (res) => {
+    const notesQuery = query(
+      collection(db, 'users', user.uid, 'resultNotes'),
+      orderBy('approvedAt', 'desc')
+    );
+
+    const loadNotesPromise = getDocs(notesQuery)
+      .then((snap) =>
+        snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<ResultNote, 'id'>),
+        }))
+      )
+      .catch((notesErr) => {
+        console.warn('Result notes fetch skipped:', notesErr?.code || notesErr);
+        return [] as ResultNote[];
+      });
+
+    Promise.all([
+      listAll(userFolderRef)
+        .then(async (res) => {
+          if (res.items.length === 0) return [] as UserFile[];
+          const loaded = await Promise.all(
+            res.items.map(async (itemRef) => {
+              const [url, metadata] = await Promise.all([
+                getDownloadURL(itemRef),
+                getMetadata(itemRef),
+              ]);
+              return {
+                name: itemRef.name,
+                url,
+                size: metadata.size,
+                updatedAt: metadata.updated,
+                category: detectCategory(itemRef.name, metadata.customMetadata?.category),
+              };
+            })
+          );
+          loaded.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+          return loaded;
+        })
+        .catch((err: { code?: string; message?: string }) => {
+          if (err?.code === 'storage/object-not-found') {
+            return [] as UserFile[];
+          }
+          throw err;
+        }),
+      loadNotesPromise,
+    ])
+      .then(([loadedFiles, loadedNotes]) => {
         if (cancelled) return;
-        if (res.items.length === 0) {
-          setFiles([]);
-          return;
-        }
-        const loaded = await Promise.all(
-          res.items.map(async (itemRef) => {
-            const [url, metadata] = await Promise.all([
-              getDownloadURL(itemRef),
-              getMetadata(itemRef),
-            ]);
-            return {
-              name: itemRef.name,
-              url,
-              size: metadata.size,
-              updatedAt: metadata.updated,
-              category: detectCategory(itemRef.name, metadata.customMetadata?.category),
-            };
-          })
-        );
-        if (cancelled) return;
-        loaded.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
-        setFiles(loaded);
+        setFiles(loadedFiles);
+        setResultNotes(loadedNotes);
       })
       .catch((err: { code?: string; message?: string }) => {
         if (cancelled) return;
-        if (err?.code === 'storage/object-not-found') {
-          setFiles([]);
-        } else {
-          console.error('Error fetching user files:', err);
-          setError(`${lockCopy.fetchErrorPrefix} ${err?.message || ''}`.trim());
-        }
+        console.error('Error fetching user files:', err);
+        setError(`${lockCopy.fetchErrorPrefix} ${err?.message || ''}`.trim());
       })
       .finally(() => {
         if (!cancelled) setIsLoadingFiles(false);
@@ -552,81 +718,90 @@ export default function MyResultsPage() {
                       <div className="space-y-3">
                         {filteredFiles.map((file) => {
                           const isNew = !seenSet.has(file.name);
+                          const matchedNote = resultNotes.find(
+                            (n) => Array.isArray(n.fileNames) && n.fileNames.includes(file.name)
+                          );
                           return (
                             <div
                               key={file.name}
-                              className="rounded-xl border border-[#003561]/10 bg-[#F2F6FA]/60 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                              className="rounded-xl border border-[#003561]/10 bg-[#F2F6FA]/60 p-3.5 sm:p-4"
                             >
-                              <div className="flex items-start gap-3 min-w-0">
-                                <div className="h-10 w-10 rounded-xl bg-[#FDF4D7] text-[#003561] flex items-center justify-center shrink-0">
-                                  <FileText className="h-5 w-5" />
-                                </div>
-                                <div className="min-w-0">
-                                  <div className="flex flex-wrap items-center gap-1.5 mb-1">
-                                    <span className="rounded-full bg-[#003561]/10 text-[#003561] px-2 py-0.5 text-[10px] font-semibold">
-                                      {catLabels[file.category]}
-                                    </span>
-                                    {isNew && (
-                                      <span className="rounded-full bg-[#00A3AD] text-white px-2 py-0.5 text-[10px] font-bold">
-                                        {lockCopy.newBadge}
-                                      </span>
-                                    )}
+                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                <div className="flex items-start gap-3 min-w-0">
+                                  <div className="h-10 w-10 rounded-xl bg-[#FDF4D7] text-[#003561] flex items-center justify-center shrink-0">
+                                    <FileText className="h-5 w-5" />
                                   </div>
-                                  <p className="font-semibold text-sm text-[#003561] break-all leading-snug">
-                                    {file.name}
-                                  </p>
-                                  <p className="text-xs text-[#42474f] mt-0.5">
-                                    {format(new Date(file.updatedAt), 'dd.MM.yyyy.')} ·{' '}
-                                    {formatBytes(file.size)}
-                                  </p>
+                                  <div className="min-w-0">
+                                    <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                                      <span className="rounded-full bg-[#003561]/10 text-[#003561] px-2 py-0.5 text-[10px] font-semibold">
+                                        {catLabels[file.category]}
+                                      </span>
+                                      {isNew && (
+                                        <span className="rounded-full bg-[#00A3AD] text-white px-2 py-0.5 text-[10px] font-bold">
+                                          {lockCopy.newBadge}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <p className="font-semibold text-sm text-[#003561] break-all leading-snug">
+                                      {file.name}
+                                    </p>
+                                    <p className="text-xs text-[#42474f] mt-0.5">
+                                      {format(new Date(file.updatedAt), 'dd.MM.yyyy.')} ·{' '}
+                                      {formatBytes(file.size)}
+                                    </p>
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <Button
+                                    asChild
+                                    size="sm"
+                                    className="rounded-xl h-9 text-xs"
+                                    onClick={() => markFileSeen(file.name)}
+                                  >
+                                    <a
+                                      href={file.url}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="no-underline"
+                                    >
+                                      <ExternalLink className="h-3.5 w-3.5 mr-1.5" />
+                                      {lockCopy.openBtn}
+                                    </a>
+                                  </Button>
+                                  <Button
+                                    asChild
+                                    size="icon"
+                                    variant="outline"
+                                    className="rounded-xl h-9 w-9"
+                                    onClick={() => markFileSeen(file.name)}
+                                  >
+                                    <a
+                                      href={file.url}
+                                      download={file.name}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      aria-label={lockCopy.downloadAria}
+                                    >
+                                      <Download className="h-4 w-4" />
+                                    </a>
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="icon"
+                                    variant="outline"
+                                    className="rounded-xl h-9 w-9"
+                                    onClick={() => handleShareFile(file)}
+                                    aria-label={lockCopy.shareAria}
+                                  >
+                                    <Share2 className="h-4 w-4" />
+                                  </Button>
                                 </div>
                               </div>
 
-                              <div className="flex items-center gap-2 shrink-0">
-                                <Button
-                                  asChild
-                                  size="sm"
-                                  className="rounded-xl h-9 text-xs"
-                                  onClick={() => markFileSeen(file.name)}
-                                >
-                                  <a
-                                    href={file.url}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="no-underline"
-                                  >
-                                    <ExternalLink className="h-3.5 w-3.5 mr-1.5" />
-                                    {lockCopy.openBtn}
-                                  </a>
-                                </Button>
-                                <Button
-                                  asChild
-                                  size="icon"
-                                  variant="outline"
-                                  className="rounded-xl h-9 w-9"
-                                  onClick={() => markFileSeen(file.name)}
-                                >
-                                  <a
-                                    href={file.url}
-                                    download={file.name}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    aria-label={lockCopy.downloadAria}
-                                  >
-                                    <Download className="h-4 w-4" />
-                                  </a>
-                                </Button>
-                                <Button
-                                  type="button"
-                                  size="icon"
-                                  variant="outline"
-                                  className="rounded-xl h-9 w-9"
-                                  onClick={() => handleShareFile(file)}
-                                  aria-label={lockCopy.shareAria}
-                                >
-                                  <Share2 className="h-4 w-4" />
-                                </Button>
-                              </div>
+                              {matchedNote && (
+                                <DoctorNoteCard note={matchedNote} langKey={langKey} />
+                              )}
                             </div>
                           );
                         })}

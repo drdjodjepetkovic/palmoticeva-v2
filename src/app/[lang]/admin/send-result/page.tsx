@@ -16,13 +16,14 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
 import {
-  searchUsers,
+  searchAllPatientsForAdmin,
   getSendResultDashboardMeta,
   type SendResultDashboardMeta,
   type SentResultLogEntry,
 } from '@/lib/actions/admin-actions';
-import type { UserProfile } from '@/types/user';
+import type { CrossRefPatientMatch } from '@/lib/results/patient-crossref';
 import { format } from 'date-fns';
 import {
   AlertTriangle,
@@ -120,12 +121,13 @@ function SendResultInner() {
   const [meta, setMeta] = useState<SendResultDashboardMeta | null>(null);
   const [loadingMeta, setLoadingMeta] = useState(true);
 
-  // Recipient selection (either matched Palm+ user OR manual email for Option B)
-  const [selectedUser, setSelectedUser] = useState<UserProfile | null>(null);
+  // Recipient selection (cross-referenced across Palm+ users AND 19.976 live clinic charts)
+  const [selectedMatch, setSelectedMatch] = useState<CrossRefPatientMatch | null>(null);
   const [recipientEmail, setRecipientEmail] = useState('');
   const [recipientName, setRecipientName] = useState('');
+  const [doctorComment, setDoctorComment] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
-  const [searchResults, setSearchResults] = useState<UserProfile[]>([]);
+  const [searchResults, setSearchResults] = useState<CrossRefPatientMatch[]>([]);
   const [isSearching, startSearchTransition] = useTransition();
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -166,13 +168,17 @@ function SendResultInner() {
         setEmailLang(qpLang);
       }
       if (qpUid) {
-        setSelectedUser({
-          uid: qpUid,
-          email: qpEmail || null,
-          displayName: qpName || null,
-          photoURL: null,
-          role: (qpRole as UserProfile['role']) || 'authenticated',
-          createdAt: '',
+        setSelectedMatch({
+          key: `uid:${qpUid}`,
+          fullName: qpName || qpEmail || 'Korisnica',
+          email: qpEmail || '',
+          phone: '',
+          dob: '',
+          chartId: null,
+          palmUid: qpUid,
+          palmRole: (qpRole as CrossRefPatientMatch['palmRole']) || 'authenticated',
+          preferredLanguage: qpLang || null,
+          source: 'palm_plus',
         });
       }
     }
@@ -217,20 +223,20 @@ function SendResultInner() {
       startSearchTransition(async () => {
         if (!user) return;
         const idToken = await user.getIdToken();
-        const res = await searchUsers(idToken, cleaned);
-        if (res.users) {
-          setSearchResults(res.users);
+        const res = await searchAllPatientsForAdmin(idToken, cleaned);
+        if (res.matches) {
+          setSearchResults(res.matches);
         }
       });
     }, 220);
   };
 
-  const handleSelectUser = (u: UserProfile) => {
-    setSelectedUser(u);
-    setRecipientEmail(u.email || '');
-    setRecipientName(u.displayName || '');
-    if (u.preferredLanguage === 'en' || u.preferredLanguage === 'ru') {
-      setEmailLang(u.preferredLanguage);
+  const handleSelectMatch = (m: CrossRefPatientMatch) => {
+    setSelectedMatch(m);
+    setRecipientEmail(m.email || '');
+    setRecipientName(m.fullName || '');
+    if (m.preferredLanguage === 'en' || m.preferredLanguage === 'ru') {
+      setEmailLang(m.preferredLanguage);
     } else {
       setEmailLang('se-lat');
     }
@@ -239,8 +245,8 @@ function SendResultInner() {
     setLastResult(null);
   };
 
-  const handleClearSelectedUser = () => {
-    setSelectedUser(null);
+  const handleClearSelectedMatch = () => {
+    setSelectedMatch(null);
     setRecipientEmail('');
     setRecipientName('');
     setLastResult(null);
@@ -333,8 +339,19 @@ function SendResultInner() {
       if (recipientName.trim()) {
         formData.append('recipientName', recipientName.trim());
       }
-      if (selectedUser?.uid) {
-        formData.append('targetUid', selectedUser.uid);
+      if (selectedMatch?.palmUid) {
+        formData.append('targetUid', selectedMatch.palmUid);
+      }
+      if (doctorComment.trim()) {
+        formData.append(
+          'approvedNoteJson',
+          JSON.stringify({
+            approvedSummary: doctorComment.trim(),
+            recommendations: [],
+            medications: [],
+            doctorName: 'Dr Đorđe Petković',
+          })
+        );
       }
       formData.append('category', category);
       formData.append('language', emailLang);
@@ -365,6 +382,7 @@ function SendResultInner() {
 
       setLastResult(payload);
       setFiles([]);
+      setDoctorComment('');
       if (fileInputRef.current) fileInputRef.current.value = '';
 
       if (payload.emailStatus === 'sent') {
@@ -403,9 +421,10 @@ function SendResultInner() {
   };
 
   const resetForNextPatient = () => {
-    setSelectedUser(null);
+    setSelectedMatch(null);
     setRecipientEmail('');
     setRecipientName('');
+    setDoctorComment('');
     setFiles([]);
     setCategory('auto');
     setEmailLang('se-lat');
@@ -549,50 +568,79 @@ function SendResultInner() {
                 <FileUp className="h-5 w-5 text-[#00A3AD]" />
                 1. Primalac nalaza
               </CardTitle>
-              <CardDescription>
-                Pronađite pacijentkinju u <strong>Palm +</strong> ili jednostavno unesite njenu email adresu (ako još nema nalog, čekaće je automatska verifikacija).
-              </CardDescription>
+            <CardDescription>
+              Pretraga istovremeno pretražuje <strong>Palm + korisnice</strong> i svih <strong>19.976 kartona ordinacije</strong> (samo čitanje) — ili unesite email ručno.
+            </CardDescription>
             </CardHeader>
             <CardContent className="space-y-5">
-              {selectedUser ? (
-                <div className="rounded-xl border border-[#00A3AD]/35 bg-[#EAF3F8]/70 p-4 flex items-start justify-between gap-3">
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-semibold text-[#003561] text-base">
-                        {selectedUser.displayName || 'Korisnica bez imena'}
-                      </span>
-                      <Badge className="bg-[#003561] text-white text-[11px]">
-                        <ShieldCheck className="h-3 w-3 mr-1" />
-                        Ima Palm + nalog
-                      </Badge>
-                      {selectedUser.role === 'authenticated' && (
-                        <Badge variant="outline" className="border-emerald-500 text-emerald-800 bg-emerald-50 text-[11px]">
-                          Biće automatski verifikovana
-                        </Badge>
-                      )}
+              {selectedMatch ? (
+                <div className="space-y-3">
+                  <div className="rounded-xl border border-[#00A3AD]/35 bg-[#EAF3F8]/70 p-4 flex items-start justify-between gap-3">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-semibold text-[#003561] text-base">
+                          {selectedMatch.fullName}
+                        </span>
+                        {selectedMatch.chartId && (
+                          <Badge variant="outline" className="border-[#003561]/30 bg-white text-[#003561] text-[11px]">
+                            Karton #{selectedMatch.chartId}
+                          </Badge>
+                        )}
+                        {selectedMatch.palmUid ? (
+                          <Badge className="bg-[#003561] text-white text-[11px]">
+                            <ShieldCheck className="h-3 w-3 mr-1" />
+                            Ima Palm + nalog
+                          </Badge>
+                        ) : (
+                          <Badge variant="outline" className="border-amber-400 bg-amber-50 text-amber-900 text-[11px]">
+                            Samo karton (Opcija B)
+                          </Badge>
+                        )}
+                        {selectedMatch.palmRole === 'authenticated' && (
+                          <Badge variant="outline" className="border-emerald-500 text-emerald-800 bg-emerald-50 text-[11px]">
+                            Biće automatski verifikovana
+                          </Badge>
+                        )}
+                      </div>
+                      <p className="text-sm text-[#334155] break-all">
+                        {selectedMatch.email || 'Nema upisan email u kartonu — unesite ispod'}
+                        {selectedMatch.phone ? ` · ${selectedMatch.phone}` : ''}
+                        {selectedMatch.dob ? ` · rođ. ${selectedMatch.dob}` : ''}
+                      </p>
                     </div>
-                    <p className="text-sm text-[#334155] break-all">
-                      {selectedUser.email || 'Bez emaila'}
-                      {selectedUser.phone ? ` · ${selectedUser.phone}` : ''}
-                    </p>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      onClick={handleClearSelectedMatch}
+                      title="Promeni pacijentkinju"
+                      className="shrink-0"
+                    >
+                      <X className="h-4 w-4" />
+                    </Button>
                   </div>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    onClick={handleClearSelectedUser}
-                    title="Promeni pacijentkinju"
-                    className="shrink-0"
-                  >
-                    <X className="h-4 w-4" />
-                  </Button>
+                  {!selectedMatch.email && (
+                    <div className="space-y-1.5">
+                      <Label htmlFor="selected-missing-email" className="text-xs font-semibold text-[#003561]">
+                        Unesite email pacijentkinje za slanje *
+                      </Label>
+                      <Input
+                        id="selected-missing-email"
+                        type="email"
+                        value={recipientEmail}
+                        onChange={(e) => setRecipientEmail(e.target.value)}
+                        placeholder="npr. ana.petrovic@gmail.com"
+                        className="h-11 text-base"
+                      />
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="space-y-4">
-                  {/* Search existing Palm+ patients */}
+                  {/* Search existing Palm+ patients & 19.976 clinic charts */}
                   <div className="space-y-2">
                     <Label htmlFor="patient-search" className="text-xs font-semibold uppercase tracking-wide text-[#003561]/75">
-                      Pretraga postojećih Palm + korisnica
+                      Pretraga kartoteke ordinacije (19.976 kartona) i Palm + korisnica
                     </Label>
                     <div className="relative">
                       <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
@@ -603,7 +651,7 @@ function SendResultInner() {
                           setSearchQuery(e.target.value);
                           runSearch(e.target.value);
                         }}
-                        placeholder="Ukucajte ime, prezime, email ili telefon..."
+                        placeholder="Ime, prezime, broj kartona, email ili telefon..."
                         className="pl-9 h-11 text-base"
                       />
                       {isSearching && (
@@ -611,32 +659,38 @@ function SendResultInner() {
                       )}
                     </div>
                     {searchResults.length > 0 && (
-                      <div className="border rounded-xl max-h-60 overflow-y-auto bg-white shadow-sm divide-y">
-                        {searchResults.map((u) => (
+                      <div className="border rounded-xl max-h-64 overflow-y-auto bg-white shadow-sm divide-y">
+                        {searchResults.map((m) => (
                           <button
-                            key={u.uid}
+                            key={m.key}
                             type="button"
-                            onClick={() => handleSelectUser(u)}
+                            onClick={() => handleSelectMatch(m)}
                             className="w-full text-left flex items-center justify-between gap-3 p-3 hover:bg-[#EAF3F8]/60 transition-colors"
                           >
                             <div className="min-w-0">
-                              <div className="font-semibold text-sm text-[#003561] truncate">
-                                {u.displayName || 'Bez imena'}
+                              <div className="font-semibold text-sm text-[#003561] truncate flex items-center gap-1.5">
+                                <span className="truncate">{m.fullName}</span>
+                                {m.chartId && (
+                                  <span className="text-[11px] font-normal text-muted-foreground shrink-0">
+                                    #{m.chartId}
+                                  </span>
+                                )}
                               </div>
                               <div className="text-xs text-muted-foreground truncate">
-                                {u.email || 'Bez emaila'}
-                                {u.phone ? ` · ${u.phone}` : ''}
+                                {m.email || 'Bez emaila u kartonu'}
+                                {m.phone ? ` · ${m.phone}` : ''}
+                                {m.dob ? ` · ${m.dob}` : ''}
                               </div>
                             </div>
                             <Badge
-                              variant={u.role === 'verified' || u.role === 'admin' ? 'default' : 'outline'}
+                              variant={m.palmUid ? 'default' : 'outline'}
                               className="shrink-0 text-[11px]"
                             >
-                              {u.role === 'admin'
-                                ? 'Admin'
-                                : u.role === 'verified'
-                                ? 'Verifikovana'
-                                : 'Ulogovana'}
+                              {m.source === 'both'
+                                ? 'Karton + Palm +'
+                                : m.palmUid
+                                ? 'Palm +'
+                                : 'Karton'}
                             </Badge>
                           </button>
                         ))}
@@ -644,7 +698,7 @@ function SendResultInner() {
                     )}
                     {!isSearching && searchQuery.trim().length >= 2 && searchResults.length === 0 && (
                       <p className="text-xs text-muted-foreground">
-                        Nema korisnice u Palm + za „{searchQuery.trim()}“ — unesite njen email ispod za automatsku pripremu naloga (Opcija B).
+                        Nema poklapanja za „{searchQuery.trim()}“ — unesite email ispod (Opcija B).
                       </p>
                     )}
                   </div>
@@ -839,6 +893,19 @@ function SendResultInner() {
                     </p>
                   )}
                 </div>
+                {/* Optional Doctor Comment */}
+                <div className="space-y-1.5 pt-2">
+                  <Label htmlFor="doctor-comment" className="text-xs font-semibold uppercase tracking-wide text-[#003561]/75">
+                    Mišljenje / preporuka lekara (opciono — prikazuje se ispod PDF-a u Moji nalazi)
+                  </Label>
+                  <Textarea
+                    id="doctor-comment"
+                    value={doctorComment}
+                    onChange={(e) => setDoctorComment(e.target.value)}
+                    placeholder="Npr. Nalaz je uredan. Redovna godišnja kontrola..."
+                    className="min-h-[84px] text-base"
+                  />
+                </div>
               </div>
 
               <Separator />
@@ -1004,6 +1071,16 @@ function SendResultInner() {
                         </div>
 
                         <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                          {log.source === 'medicinski-analizator' && (
+                            <Badge variant="outline" className="border-indigo-300 bg-indigo-50 text-indigo-800 text-[11px]">
+                              Analizator
+                            </Badge>
+                          )}
+                          {log.noteSaved && (
+                            <Badge variant="outline" className="border-[#F2C94C] bg-[#FDF4D7] text-[#003561] text-[11px]">
+                              + Preporuka
+                            </Badge>
+                          )}
                           {log.deliveryMode === 'portal_and_email' ? (
                             <Badge variant="outline" className="border-[#003561]/30 bg-white text-[#003561] text-[11px]">
                               Palm +

@@ -7,6 +7,10 @@ import { requireAdmin, requireAuth } from '@/lib/auth/server-auth';
 import { checkLateCyclesAndNotify, type CronCheckResult } from '@/lib/actions/cron-actions';
 import { getResultsSmtpUser, isResultsMailerConfigured } from '@/lib/email/results-mailer';
 import {
+  searchCrossReferencedPatients,
+  type CrossRefPatientMatch,
+} from '@/lib/results/patient-crossref';
+import {
   RESULT_STORAGE_BUCKET,
   detectResultCategory,
   type ResultCategoryKey,
@@ -1131,11 +1135,13 @@ export type SentResultLogEntry = {
   recipientName: string | null;
   targetUid: string | null;
   deliveryMode: 'portal_and_email' | 'preupload_and_email';
+  source: 'medicinski-analizator' | 'admin-send-result';
   fileNames: string[];
   categories: ResultCategoryKey[];
   totalBytes: number;
   autoVerified: boolean;
   papaDateUpdated: boolean;
+  noteSaved: boolean;
   pushSentCount: number;
   emailStatus: 'sent' | 'skipped' | 'not_configured' | 'failed';
   emailError: string | null;
@@ -1145,10 +1151,27 @@ export type SentResultLogEntry = {
 
 export type SendResultDashboardMeta = {
   mailerConfigured: boolean;
+  mailerViaBridge: boolean;
   senderEmail: string;
   recentLogs: SentResultLogEntry[];
   pendingPreverifiedCount: number;
 };
+
+export async function searchAllPatientsForAdmin(
+  idToken: string,
+  searchTerm: string
+): Promise<{ matches?: CrossRefPatientMatch[]; error?: string }> {
+  try {
+    await requireAdmin(idToken);
+    const cleaned = searchTerm.trim();
+    if (cleaned.length < 2) return { matches: [] };
+    const matches = await searchCrossReferencedPatients({ q: cleaned, limit: 15 });
+    return { matches };
+  } catch (error: any) {
+    console.error('Error cross-referencing patients:', error);
+    return { error: `Greška pri pretrazi kartoteke: ${error?.message || 'Nepoznata greška'}` };
+  }
+}
 
 export async function getSendResultDashboardMeta(
   idToken: string
@@ -1170,6 +1193,8 @@ export async function getSendResultDashboardMeta(
       const d = docSnap.data() || {};
       const email = String(d.recipientEmail || '').toLowerCase();
       const mode = d.deliveryMode === 'preupload_and_email' ? 'preupload_and_email' : 'portal_and_email';
+      const source =
+        d.source === 'medicinski-analizator' ? 'medicinski-analizator' : 'admin-send-result';
       return {
         id: docSnap.id,
         sentAt: safeToIso(d.sentAt, new Date().toISOString()),
@@ -1177,11 +1202,13 @@ export async function getSendResultDashboardMeta(
         recipientName: typeof d.recipientName === 'string' ? d.recipientName : null,
         targetUid: typeof d.targetUid === 'string' ? d.targetUid : null,
         deliveryMode: mode,
+        source,
         fileNames: Array.isArray(d.fileNames) ? d.fileNames.map(String) : [],
         categories: Array.isArray(d.categories) ? (d.categories as ResultCategoryKey[]) : [],
         totalBytes: typeof d.totalBytes === 'number' ? d.totalBytes : 0,
         autoVerified: Boolean(d.autoVerified),
         papaDateUpdated: Boolean(d.papaDateUpdated),
+        noteSaved: Boolean(d.noteSaved),
         pushSentCount: typeof d.pushSentCount === 'number' ? d.pushSentCount : 0,
         emailStatus:
           d.emailStatus === 'sent' ||
@@ -1196,10 +1223,17 @@ export async function getSendResultDashboardMeta(
       };
     });
 
+    const mailerViaBridge = Boolean(
+      (process.env.ANALYZER_BRIDGE_URL || '').trim() &&
+        (process.env.PALM_BRIDGE_SECRET || '').trim().length >= 16
+    );
+    const smtpConfigured = isResultsMailerConfigured();
+
     return {
       data: {
-        mailerConfigured: isResultsMailerConfigured(),
-        senderEmail: getResultsSmtpUser(),
+        mailerConfigured: mailerViaBridge || smtpConfigured,
+        mailerViaBridge,
+        senderEmail: mailerViaBridge ? 'ordinacija@palmoticeva.com' : getResultsSmtpUser(),
         recentLogs,
         pendingPreverifiedCount: preverifiedSnap.size,
       },
