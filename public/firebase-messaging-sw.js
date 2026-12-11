@@ -58,18 +58,27 @@ self.addEventListener("notificationclick", (event) => {
   const targetUrl = new URL(rawLink, self.location.origin).href;
 
   event.waitUntil(
-    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientList) => {
+    (async () => {
+      const clientList = await self.clients.matchAll({
+        type: "window",
+        includeUncontrolled: true,
+      });
       for (const client of clientList) {
         if ("focus" in client) {
           if ("navigate" in client && client.url !== targetUrl) {
-            client.navigate(targetUrl).catch(() => {});
+            try {
+              await client.navigate(targetUrl);
+            } catch {
+              // ignore unsupported navigate errors
+            }
           }
-          return client.focus();
+          await client.focus();
+          return;
         }
       }
       if (self.clients.openWindow) {
-        return self.clients.openWindow(targetUrl);
+        await self.clients.openWindow(targetUrl);
       }
-    })
+    })()
   );
 });

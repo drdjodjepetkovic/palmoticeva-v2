@@ -142,6 +142,7 @@ interface ClinicIndexCache {
 
 let indexCache: ClinicIndexCache | null = null;
 let inflightLoad: Promise<ClinicIndexCache | null> | null = null;
+let inflightDelta: Promise<void> | null = null;
 
 function rebuildEmailMap(recordsByChartId: Map<string, ClinicPatientRecord>): Map<string, ClinicPatientRecord[]> {
   const byEmail = new Map<string, ClinicPatientRecord[]>();
@@ -219,9 +220,23 @@ async function getClinicIndex(): Promise<ClinicIndexCache | null> {
   const now = Date.now();
   if (indexCache && now - indexCache.loadedAt < SNAPSHOT_TTL_MS) {
     if (now - indexCache.deltaSyncedAt >= LIVE_DELTA_TTL_MS) {
-      indexCache.deltaSyncedAt = now;
-      await overlayRecentLiveUpdates(indexCache.recordsByChartId);
-      indexCache.byEmail = rebuildEmailMap(indexCache.recordsByChartId);
+      if (!inflightDelta) {
+        const snapshotCache = indexCache;
+        inflightDelta = (async () => {
+          try {
+            // Clone map so concurrent readers never iterate while updates are being merged
+            const nextRecords = new Map(snapshotCache.recordsByChartId);
+            await overlayRecentLiveUpdates(nextRecords);
+            const nextByEmail = rebuildEmailMap(nextRecords);
+            snapshotCache.recordsByChartId = nextRecords;
+            snapshotCache.byEmail = nextByEmail;
+            snapshotCache.deltaSyncedAt = Date.now();
+          } finally {
+            inflightDelta = null;
+          }
+        })();
+      }
+      await inflightDelta;
     }
     return indexCache;
   }

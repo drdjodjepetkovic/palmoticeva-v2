@@ -41,8 +41,8 @@ import type { Locale } from 'date-fns';
 import { useState, useEffect, useMemo, useRef, Suspense } from "react";
 import { useAuth } from "@/hooks/use-auth";
 import { db, isConfigured, logAnalyticsEvent, signInWithGoogle } from '@/lib/firebase/client';
-import { updateEmail } from 'firebase/auth';
 import { doc, updateDoc } from 'firebase/firestore';
+import { EmailLinkSignIn } from '@/components/auth/email-link-signin';
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useEventBus } from "@/context/event-bus-context";
 import { UserEventType } from "@/lib/events";
@@ -451,8 +451,7 @@ function AppointmentsPageContent() {
     setSelectedChips([]);
   };
 
-  const handleSignIn = async (isExistingPatient: boolean = false) => {
-    setPostSubmitState('idle');
+  const persistPendingProfileData = (isExistingPatient: boolean) => {
     if (latestFormData) {
       localStorage.setItem(
         'pending_user_data',
@@ -466,6 +465,11 @@ function AppointmentsPageContent() {
     if (isExistingPatient) {
       localStorage.setItem('pending_verification_request', 'true');
     }
+  };
+
+  const handleSignIn = async (isExistingPatient: boolean = false) => {
+    setPostSubmitState('idle');
+    persistPendingProfileData(isExistingPatient);
 
     try {
       await signInWithGoogle();
@@ -484,32 +488,14 @@ function AppointmentsPageContent() {
 
     const trimmedName = latestFormData.fullName?.trim();
     const trimmedPhone = latestFormData.phone?.trim();
-    const trimmedEmail = latestFormData.email?.trim();
-    const currentEmail = (userProfile?.email || user.email || '').trim();
 
-    const firestoreUpdates: { displayName?: string; email?: string; phone?: string } = {};
+    // P0 PHI protection: NEVER write `email` to users/{uid} from client (locked by firestore.rules)
+    const firestoreUpdates: { displayName?: string; phone?: string } = {};
     if (trimmedName && trimmedName !== (userProfile?.displayName || '').trim()) {
       firestoreUpdates.displayName = trimmedName;
     }
     if (trimmedPhone && trimmedPhone !== (userProfile?.phone || '').trim()) {
       firestoreUpdates.phone = trimmedPhone;
-    }
-
-    const emailChanged =
-      Boolean(trimmedEmail) && trimmedEmail!.toLowerCase() !== currentEmail.toLowerCase();
-
-    let emailWarning: string | null = null;
-    if (emailChanged && trimmedEmail) {
-      try {
-        await updateEmail(user, trimmedEmail);
-        firestoreUpdates.email = trimmedEmail;
-      } catch (err: any) {
-        console.warn('Email update skipped/rejected by Auth:', err?.code);
-        emailWarning =
-          err?.code === 'auth/requires-recent-login'
-            ? copy.reauthEmailNote
-            : copy.emailUpdateSkippedNote;
-      }
     }
 
     if (Object.keys(firestoreUpdates).length > 0) {
@@ -518,7 +504,7 @@ function AppointmentsPageContent() {
         await updateDoc(userDocRef, firestoreUpdates);
         toast({
           title: T('toast_profile_updated_title'),
-          description: emailWarning || T('toast_profile_updated_desc'),
+          description: T('toast_profile_updated_desc'),
         });
       } catch (error) {
         console.error('Error updating profile:', error);
@@ -528,17 +514,11 @@ function AppointmentsPageContent() {
           description: T('toast_profile_update_error_desc'),
         });
       }
-    } else if (emailWarning) {
-      toast({
-        variant: 'destructive',
-        title: T('toast_profile_update_error_title'),
-        description: emailWarning,
-      });
     }
 
     resetAfterSubmit({
       fullName: firestoreUpdates.displayName ?? userProfile?.displayName ?? '',
-      email: firestoreUpdates.email ?? userProfile?.email ?? user.email ?? '',
+      email: userProfile?.email ?? user.email ?? '',
       phone: firestoreUpdates.phone ?? userProfile?.phone ?? '',
     });
     setPostSubmitState('idle');
@@ -614,7 +594,6 @@ function AppointmentsPageContent() {
       } else {
         const hasChanged =
           dataToSend.fullName !== (userProfile?.displayName || '').trim() ||
-          dataToSend.email.toLowerCase() !== (userProfile?.email || user.email || '').trim().toLowerCase() ||
           dataToSend.phone !== (userProfile?.phone || '').trim();
         if (hasChanged) {
           setPostSubmitState('ask_update_existing');
@@ -911,6 +890,13 @@ function AppointmentsPageContent() {
                   {copy.yesSaveBtn}
                 </AlertDialogAction>
               </AlertDialogFooter>
+              <div className="pt-2 border-t border-[#003561]/10">
+                <EmailLinkSignIn
+                  defaultEmail={latestFormData?.email || ''}
+                  returnTo={`/${langKey}/my-profile`}
+                  onBeforeSend={() => persistPendingProfileData(false)}
+                />
+              </div>
             </>
           )}
           {postSubmitState === 'ask_login_existing' && (
@@ -925,6 +911,13 @@ function AppointmentsPageContent() {
                   {copy.loginVerifyBtn}
                 </AlertDialogAction>
               </AlertDialogFooter>
+              <div className="pt-2 border-t border-[#003561]/10">
+                <EmailLinkSignIn
+                  defaultEmail={latestFormData?.email || ''}
+                  returnTo={`/${langKey}/my-profile/results`}
+                  onBeforeSend={() => persistPendingProfileData(true)}
+                />
+              </div>
             </>
           )}
           {postSubmitState === 'ask_update_existing' && (

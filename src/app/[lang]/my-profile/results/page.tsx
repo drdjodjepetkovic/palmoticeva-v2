@@ -32,6 +32,8 @@ import { format } from 'date-fns';
 import { requestVerification } from '@/lib/actions/admin-actions';
 import { useToast } from '@/hooks/use-toast';
 import { PapaReminderCard } from '@/components/profile/papa-reminder-card';
+import { EmailLinkSignIn } from '@/components/auth/email-link-signin';
+import { LinkClinicEmailCard } from '@/components/auth/link-clinic-email-card';
 import type { LanguageCode } from '@/types/content';
 
 const CLINIC_WHATSAPP_VERIFY = '381693226040';
@@ -247,6 +249,8 @@ const NOTE_COPY: Record<
     doctorNoteLabel: string;
     followUpLabel: string;
     approvedBy: string;
+    appliesToLabel: string;
+    standaloneNotesHeading: string;
   }
 > = {
   'se-lat': {
@@ -256,6 +260,8 @@ const NOTE_COPY: Record<
     doctorNoteLabel: 'Dodatna napomena lekara',
     followUpLabel: 'Zakazana kontrola',
     approvedBy: 'Ginekološka ordinacija Palmotićeva',
+    appliesToLabel: 'Odnosi se na nalaze',
+    standaloneNotesHeading: 'Preporuke i terapije lekara',
   },
   se: {
     heading: 'Мишљење и препорука лекара',
@@ -264,6 +270,8 @@ const NOTE_COPY: Record<
     doctorNoteLabel: 'Додатна напомена лекара',
     followUpLabel: 'Заказана контрола',
     approvedBy: 'Гинеколошка ординација Палмотићева',
+    appliesToLabel: 'Односи се на налазе',
+    standaloneNotesHeading: 'Препоруке и терапије лекара',
   },
   en: {
     heading: 'Physician Opinion & Recommendations',
@@ -272,6 +280,8 @@ const NOTE_COPY: Record<
     doctorNoteLabel: 'Additional Note',
     followUpLabel: 'Scheduled Follow-Up',
     approvedBy: 'Palmotićeva Gynecology Clinic',
+    appliesToLabel: 'Applies to reports',
+    standaloneNotesHeading: 'Physician Notes & Therapies',
   },
   ru: {
     heading: 'Заключение и рекомендации врача',
@@ -280,6 +290,8 @@ const NOTE_COPY: Record<
     doctorNoteLabel: 'Дополнительная заметка врача',
     followUpLabel: 'Контрольный прием',
     approvedBy: 'Гинекологическая клиника «Палмотичева»',
+    appliesToLabel: 'Относится к анализам',
+    standaloneNotesHeading: 'Заключения и назначения врача',
   },
 };
 
@@ -320,6 +332,13 @@ function DoctorNoteCard({
           {approvedLabel ? ` · ${approvedLabel}` : ''}
         </span>
       </div>
+
+      {Array.isArray(note.fileNames) && note.fileNames.length > 1 && (
+        <p className="text-[11px] text-[#42474f] leading-snug break-all">
+          <span className="font-semibold text-[#003561]">{copy.appliesToLabel}:</span>{' '}
+          {note.fileNames.join(', ')}
+        </p>
+      )}
 
       {note.approvedSummary && (
         <p className="text-xs sm:text-sm text-[#1F2937] leading-relaxed whitespace-pre-line">
@@ -576,6 +595,32 @@ export default function MyResultsPage() {
     return ordered.filter((c) => c === 'all' || present.has(c));
   }, [files]);
 
+  // P0 #3 UI: Render each DoctorNoteCard only ONCE (under the first matching PDF of a multi-PDF package)
+  // and NEVER silently hide notes whose PDF was deleted or renamed.
+  const { notesByFirstFile, unattachedNotes } = useMemo(() => {
+    const allFileNameSet = new Set(files.map((f) => f.name));
+    const visibleFileNames = filteredFiles.map((f) => f.name);
+    const byFirstFile = new Map<string, ResultNote[]>();
+    const unattached: ResultNote[] = [];
+
+    for (const note of resultNotes) {
+      const noteFiles = Array.isArray(note.fileNames) ? note.fileNames : [];
+      const firstVisibleFile = visibleFileNames.find((name) => noteFiles.includes(name));
+      if (firstVisibleFile) {
+        const list = byFirstFile.get(firstVisibleFile) || [];
+        list.push(note);
+        byFirstFile.set(firstVisibleFile, list);
+      } else {
+        const matchesAnyExistingFile = noteFiles.some((fn) => allFileNameSet.has(fn));
+        if (!matchesAnyExistingFile && activeCategory === 'all') {
+          unattached.push(note);
+        }
+      }
+    }
+
+    return { notesByFirstFile: byFirstFile, unattachedNotes: unattached };
+  }, [files, filteredFiles, resultNotes, activeCategory]);
+
   if (loading || contentLoading) {
     return (
       <div className="container mx-auto px-4 py-8">
@@ -607,68 +652,75 @@ export default function MyResultsPage() {
 
           <div className="flex-1 space-y-5">
             {!isVerified ? (
-              <Card className="atelier-card border-0 rounded-2xl overflow-hidden">
-                <CardContent className="p-6 space-y-4">
-                  <div className="flex items-start gap-3.5">
-                    <div className="h-11 w-11 rounded-xl bg-[#FDF4D7] text-[#003561] flex items-center justify-center shrink-0">
-                      {verificationPending ? (
-                        <CheckCircle2 className="h-5 w-5 text-[#00A3AD]" />
-                      ) : (
-                        <Lock className="h-5 w-5" />
-                      )}
+              <>
+                <Card className="atelier-card border-0 rounded-2xl overflow-hidden">
+                  <CardContent className="p-6 space-y-4">
+                    <div className="flex items-start gap-3.5">
+                      <div className="h-11 w-11 rounded-xl bg-[#FDF4D7] text-[#003561] flex items-center justify-center shrink-0">
+                        {verificationPending ? (
+                          <CheckCircle2 className="h-5 w-5 text-[#00A3AD]" />
+                        ) : (
+                          <Lock className="h-5 w-5" />
+                        )}
+                      </div>
+                      <div>
+                        <h2 className="font-headline text-lg font-normal text-[#003561]">
+                          {verificationPending ? lockCopy.pendingTitle : lockCopy.title}
+                        </h2>
+                        <p className="text-xs sm:text-sm text-[#42474f] mt-1 leading-relaxed">
+                          {verificationPending ? lockCopy.pendingDesc : lockCopy.desc}
+                        </p>
+                      </div>
                     </div>
-                    <div>
-                      <h2 className="font-headline text-lg font-normal text-[#003561]">
-                        {verificationPending ? lockCopy.pendingTitle : lockCopy.title}
-                      </h2>
-                      <p className="text-xs sm:text-sm text-[#42474f] mt-1 leading-relaxed">
-                        {verificationPending ? lockCopy.pendingDesc : lockCopy.desc}
-                      </p>
-                    </div>
-                  </div>
 
-                  {!user && (
-                    <Button
-                      onClick={handleGuestSignIn}
-                      disabled={!isConfigured()}
-                      className="w-full h-11 rounded-xl font-semibold"
-                    >
-                      <LogIn className="h-4 w-4 mr-2" />
-                      {lockCopy.signInBtn}
-                    </Button>
-                  )}
+                    {!user && (
+                      <div className="space-y-3">
+                        <Button
+                          onClick={handleGuestSignIn}
+                          disabled={!isConfigured()}
+                          className="w-full h-11 rounded-xl font-semibold"
+                        >
+                          <LogIn className="h-4 w-4 mr-2" />
+                          {lockCopy.signInBtn}
+                        </Button>
+                        <EmailLinkSignIn returnTo={`/${langKey}/my-profile/results`} />
+                      </div>
+                    )}
 
-                  {user && !verificationPending && (
-                    <Button
-                      onClick={handleRequestVerification}
-                      disabled={isRequestingVerify}
-                      variant="secondary"
-                      className="w-full h-11 rounded-xl font-semibold"
-                    >
-                      {isRequestingVerify && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-                      {lockCopy.btnRequest}
-                      <ArrowRight className="h-4 w-4 ml-1.5" />
-                    </Button>
-                  )}
-
-                  {user && (
-                    <div className="pt-1 space-y-1.5">
+                    {user && !verificationPending && (
                       <Button
-                        type="button"
-                        variant="outline"
-                        onClick={handleWhatsAppVerify}
-                        className="w-full h-10 rounded-xl text-xs border-[#003561]/20 text-[#003561]"
+                        onClick={handleRequestVerification}
+                        disabled={isRequestingVerify}
+                        variant="secondary"
+                        className="w-full h-11 rounded-xl font-semibold"
                       >
-                        <MessageCircle className="h-4 w-4 mr-2 text-[#00A3AD]" />
-                        {lockCopy.waBtn}
+                        {isRequestingVerify && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+                        {lockCopy.btnRequest}
+                        <ArrowRight className="h-4 w-4 ml-1.5" />
                       </Button>
-                      <p className="text-[11px] text-[#42474f] text-center">
-                        {lockCopy.waDisclaimer}
-                      </p>
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
+                    )}
+
+                    {user && (
+                      <div className="pt-1 space-y-1.5">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={handleWhatsAppVerify}
+                          className="w-full h-10 rounded-xl text-xs border-[#003561]/20 text-[#003561]"
+                        >
+                          <MessageCircle className="h-4 w-4 mr-2 text-[#00A3AD]" />
+                          {lockCopy.waBtn}
+                        </Button>
+                        <p className="text-[11px] text-[#42474f] text-center">
+                          {lockCopy.waDisclaimer}
+                        </p>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+
+                {user && <LinkClinicEmailCard />}
+              </>
             ) : (
               <>
                 <PapaReminderCard />
@@ -708,7 +760,7 @@ export default function MyResultsPage() {
                         <AlertTitle>{lockCopy.errorTitle}</AlertTitle>
                         <AlertDescription>{error}</AlertDescription>
                       </Alert>
-                    ) : filteredFiles.length === 0 ? (
+                    ) : filteredFiles.length === 0 && unattachedNotes.length === 0 ? (
                       <Alert className="border-0 bg-[#EAF3F8]/70 rounded-xl">
                         <FileText className="h-4 w-4 text-[#003561]" />
                         <AlertTitle className="text-[#003561]">
@@ -724,9 +776,7 @@ export default function MyResultsPage() {
                       <div className="space-y-3">
                         {filteredFiles.map((file) => {
                           const isNew = !seenSet.has(file.name);
-                          const matchedNote = resultNotes.find(
-                            (n) => Array.isArray(n.fileNames) && n.fileNames.includes(file.name)
-                          );
+                          const attachedNotes = notesByFirstFile.get(file.name) || [];
                           return (
                             <div
                               key={file.name}
@@ -805,12 +855,25 @@ export default function MyResultsPage() {
                                 </div>
                               </div>
 
-                              {matchedNote && (
-                                <DoctorNoteCard note={matchedNote} langKey={langKey} />
-                              )}
+                              {attachedNotes.map((note) => (
+                                <DoctorNoteCard key={note.id} note={note} langKey={langKey} />
+                              ))}
                             </div>
                           );
                         })}
+
+                        {unattachedNotes.length > 0 && (
+                          <div className="pt-2 space-y-2.5">
+                            {filteredFiles.length > 0 && (
+                              <p className="text-xs font-bold uppercase tracking-wide text-[#003561]/75">
+                                {(NOTE_COPY[langKey] || NOTE_COPY['se-lat']).standaloneNotesHeading}
+                              </p>
+                            )}
+                            {unattachedNotes.map((note) => (
+                              <DoctorNoteCard key={note.id} note={note} langKey={langKey} />
+                            ))}
+                          </div>
+                        )}
                       </div>
                     )}
                   </CardContent>
