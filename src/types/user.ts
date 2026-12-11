@@ -39,8 +39,27 @@ export interface UserProfile {
   unlockedBadges?: string[];
   lastPapaDate?: any;
   lastResultUploadedAt?: any;
+  clinicChartId?: number | string | null;
   seenResults?: string[];
   prepChecklists?: Record<string, string[]>;
+}
+
+export interface ResultNoteMedication {
+  name: string;
+  dosage?: string;
+}
+
+export interface ResultNote {
+  id: string;
+  fileNames: string[];
+  approvedSummary: string;
+  recommendations: string[];
+  medications: ResultNoteMedication[];
+  doctorNote?: string | null;
+  followUpDate?: string | null;
+  doctorName: string;
+  approvedAt: string; // ISO string
+  source: 'medicinski-analizator' | 'admin-send-result';
 }
 
 export type Cycle = {

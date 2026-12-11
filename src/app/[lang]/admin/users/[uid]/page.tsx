@@ -4,13 +4,22 @@
 import { useEffect, useState, useTransition } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
-import { getUserDetails, verifyUser, deleteUser, type UserDetails, sendNotificationToUser } from '@/lib/actions/admin-actions';
+import Link from 'next/link';
+import {
+  getUserDetails,
+  verifyUser,
+  deleteUser,
+  type UserDetails,
+  sendNotificationToUser,
+  getPatientResultsForAdmin,
+  type AdminPatientResultFile,
+} from '@/lib/actions/admin-actions';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
 import { MyProfileSidebarNav } from '@/components/layout/my-profile-sidebar-nav';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { Loader2, User, Calendar, Droplet, Heart, Frown, Smile, Sun, Moon, UserCheck, ShieldAlert, BadgeCheck, Trash2, Languages, Palette, Bell, Info, Send, Award } from 'lucide-react';
+import { Loader2, User, Calendar, Droplet, Heart, Frown, Smile, Sun, Moon, UserCheck, ShieldAlert, BadgeCheck, Trash2, Languages, Palette, Bell, Info, Send, Award, FileUp, FileText, ExternalLink } from 'lucide-react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { format, differenceInDays } from 'date-fns';
 import { getCycleDisplayMeta, diffCalendarDays, getTodayBelgrade } from '@/lib/cycle-utils';
@@ -147,6 +156,8 @@ export default function UserDetailsPage() {
     const { uid } = params as { uid: string };
 
     const [userDetails, setUserDetails] = useState<UserDetails | null>(null);
+    const [patientFiles, setPatientFiles] = useState<AdminPatientResultFile[]>([]);
+    const [loadingFiles, setLoadingFiles] = useState(false);
     const [isLoading, setIsLoading] = useState(true);
     const [isVerifying, setIsVerifying] = useState(false);
     const [isDeleting, setIsDeleting] = useState(false);
@@ -162,18 +173,27 @@ export default function UserDetailsPage() {
 
         const fetchDetails = async () => {
             setIsLoading(true);
+            setLoadingFiles(true);
             try {
                 const idToken = await user.getIdToken();
-                const result = await getUserDetails(idToken, uid);
+                const [result, filesRes] = await Promise.all([
+                    getUserDetails(idToken, uid),
+                    getPatientResultsForAdmin(idToken, uid),
+                ]);
                 if (result.error) {
                     setError(result.error);
                 } else if (result.data) {
                     setUserDetails(result.data);
                 }
+                if (filesRes.files) {
+                    setPatientFiles(filesRes.files);
+                }
             } catch (err: any) {
                 setError(err?.message || 'Greška prilikom učitavanja korisnika.');
+            } finally {
+                setLoadingFiles(false);
+                setIsLoading(false);
             }
-            setIsLoading(false);
         };
         fetchDetails();
     }, [uid, user, role, authLoading, router, language]);
@@ -267,8 +287,16 @@ export default function UserDetailsPage() {
                                     </Badge>
                                 </div>
                                 <div className="flex flex-col sm:flex-row gap-2">
+                                    <Button asChild className="bg-[#003561] hover:bg-[#00284b] text-white">
+                                        <Link
+                                            href={`/${language}/admin/send-result?uid=${encodeURIComponent(uid)}&email=${encodeURIComponent(userDetails.profile.email || '')}&name=${encodeURIComponent(userDetails.profile.displayName || '')}&lang=${encodeURIComponent(userDetails.profile.preferredLanguage || 'se-lat')}&role=${encodeURIComponent(userDetails.profile.role || 'authenticated')}`}
+                                        >
+                                            <FileUp className="mr-2 h-4 w-4 text-[#F2C94C]" />
+                                            Pošalji nalaz
+                                        </Link>
+                                    </Button>
                                     {userDetails.profile.role === 'authenticated' && (
-                                        <Button onClick={handleVerify} disabled={isVerifying}>
+                                        <Button onClick={handleVerify} disabled={isVerifying} variant="outline">
                                             {isVerifying && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                                             <BadgeCheck className="mr-2 h-4 w-4" />
                                             Verifikuj
@@ -312,6 +340,44 @@ export default function UserDetailsPage() {
                                 </CardContent>
                             </Card>
                             
+                            <Card>
+                                <CardHeader className="flex flex-row items-center justify-between gap-2">
+                                    <div>
+                                        <CardTitle className="flex items-center gap-2">
+                                            <FileText className="h-5 w-5 text-primary" />
+                                            Poslati PDF nalazi ({patientFiles.length})
+                                        </CardTitle>
+                                        <CardDescription>Dokumenti u folderu ove pacijentkinje na Palm + portalu.</CardDescription>
+                                    </div>
+                                </CardHeader>
+                                <CardContent>
+                                    {loadingFiles ? (
+                                        <Skeleton className="h-14 w-full" />
+                                    ) : patientFiles.length === 0 ? (
+                                        <p className="text-muted-foreground text-sm">Ova pacijentkinja još uvek nema poslatih nalaza.</p>
+                                    ) : (
+                                        <div className="space-y-2">
+                                            {patientFiles.map((file) => (
+                                                <div key={file.fullPath} className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-md border">
+                                                    <div className="min-w-0">
+                                                        <p className="font-semibold text-sm truncate" title={file.name}>{file.name}</p>
+                                                        <p className="text-xs text-muted-foreground">
+                                                            {format(new Date(file.updatedAt), 'dd.MM.yyyy.')} · {(file.size / 1024).toFixed(0)} KB · {file.category.toUpperCase()}
+                                                        </p>
+                                                    </div>
+                                                    <Button asChild size="sm" variant="outline">
+                                                        <a href={file.downloadUrl} target="_blank" rel="noopener noreferrer">
+                                                            <ExternalLink className="mr-1.5 h-3.5 w-3.5" />
+                                                            Otvori PDF
+                                                        </a>
+                                                    </Button>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+                                </CardContent>
+                            </Card>
+
                             <SendNotificationCard userId={uid} />
 
                             <Card>

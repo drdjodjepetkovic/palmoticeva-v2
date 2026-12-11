@@ -66,6 +66,8 @@ rules_version = '2';
 //     - prepChecklists: map (<= 20 entries) (optional)
 //     - verificationRequested: bool (server/admin-only, immutable for owner)
 //     - lastResultUploadedAt: timestamp (server/admin-only, immutable for owner)
+//     - clinicChartId: int | string (optional, server-only via Admin SDK when a
+//       verified email matches the clinic kartoteka; immutable for owner)
 //
 // Subcollection: /users/{userId}/cycleData/{docId}
 //   Document ID: typically 'main'.
@@ -95,6 +97,11 @@ rules_version = '2';
 //       <= 200 on admin write)
 //     - createdAt: timestamp | string (<= 40) (required, immutable for owner)
 //     - read: bool (false on owner create; owner update may ONLY set read == true)
+//
+// Subcollection: /users/{userId}/resultNotes/{noteId}
+//   Doctor-approved commentary / recommendations attached to patient results.
+//   Written exclusively server-side via Firebase Admin SDK (no client writes).
+//   Read: owner or admin | Write: denied for all clients.
 //
 // Collection: /ai_conversations/{conversationId}
 //   Written exclusively server-side via Firebase Admin SDK.
@@ -222,7 +229,8 @@ service cloud.firestore {
                'uid',
                'createdAt',
                'lastResultUploadedAt',
-               'verificationRequested'
+               'verificationRequested',
+               'clinicChartId'
              ]) &&
              affected.hasOnly([
                'displayName',
@@ -532,6 +540,11 @@ service cloud.firestore {
         allow update: if (isAdmin() && isValidAdminNotificationUpdate()) ||
                          (isOwner(userId) && isValidNotificationReadUpdate());
         allow delete: if isAdmin();
+      }
+
+      match /resultNotes/{noteId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow write: if false;
       }
     }
 

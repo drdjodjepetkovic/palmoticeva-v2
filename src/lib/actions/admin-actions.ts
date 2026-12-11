@@ -1,9 +1,20 @@
 'use server';
 
+import { randomUUID } from 'crypto';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { authAdmin, dbAdmin, messagingAdmin, storageAdmin } from '@/lib/firebase/admin';
 import { requireAdmin, requireAuth } from '@/lib/auth/server-auth';
 import { checkLateCyclesAndNotify, type CronCheckResult } from '@/lib/actions/cron-actions';
+import { getResultsSmtpUser, isResultsMailerConfigured } from '@/lib/email/results-mailer';
+import {
+  searchCrossReferencedPatients,
+  type CrossRefPatientMatch,
+} from '@/lib/results/patient-crossref';
+import {
+  RESULT_STORAGE_BUCKET,
+  detectResultCategory,
+  type ResultCategoryKey,
+} from '@/lib/results/result-utils';
 import type { UserProfile, Cycle, DailyEvent, Notification } from '@/types/user';
 import type { LanguageCode } from '@/types/content';
 import { type Article, type ArticlesContent } from '@/lib/data/content/articles';
@@ -1110,5 +1121,187 @@ export async function dryRunCycleNotifications(idToken: string): Promise<CronChe
   } catch (error: any) {
     console.error('Error running dry-run cycle check:', error);
     return { success: false, dryRun: true, error: `Greška: ${error?.message || 'Nepoznata greška.'}` };
+  }
+}
+
+// +------------------------------------------+
+// |   PAKET C: SEND RESULTS LOG & FILES      |
+// +------------------------------------------+
+
+export type SentResultLogEntry = {
+  id: string;
+  sentAt: string;
+  recipientEmail: string;
+  recipientName: string | null;
+  targetUid: string | null;
+  deliveryMode: 'portal_and_email' | 'preupload_and_email';
+  source: 'medicinski-analizator' | 'admin-send-result';
+  fileNames: string[];
+  categories: ResultCategoryKey[];
+  totalBytes: number;
+  autoVerified: boolean;
+  papaDateUpdated: boolean;
+  noteSaved: boolean;
+  pushSentCount: number;
+  emailStatus: 'sent' | 'skipped' | 'not_configured' | 'failed';
+  emailError: string | null;
+  language: string;
+  preuploadClaimed?: boolean;
+};
+
+export type SendResultDashboardMeta = {
+  mailerConfigured: boolean;
+  mailerViaBridge: boolean;
+  senderEmail: string;
+  recentLogs: SentResultLogEntry[];
+  pendingPreverifiedCount: number;
+};
+
+export async function searchAllPatientsForAdmin(
+  idToken: string,
+  searchTerm: string
+): Promise<{ matches?: CrossRefPatientMatch[]; error?: string }> {
+  try {
+    await requireAdmin(idToken);
+    const cleaned = searchTerm.trim();
+    if (cleaned.length < 2) return { matches: [] };
+    const matches = await searchCrossReferencedPatients({ q: cleaned, limit: 15 });
+    return { matches };
+  } catch (error: any) {
+    console.error('Error cross-referencing patients:', error);
+    return { error: `Greška pri pretrazi kartoteke: ${error?.message || 'Nepoznata greška'}` };
+  }
+}
+
+export async function getSendResultDashboardMeta(
+  idToken: string
+): Promise<{ data?: SendResultDashboardMeta; error?: string }> {
+  try {
+    await requireAdmin(idToken);
+
+    const [logsSnap, preverifiedSnap] = await Promise.all([
+      dbAdmin.collection('sent_results_log').orderBy('sentAt', 'desc').limit(25).get(),
+      dbAdmin.collection('preverified_emails').where('claimed', '==', false).limit(200).get(),
+    ]);
+
+    const unclaimedEmails = new Set<string>();
+    preverifiedSnap.docs.forEach((d) => {
+      unclaimedEmails.add(d.id.toLowerCase());
+    });
+
+    const recentLogs: SentResultLogEntry[] = logsSnap.docs.map((docSnap) => {
+      const d = docSnap.data() || {};
+      const email = String(d.recipientEmail || '').toLowerCase();
+      const mode = d.deliveryMode === 'preupload_and_email' ? 'preupload_and_email' : 'portal_and_email';
+      const source =
+        d.source === 'medicinski-analizator' ? 'medicinski-analizator' : 'admin-send-result';
+      return {
+        id: docSnap.id,
+        sentAt: safeToIso(d.sentAt, new Date().toISOString()),
+        recipientEmail: email,
+        recipientName: typeof d.recipientName === 'string' ? d.recipientName : null,
+        targetUid: typeof d.targetUid === 'string' ? d.targetUid : null,
+        deliveryMode: mode,
+        source,
+        fileNames: Array.isArray(d.fileNames) ? d.fileNames.map(String) : [],
+        categories: Array.isArray(d.categories) ? (d.categories as ResultCategoryKey[]) : [],
+        totalBytes: typeof d.totalBytes === 'number' ? d.totalBytes : 0,
+        autoVerified: Boolean(d.autoVerified),
+        papaDateUpdated: Boolean(d.papaDateUpdated),
+        noteSaved: Boolean(d.noteSaved),
+        pushSentCount: typeof d.pushSentCount === 'number' ? d.pushSentCount : 0,
+        emailStatus:
+          d.emailStatus === 'sent' ||
+          d.emailStatus === 'skipped' ||
+          d.emailStatus === 'not_configured' ||
+          d.emailStatus === 'failed'
+            ? d.emailStatus
+            : 'skipped',
+        emailError: typeof d.emailError === 'string' ? d.emailError : null,
+        language: typeof d.language === 'string' ? d.language : 'se-lat',
+        preuploadClaimed: mode === 'preupload_and_email' ? !unclaimedEmails.has(email) : undefined,
+      };
+    });
+
+    const mailerViaBridge = Boolean(
+      (process.env.ANALYZER_BRIDGE_URL || '').trim() &&
+        (process.env.PALM_BRIDGE_SECRET || '').trim().length >= 16
+    );
+    const smtpConfigured = isResultsMailerConfigured();
+
+    return {
+      data: {
+        mailerConfigured: mailerViaBridge || smtpConfigured,
+        mailerViaBridge,
+        senderEmail: mailerViaBridge ? 'ordinacija@palmoticeva.com' : getResultsSmtpUser(),
+        recentLogs,
+        pendingPreverifiedCount: preverifiedSnap.size,
+      },
+    };
+  } catch (error: any) {
+    console.error('Error fetching send-result dashboard meta:', error);
+    return { error: `Greška na serveru: ${error?.message || 'Nepoznata greška'}` };
+  }
+}
+
+export type AdminPatientResultFile = {
+  name: string;
+  fullPath: string;
+  size: number;
+  updatedAt: string;
+  category: ResultCategoryKey;
+  downloadUrl: string;
+};
+
+export async function getPatientResultsForAdmin(
+  idToken: string,
+  uid: string
+): Promise<{ files: AdminPatientResultFile[]; error?: string }> {
+  try {
+    await requireAdmin(idToken);
+    if (!uid) return { files: [] };
+
+    const bucket = storageAdmin.bucket(RESULT_STORAGE_BUCKET);
+    const [rawFiles] = await bucket.getFiles({ prefix: `files/${uid}/` });
+
+    const files = await Promise.all(
+      rawFiles
+        .filter((f) => !f.name.endsWith('/'))
+        .map(async (f) => {
+          const [meta] = await f.getMetadata();
+          const customMeta = (meta.metadata || {}) as Record<string, string | undefined>;
+          let token = customMeta.firebaseStorageDownloadTokens?.split(',')[0]?.trim();
+          if (!token) {
+            token = randomUUID();
+            try {
+              await f.setMetadata({
+                metadata: {
+                  ...customMeta,
+                  firebaseStorageDownloadTokens: token,
+                },
+              });
+            } catch (metaErr) {
+              console.warn('[getPatientResultsForAdmin] Could not persist download token:', metaErr);
+            }
+          }
+          const shortName = f.name.split('/').pop() || f.name;
+          const encodedPath = encodeURIComponent(f.name);
+          const downloadUrl = `https://firebasestorage.googleapis.com/v0/b/${RESULT_STORAGE_BUCKET}/o/${encodedPath}?alt=media&token=${token}`;
+          return {
+            name: shortName,
+            fullPath: f.name,
+            size: Number(meta.size || 0),
+            updatedAt: meta.updated || meta.timeCreated || new Date().toISOString(),
+            category: detectResultCategory(shortName, customMeta.category),
+            downloadUrl,
+          };
+        })
+    );
+
+    files.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+    return { files };
+  } catch (error: any) {
+    console.error('Error fetching patient results for admin:', error);
+    return { files: [], error: `Greška pri učitavanju nalaza: ${error?.message || 'Nepoznata greška'}` };
   }
 }

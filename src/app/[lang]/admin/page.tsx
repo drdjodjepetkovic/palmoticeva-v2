@@ -7,7 +7,7 @@ import { useAuth } from '@/hooks/use-auth';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Badge } from '@/components/ui/badge';
-import { Search, Loader2, BellRing, FlaskConical, BadgeCheck, UserCheck } from 'lucide-react';
+import { Search, Loader2, BellRing, FlaskConical, BadgeCheck, UserCheck, FileUp } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import {
@@ -211,8 +211,14 @@ export default function AdminPage() {
 
   return (
     <div className="container mx-auto py-8 px-4">
-      <div className="space-y-0.5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <h2 className="text-2xl font-bold tracking-tight">Admin Panel</h2>
+        <Button asChild className="self-start sm:self-center bg-[#003561] hover:bg-[#00284b] text-white rounded-xl h-10">
+          <Link href={`/${language}/admin/send-result`}>
+            <FileUp className="mr-2 h-4 w-4 text-[#F2C94C]" />
+            Pošalji PDF nalaz
+          </Link>
+        </Button>
       </div>
       <Separator className="my-6" />
       <div className="flex flex-col space-y-8 lg:flex-row lg:space-x-12 lg:space-y-0">
