@@ -6,12 +6,251 @@ import type { ConversationalAgentInput, ConversationalAgentOutput } from '@/type
 import { getAgentContextData } from '@/lib/data/agent-data';
 import { analyzeCycleHealth } from '@/lib/ai/cycle-health';
 import type { Cycle, DailyEvent } from '@/types/user';
-import { dbAdmin, FieldValue } from '@/lib/firebase/admin';
+import { authAdmin, dbAdmin, FieldValue } from '@/lib/firebase/admin';
 import { verifyIdTokenOptional } from '@/lib/auth/server-auth';
 import { CLINIC_TRUTH } from '@/lib/data/clinic-truth';
 import { parseCyclesSafe, toBelgradeDateKey } from '@/lib/cycle-utils';
 
-const MODEL_NAME = 'gemini-3.5-flash-lite';
+const PRIMARY_MODEL = process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite';
+const MODEL_CANDIDATES = Array.from(
+    new Set([PRIMARY_MODEL, 'gemini-3.5-flash-lite', 'gemini-flash-latest', 'gemini-2.5-flash'])
+);
+
+type AiFeedbackReason = 'uncertain' | 'not_understood' | 'medical_limit';
+type KnowledgeOverrideLang = 'all' | 'se-lat' | 'se' | 'en' | 'ru';
+
+interface ActiveKnowledgeOverride {
+    id: string;
+    questionPattern: string;
+    instruction: string;
+    language: KnowledgeOverrideLang;
+    updatedAtMs: number;
+}
+
+interface CachedKnowledgeOverrides {
+    fetchedAt: number;
+    items: ActiveKnowledgeOverride[];
+}
+
+const OVERRIDES_CACHE_SYMBOL = Symbol.for('palmplus.aiKnowledgeOverridesCache');
+const OVERRIDES_CACHE_TTL_MS = 2 * 60 * 1000; // 2-minute in-memory TTL cache
+
+const REVIEW_TAG_REGEX =
+    /\[NEEDS_CLINIC_REVIEW(?:\s*:\s*(uncertain|not_understood|medical_limit))?[^\]]*\]/gi;
+
+const NOT_UNDERSTOOD_PHRASES = [
+    'nisam razumeo',
+    'nisam razumela',
+    'ne razumem',
+    'možete li pojasniti',
+    'možete li precizirati',
+    'нисам разумео',
+    'нисам разумела',
+    'не разумем',
+    'did not understand',
+    "didn't understand",
+    'could you clarify',
+    'не понял',
+    'не поняла',
+    'уточните вопрос',
+];
+
+const MEDICAL_LIMIT_PHRASES = [
+    'cannot provide medical advice',
+    'ne mogu da pružim medicinski savet',
+    'ne mogu da postavim dijagnozu',
+    'ne mogu da tumačim',
+    'ne mogu da prepišem',
+    'ne mogu da preporučim lek',
+    'ne mogu da preporučim terapiju',
+    'не могу да пружим медицински савет',
+    'не могу да поставим дијагнозу',
+    'не могу да тумачим',
+    'cannot diagnose',
+    'cannot prescribe',
+    'cannot interpret',
+    'не могу поставить диагноз',
+    'не могу назначить',
+];
+
+const UNCERTAIN_PHRASES = [
+    'nemam tu informaciju',
+    'nisam uspeo',
+    'nisam uspela',
+    'nemam pristup',
+    'nemam informaciju',
+    'nemam tačnu informaciju',
+    'nemam podatak',
+    'nije navedeno u cenovniku',
+    'do not have that information',
+    "don't have that information",
+    'i do not have access',
+    "don't have access",
+    'pozovite kliniku',
+    'call our clinic',
+    'žao mi je, nemam',
+    'немам ту информацију',
+    'немам информацију',
+    'немам приступ',
+    'жао ми је, немам',
+    'у меня нет этой информации',
+    'у меня нет доступа',
+    'к сожалению, у меня нет',
+];
+
+function extractTimestampMs(value: unknown): number {
+    if (!value) return 0;
+    if (value instanceof Date) return Number.isNaN(value.getTime()) ? 0 : value.getTime();
+    if (
+        typeof value === 'object' &&
+        value !== null &&
+        'toDate' in value &&
+        typeof (value as { toDate: unknown }).toDate === 'function'
+    ) {
+        try {
+            const d = (value as { toDate: () => Date }).toDate();
+            return d instanceof Date && !Number.isNaN(d.getTime()) ? d.getTime() : 0;
+        } catch {
+            return 0;
+        }
+    }
+    if (
+        typeof value === 'object' &&
+        value !== null &&
+        '_seconds' in value &&
+        typeof (value as { _seconds: unknown })._seconds === 'number'
+    ) {
+        return (value as { _seconds: number })._seconds * 1000;
+    }
+    if (typeof value === 'string' || typeof value === 'number') {
+        const ms = new Date(value).getTime();
+        return Number.isNaN(ms) ? 0 : ms;
+    }
+    return 0;
+}
+
+function normalizeOverrideLanguage(val: unknown): KnowledgeOverrideLang {
+    if (val === 'all' || val === 'se-lat' || val === 'se' || val === 'en' || val === 'ru') {
+        return val;
+    }
+    return 'all';
+}
+
+async function getActiveKnowledgeOverrides(): Promise<ActiveKnowledgeOverride[]> {
+    const globalStore = globalThis as Record<symbol, CachedKnowledgeOverrides | undefined>;
+    const cached = globalStore[OVERRIDES_CACHE_SYMBOL];
+    const now = Date.now();
+
+    if (cached && now - cached.fetchedAt < OVERRIDES_CACHE_TTL_MS) {
+        return cached.items;
+    }
+
+    try {
+        const snap = await dbAdmin
+            .collection('ai_knowledge_overrides')
+            .where('active', '==', true)
+            .limit(100)
+            .get();
+
+        const items: ActiveKnowledgeOverride[] = [];
+        for (const docSnap of snap.docs) {
+            const data = docSnap.data() as Record<string, unknown>;
+            const questionPattern =
+                typeof data.questionPattern === 'string' ? data.questionPattern.trim() : '';
+            const instruction =
+                typeof data.instruction === 'string' ? data.instruction.trim() : '';
+            if (!questionPattern || !instruction) continue;
+
+            items.push({
+                id: docSnap.id,
+                questionPattern: questionPattern.slice(0, 500),
+                instruction: instruction.slice(0, 3000),
+                language: normalizeOverrideLanguage(data.language),
+                updatedAtMs:
+                    extractTimestampMs(data.updatedAt) || extractTimestampMs(data.createdAt),
+            });
+        }
+
+        items.sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+        globalStore[OVERRIDES_CACHE_SYMBOL] = { fetchedAt: now, items };
+        return items;
+    } catch (err) {
+        console.warn('[AI] Could not load active ai_knowledge_overrides:', err);
+        return cached?.items ?? [];
+    }
+}
+
+function isOverrideApplicableToLanguage(
+    overrideLang: KnowledgeOverrideLang,
+    userLang: ConversationalAgentInput['language']
+): boolean {
+    if (overrideLang === 'all' || overrideLang === userLang) return true;
+    // Serbian Latin and Cyrillic share the same clinic instructions
+    if (
+        (overrideLang === 'se-lat' || overrideLang === 'se') &&
+        (userLang === 'se-lat' || userLang === 'se')
+    ) {
+        return true;
+    }
+    return false;
+}
+
+function formatKnowledgeOverridesSection(
+    overrides: ActiveKnowledgeOverride[],
+    language: ConversationalAgentInput['language']
+): string {
+    const applicable = overrides.filter((o) => isOverrideApplicableToLanguage(o.language, language));
+    if (applicable.length === 0) return '';
+
+    const entries = applicable.map((item, index) => {
+        const cleanPattern = item.questionPattern.replace(/\s+/g, ' ').trim();
+        return `${index + 1}. Tema / pitanje: ${cleanPattern}\n   Zvanična instrukcija lekara: ${item.instruction}`;
+    });
+
+    return `
+=== ZVANIČNE INSTRUKCIJE I ODGOVORI LEKARA ORDINACIJE PALMOTIĆEVA (NAJVIŠI PRIORITET) ===
+Sledeće instrukcije i odgovore su lično napisali i odobrili lekari ordinacije Palmotićeva. Kada se pitanje pacijentkinje odnosi na bilo koju od ovih tema, OBAVEZNO odgovori u skladu sa uputstvom lekara (ima NAJVIŠI PRIORITET u odnosu na opšti cenovnik, FAQ ili članke ispod), prilagođeno aktivnom jeziku pacijentkinje uz očuvanje tačnih činjenica, cena i protokola. (RED ZONE bezbednosna pravila za hitna stanja i zabranu individualnog dijagnostikovanja ostaju na snazi.)
+${entries.join('\n')}
+`;
+}
+
+function stripAndDetectReviewTag(rawText: string): {
+    cleanedText: string;
+    hasTag: boolean;
+    tagReason: AiFeedbackReason | null;
+} {
+    let hasTag = false;
+    let tagReason: AiFeedbackReason | null = null;
+    const text = String(rawText || '');
+
+    REVIEW_TAG_REGEX.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = REVIEW_TAG_REGEX.exec(text)) !== null) {
+        hasTag = true;
+        const subtype = match[1]?.toLowerCase();
+        if (subtype === 'uncertain' || subtype === 'not_understood' || subtype === 'medical_limit') {
+            tagReason = subtype;
+        }
+    }
+
+    const cleanedText = text
+        .replace(REVIEW_TAG_REGEX, '')
+        .replace(/[ \t]+\n/g, '\n')
+        .replace(/\n{3,}/g, '\n\n')
+        .replace(/ {2,}/g, ' ')
+        .trim();
+
+    return { cleanedText, hasTag, tagReason };
+}
+
+function detectUnansweredReasonFromPhrases(answerText: string): AiFeedbackReason | null {
+    const lower = (answerText || '').toLowerCase();
+    if (!lower) return null;
+    if (NOT_UNDERSTOOD_PHRASES.some((p) => lower.includes(p))) return 'not_understood';
+    if (MEDICAL_LIMIT_PHRASES.some((p) => lower.includes(p))) return 'medical_limit';
+    if (UNCERTAIN_PHRASES.some((p) => lower.includes(p))) return 'uncertain';
+    return null;
+}
 
 const aiInputSchema = z.object({
     question: z.string().trim().min(1).max(1000),
@@ -136,7 +375,7 @@ export async function runConversationalAgentV2(input: ConversationalAgentInput):
             return { answer: rateMessages[language], followUpQuestions: undefined };
         }
 
-        // Get context data + trusted server-side cycle context (never trust raw client menstrualData)
+        // Get context data + trusted server-side cycle context + cached active doctor instructions
         const [
             {
                 pricelistDataForAgent,
@@ -146,10 +385,17 @@ export async function runConversationalAgentV2(input: ConversationalAgentInput):
                 articlesDataForAgent,
             },
             trustedCycleContext,
+            activeKnowledgeOverrides,
         ] = await Promise.all([
             getAgentContextData(language),
             verifiedUid ? loadTrustedUserCycleContext(verifiedUid) : Promise.resolve(null),
+            getActiveKnowledgeOverrides(),
         ]);
+
+        const doctorOverridesSection = formatKnowledgeOverridesSection(
+            activeKnowledgeOverrides,
+            language
+        );
 
         // Get current date for the AI in Belgrade Timezone
         const now = new Date();
@@ -203,6 +449,14 @@ export async function runConversationalAgentV2(input: ConversationalAgentInput):
    - NEVER suggest booking via WhatsApp (the clinic does NOT take bookings on WhatsApp).
    - **DATE FORMAT:** When mentioning dates in your text answer, ALWAYS use **DD.MM.YYYY.** (e.g., 09.12.2026.). Do NOT use YYYY-MM-DD in the text answer.
 
+5. **SELF-EVALUATION & CLINIC REVIEW TAG (INTERNAL — NEVER EXPLAIN TO USER):**
+   - Whenever ANY of the following applies, append the hidden tag at the very end of your \`"answer"\` string (the server automatically strips it before sending the reply to the patient):
+     * **Uncertain / Missing Clinic Info:** You are unsure about the answer, lack an exact clinic detail (e.g., specific clinic protocol, price of an intervention not listed in the doctor instructions or pricelist, appointment availability/status), or think a more precise answer from the clinic doctors is needed → append \`[NEEDS_CLINIC_REVIEW:uncertain]\` (or \`[NEEDS_CLINIC_REVIEW]\`).
+     * **Not Understood:** The user's message is unclear, ambiguous, garbled, or you did not understand what they are asking → ask politely for clarification AND append \`[NEEDS_CLINIC_REVIEW:not_understood]\`.
+     * **Medical Limit:** The user asks for a personal diagnosis, prescription/medication recommendation, individual lab/PAPA/biopsy/ultrasound interpretation, or clinical judgment that requires a doctor → follow RED/YELLOW zone policy AND append \`[NEEDS_CLINIC_REVIEW:medical_limit]\`.
+   - Do NOT add \`[NEEDS_CLINIC_REVIEW]\` when you have a clear, verified answer from the official doctor instructions below, clinic info, pricelist, FAQ, articles, or standard general cycle education.
+   - Never mention or explain this internal tag to the user.
+${doctorOverridesSection}
 **CLINIC INFO:**
 - Working Hours: Mon-Fri ${CLINIC_TRUTH.hours.monFri}, Sat ${CLINIC_TRUTH.hours.sat} (${CLINIC_TRUTH.hours.sun} on Sunday)
 - Location: ${CLINIC_TRUTH.address.street}, ${CLINIC_TRUTH.address.postalCode} ${CLINIC_TRUTH.address.city}, Serbia
@@ -269,15 +523,6 @@ The JSON object must have the following structure:
 
         const genAI = new GoogleGenerativeAI(apiKey);
 
-        const model = genAI.getGenerativeModel({
-            model: MODEL_NAME,
-            systemInstruction: systemInstructionText,
-            generationConfig: {
-                maxOutputTokens: 4096,
-                responseMimeType: 'application/json',
-            },
-        });
-
         const historyContext = (history || [])
             .slice(-6)
             .map((h) => `${h.role === 'user' ? 'User' : 'Assistant'}: ${h.text}`)
@@ -293,30 +538,70 @@ The JSON object must have the following structure:
         userMessageParts.push(`User's question: ${question}`);
         const userMessage = userMessageParts.join('\n\n');
 
-        // Generate response
-        const result = await model.generateContent(userMessage);
+        // Generate response with automatic fallback across verified Gemini models
+        let text = '';
+        let usedModel = MODEL_CANDIDATES[0];
+        let lastModelError: unknown = null;
 
-        const response = result.response;
+        for (const candidateModel of MODEL_CANDIDATES) {
+            try {
+                const model = genAI.getGenerativeModel({
+                    model: candidateModel,
+                    systemInstruction: systemInstructionText,
+                    generationConfig: {
+                        maxOutputTokens: 4096,
+                        responseMimeType: 'application/json',
+                    },
+                });
 
-        // Check if we have a valid response
-        if (!response.candidates || response.candidates.length === 0) {
-            throw new Error('No candidates returned from Gemini');
-        }
+                const result = await model.generateContent(userMessage);
+                const response = result.response;
 
-        const candidate = response.candidates[0];
+                if (!response.candidates || response.candidates.length === 0) {
+                    throw new Error(`No candidates returned from ${candidateModel}`);
+                }
 
-        if (candidate.finishReason !== 'STOP') {
-            if (candidate.finishReason === 'SAFETY') {
-                throw new Error('Blocked by safety filters');
+                const candidate = response.candidates[0];
+                if (candidate.finishReason === 'SAFETY') {
+                    throw new Error('Blocked by safety filters');
+                }
+
+                let candidateText = '';
+                try {
+                    candidateText = response.text();
+                } catch (e: unknown) {
+                    const errMsg = e instanceof Error ? e.message : String(e);
+                    throw new Error(
+                        `Failed to get text from ${candidateModel}. Finish reason: ${candidate.finishReason}. Error: ${errMsg}`
+                    );
+                }
+
+                if (!candidateText || !candidateText.trim()) {
+                    throw new Error(`Empty response text from ${candidateModel}`);
+                }
+
+                text = candidateText;
+                usedModel = candidateModel;
+                break;
+            } catch (modelErr: unknown) {
+                lastModelError = modelErr;
+                const errMsg = modelErr instanceof Error ? modelErr.message : String(modelErr);
+                if (errMsg === 'Blocked by safety filters') {
+                    throw modelErr;
+                }
+                console.warn(
+                    `[AI] Model "${candidateModel}" failed (${errMsg}). Trying fallback if available.`
+                );
             }
         }
 
-        let text = '';
-        try {
-            text = response.text();
-        } catch (e: any) {
-            throw new Error(`Failed to get text from response. Finish reason: ${candidate.finishReason}. Error: ${e.message}`);
+        if (!text) {
+            throw lastModelError instanceof Error
+                ? lastModelError
+                : new Error('All Gemini models failed to generate a response');
         }
+
+        const rawTagScan = stripAndDetectReviewTag(text);
 
         // Try to parse JSON response
         let parsedResponse: ConversationalAgentOutput;
@@ -422,19 +707,106 @@ The JSON object must have the following structure:
             };
         }
 
-        // LOGGING TO FIRESTORE (Admin AI Insights)
+        // SELF-EVALUATION TAG STRIPPING & UNANSWERED DETECTION
+        const answerTagScan = stripAndDetectReviewTag(parsedResponse.answer || '');
+        const emptyAnswerFallback: Record<ConversationalAgentInput['language'], string> = {
+            'se-lat': `Molimo Vas da pozovete ordinaciju na ${CLINIC_TRUTH.phones.primaryDisplay} kako bismo Vam dali preciznu informaciju.`,
+            se: `Молимо Вас да позовете ординацију на ${CLINIC_TRUTH.phones.primaryDisplay} како бисмо Вам дали прецизну информацију.`,
+            en: `Please call the clinic at ${CLINIC_TRUTH.phones.primaryDisplay} so we can provide you with accurate information.`,
+            ru: `Пожалуйста, позвоните в клинику по номеру ${CLINIC_TRUTH.phones.primaryDisplay}, чтобы мы могли предоставить точную информацию.`,
+        };
+        const cleanedAnswer = answerTagScan.cleanedText || emptyAnswerFallback[language];
+        parsedResponse.answer = cleanedAnswer;
+
+        if (Array.isArray(parsedResponse.followUpQuestions)) {
+            parsedResponse.followUpQuestions = parsedResponse.followUpQuestions
+                .map((q) => stripAndDetectReviewTag(String(q || '')).cleanedText)
+                .filter((q) => q.length > 0);
+        }
+
+        // Capture & strip any optional internal review metadata if returned in JSON
+        const rawResponseRecord = parsedResponse as unknown as Record<string, unknown>;
+        const jsonFlagged = rawResponseRecord.needsClinicReview === true;
+        const jsonReasonRaw = rawResponseRecord.reviewReason;
+        const jsonReason: AiFeedbackReason | null =
+            jsonReasonRaw === 'uncertain' ||
+            jsonReasonRaw === 'not_understood' ||
+            jsonReasonRaw === 'medical_limit'
+                ? jsonReasonRaw
+                : null;
+        delete rawResponseRecord.needsClinicReview;
+        delete rawResponseRecord.reviewReason;
+
+        const tagDetected = answerTagScan.hasTag || rawTagScan.hasTag || jsonFlagged || jsonReason !== null;
+        const phraseReason = detectUnansweredReasonFromPhrases(cleanedAnswer);
+        const needsClinicReview = tagDetected || phraseReason !== null;
+        const finalReviewReason: AiFeedbackReason =
+            answerTagScan.tagReason ||
+            rawTagScan.tagReason ||
+            jsonReason ||
+            phraseReason ||
+            'uncertain';
+
+        // LOGGING TO FIRESTORE (Admin AI Insights + AI Feedback Queue)
+        let aiLogId: string | null = null;
         try {
-            await dbAdmin.collection('ai_logs').add({
+            const logRef = await dbAdmin.collection('ai_logs').add({
                 timestamp: FieldValue.serverTimestamp(),
                 userId: verifiedUid || 'anonymous',
                 question: question,
-                answer: String(parsedResponse.answer || '').slice(0, 8000),
+                answer: cleanedAnswer.slice(0, 8000),
                 action: parsedResponse.action || null,
                 language: language,
-                model: MODEL_NAME,
+                model: usedModel,
+                needsClinicReview: needsClinicReview,
+                reviewReason: needsClinicReview ? finalReviewReason : null,
             });
+            aiLogId = logRef.id;
         } catch (logError) {
             console.error('Failed to log AI interaction:', logError);
+        }
+
+        if (needsClinicReview) {
+            try {
+                let userEmail: string | null = null;
+                let userName: string | null = null;
+                if (verifiedUid) {
+                    const [userSnap, authUser] = await Promise.all([
+                        dbAdmin.collection('users').doc(verifiedUid).get().catch(() => null),
+                        authAdmin.getUser(verifiedUid).catch(() => null),
+                    ]);
+                    const userData = userSnap?.exists
+                        ? (userSnap.data() as Record<string, unknown>)
+                        : undefined;
+                    userEmail =
+                        (typeof userData?.email === 'string' && userData.email.trim()) ||
+                        (typeof authUser?.email === 'string' && authUser.email.trim()) ||
+                        null;
+                    userName =
+                        (typeof userData?.displayName === 'string' && userData.displayName.trim()) ||
+                        (typeof authUser?.displayName === 'string' && authUser.displayName.trim()) ||
+                        null;
+                }
+
+                await dbAdmin.collection('ai_feedback').add({
+                    status: 'open',
+                    resolved: false,
+                    reason: finalReviewReason,
+                    triggeredBy:
+                        tagDetected && phraseReason ? 'both' : tagDetected ? 'tag' : 'phrase',
+                    userMessage: question,
+                    aiResponse: cleanedAnswer.slice(0, 8000),
+                    language: language,
+                    userId: verifiedUid || 'anonymous',
+                    userEmail: userEmail,
+                    userName: userName,
+                    aiLogId: aiLogId,
+                    model: usedModel,
+                    createdAt: FieldValue.serverTimestamp(),
+                });
+            } catch (feedbackError) {
+                console.error('Failed to log AI feedback item:', feedbackError);
+            }
         }
 
         return parsedResponse;

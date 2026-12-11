@@ -65,6 +65,9 @@ rules_version = '2';
 //     - fcmTokens: list (<= 20) (optional)
 //     - unreadNotifications: int (0..1 on self-create; owner may only clear to 0;
 //       admin/server increments)
+//     - unreadResultsCount: int (0 | null on self-create; 0..1000 | null on
+//       owner self-update so Moji nalazi can sync/decrement after opening PDFs;
+//       server increments via Firebase Admin SDK in deliver-result/claim-pending)
 //     - reminderSettings: map { nextPeriod?, fertileWindow?, ovulation? } (optional)
 //     - unlockedBadges: list (<= 50) (optional)
 //     - seenResults: list (<= 500) (optional)
@@ -112,8 +115,25 @@ rules_version = '2';
 //   Read: owner or admin | Write: denied for all clients.
 //
 // Collection: /ai_conversations/{conversationId}
-//   Written exclusively server-side via Firebase Admin SDK.
-//   Read: admin only | Write: denied for all clients.
+//   Legacy AI conversation records created exclusively server-side via Admin SDK.
+//   (Active AI logs live in server-only /ai_logs, default-denied to clients.)
+//   Read: admin only | Create/Delete: denied for all clients |
+//   Update: admin only (restricted strictly to resolvedByAdmin, resolvedByUid, resolvedAt).
+//
+// Collection: /ai_knowledge_overrides/{overrideId}
+//   Admin-managed verified clinic instructions & answer overrides for the AI
+//   assistant (read server-side via Admin SDK; managed from /admin/ai-feedback).
+//   Read: admin only | Create/Update: admin only with strict schema validation |
+//   Delete: admin only.
+//   Fields:
+//     - questionPattern: string (required, 1..500)
+//     - instruction: string (required, 1..3000)
+//     - active: bool (required)
+//     - language: 'all' | 'se-lat' | 'se' | 'en' | 'ru' | null (optional)
+//     - sourceFeedbackId: string (<= 150) | null (optional)
+//     - createdAt: timestamp | string (<= 40) | null (optional, immutable on update)
+//     - updatedAt: timestamp | string (<= 40) | null (optional)
+//     - updatedBy: string (<= 200) | null (optional)
 //
 // Collection: /email_link_challenges/{docId}
 //   Paket 2 6-digit OTP verification challenges for linking clinic emails.
@@ -155,6 +175,14 @@ service cloud.firestore {
 
     function isNullableString(val, maxLen) {
       return val == null || (val is string && val.size() <= maxLen);
+    }
+
+    function isNonNegativeInt(val, maxVal) {
+      return val is int && val >= 0 && val <= maxVal;
+    }
+
+    function isNullableNonNegativeInt(val, maxVal) {
+      return val == null || isNonNegativeInt(val, maxVal);
     }
 
     function isNullableDateValue(val) {
@@ -264,6 +292,7 @@ service cloud.firestore {
                'createdAt',
                'hasCompletedOnboarding',
                'unreadNotifications',
+               'unreadResultsCount',
                'preferredLanguage',
                'preferredTheme',
                'trackingMode',
@@ -283,6 +312,8 @@ service cloud.firestore {
                (data.unreadNotifications is int &&
                 data.unreadNotifications >= 0 &&
                 data.unreadNotifications <= 1)) &&
+             (!('unreadResultsCount' in data) ||
+               isNullableNonNegativeInt(data.unreadResultsCount, 0)) &&
              (!('preferredLanguage' in data) ||
                data.preferredLanguage in ['se-lat', 'se', 'en', 'ru']) &&
              (!('preferredTheme' in data) ||
@@ -298,6 +329,8 @@ service cloud.firestore {
       return !('linkedEmails' in data) &&
              (!('uid' in data) || (data.uid is string && data.uid == userId)) &&
              (!('role' in data) || data.role in ['authenticated', 'verified', 'admin']) &&
+             (!('unreadResultsCount' in data) ||
+               isNullableNonNegativeInt(data.unreadResultsCount, 1000)) &&
              (!('medicalProfile' in data) || isValidMedicalProfile(data.medicalProfile));
     }
 
@@ -330,6 +363,7 @@ service cloud.firestore {
                'fcmToken',
                'fcmTokens',
                'unreadNotifications',
+               'unreadResultsCount',
                'reminderSettings',
                'unlockedBadges',
                'lastPapaDate',
@@ -373,6 +407,9 @@ service cloud.firestore {
                ('unreadNotifications' in data &&
                 data.unreadNotifications is int &&
                 data.unreadNotifications == 0)) &&
+             (!('unreadResultsCount' in affected) ||
+               ('unreadResultsCount' in data &&
+                isNullableNonNegativeInt(data.unreadResultsCount, 1000))) &&
              (!('reminderSettings' in affected) ||
                ('reminderSettings' in data &&
                 isValidReminderSettings(data.reminderSettings))) &&
@@ -400,6 +437,9 @@ service cloud.firestore {
              (!('uid' in affected) || ('uid' in data && data.uid is string && data.uid == userId)) &&
              (!('role' in affected) ||
                ('role' in data && data.role in ['authenticated', 'verified', 'admin'])) &&
+             (!('unreadResultsCount' in affected) ||
+               !('unreadResultsCount' in data) ||
+               isNullableNonNegativeInt(data.unreadResultsCount, 1000)) &&
              (!('medicalProfile' in affected) ||
                !('medicalProfile' in data) ||
                isValidMedicalProfile(data.medicalProfile));
@@ -578,6 +618,54 @@ service cloud.firestore {
              (!('read' in affected) || ('read' in data && data.read is bool));
     }
 
+    // Admin-managed AI knowledge overrides validator (called on BOTH create and update).
+    function isValidAiKnowledgeOverride(data) {
+      return data.keys().hasOnly([
+               'questionPattern',
+               'instruction',
+               'active',
+               'language',
+               'sourceFeedbackId',
+               'createdAt',
+               'updatedAt',
+               'updatedBy'
+             ]) &&
+             data.keys().hasAll(['questionPattern', 'instruction', 'active']) &&
+             data.questionPattern is string &&
+             data.questionPattern.size() > 0 &&
+             data.questionPattern.size() <= 500 &&
+             data.instruction is string &&
+             data.instruction.size() > 0 &&
+             data.instruction.size() <= 3000 &&
+             data.active is bool &&
+             (!('language' in data) ||
+               data.language == null ||
+               data.language in ['all', 'se-lat', 'se', 'en', 'ru']) &&
+             (!('sourceFeedbackId' in data) ||
+               isNullableString(data.sourceFeedbackId, 150)) &&
+             (!('createdAt' in data) || isNullableDateValue(data.createdAt)) &&
+             (!('updatedAt' in data) || isNullableDateValue(data.updatedAt)) &&
+             (!('updatedBy' in data) || isNullableString(data.updatedBy, 200));
+    }
+
+    // Allows admins to mark legacy /ai_conversations items as resolved while
+    // keeping conversation questions, answers, userId, and createdAt immutable.
+    function isValidAiConversationAdminResolve() {
+      let data = request.resource.data;
+      let affected = data.diff(resource.data).affectedKeys();
+      return affected.hasOnly(['resolvedByAdmin', 'resolvedByUid', 'resolvedAt']) &&
+             (!('resolvedByAdmin' in affected) ||
+               ('resolvedByAdmin' in data && data.resolvedByAdmin is bool)) &&
+             (!('resolvedByUid' in affected) ||
+               ('resolvedByUid' in data &&
+                (data.resolvedByUid == null ||
+                 (data.resolvedByUid is string &&
+                  data.resolvedByUid.size() <= 128 &&
+                  data.resolvedByUid == request.auth.uid)))) &&
+             (!('resolvedAt' in affected) ||
+               ('resolvedAt' in data && isNullableDateValue(data.resolvedAt)));
+    }
+
     // ===============================================================
     // Default Deny All Unmatched Paths
     // ===============================================================
@@ -640,12 +728,26 @@ service cloud.firestore {
     }
 
     // ===============================================================
-    // AI Conversations (Server-Side Admin SDK Writes Only)
+    // AI Conversations (Server-Side Admin SDK Creates; Admin Resolve)
     // ===============================================================
 
     match /ai_conversations/{conversationId} {
       allow read: if isAdmin();
-      allow write: if false;
+      allow create, delete: if false;
+      allow update: if isAdmin() && isValidAiConversationAdminResolve();
+    }
+
+    // ===============================================================
+    // AI Knowledge Overrides (Admin-Managed Clinic Instructions)
+    // ===============================================================
+
+    match /ai_knowledge_overrides/{overrideId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && isValidAiKnowledgeOverride(request.resource.data);
+      allow update: if isAdmin() &&
+                       isValidAiKnowledgeOverride(request.resource.data) &&
+                       !request.resource.data.diff(resource.data).affectedKeys().hasAny(['createdAt']);
+      allow delete: if isAdmin();
     }
 
     // ===============================================================

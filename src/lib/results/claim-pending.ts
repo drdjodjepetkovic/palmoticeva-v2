@@ -304,6 +304,7 @@ export async function claimPendingResultsForEmails(params: {
       }
       if (emailMovedCount > 0) {
         updates.lastResultUploadedAt = FieldValue.serverTimestamp();
+        updates.unreadResultsCount = FieldValue.increment(emailMovedCount);
       }
       if (hasPapaFile) {
         updates.lastPapaDate = Timestamp.now();

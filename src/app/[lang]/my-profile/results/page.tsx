@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/hooks/use-auth';
 import { useLanguage } from '@/context/language-context';
@@ -48,12 +48,17 @@ import {
 const CLINIC_WHATSAPP_VERIFY = '381693226040';
 
 const contentIds = [
-  'results_title',
   'results_description',
   'results_no_results_title',
   'results_no_results_desc',
-  'profile_nav_results',
 ];
+
+const RESULTS_PAGE_TITLE: Record<LanguageCode, string> = {
+  'se-lat': 'Moji nalazi',
+  se: 'Моји налази',
+  en: 'My Results',
+  ru: 'Мои результаты',
+};
 
 export type ResultCategory = 'all' | 'papa' | 'ultrazvuk' | 'brisevi' | 'hp' | 'ostalo';
 
@@ -588,16 +593,20 @@ export default function MyResultsPage() {
   const [files, setFiles] = useState<UserFile[]>([]);
   const [resultNotes, setResultNotes] = useState<ResultNote[]>([]);
   const [isLoadingFiles, setIsLoadingFiles] = useState(true);
+  const [hasLoadedFiles, setHasLoadedFiles] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeCategory, setActiveCategory] = useState<ResultCategory>('all');
   const [localSeen, setLocalSeen] = useState<string[]>([]);
   const [sharingFileName, setSharingFileName] = useState<string | null>(null);
   const [isRequestingVerify, setIsRequestingVerify] = useState(false);
   const [localVerifySent, setLocalVerifySent] = useState(false);
+  const pendingSeenRef = useRef<Set<string>>(new Set());
+  const lastSyncKeyRef = useRef<string | null>(null);
 
   const langKey: LanguageCode = language in CATEGORY_LABELS ? language : 'se-lat';
   const catLabels = CATEGORY_LABELS[langKey];
   const lockCopy = LOCK_COPY[langKey];
+  const pageTitle = RESULTS_PAGE_TITLE[langKey];
   const T = (id: string, fallback?: string) => content[id] || fallback || id;
 
   const isVerified = role === 'verified' || role === 'admin';
@@ -613,6 +622,13 @@ export default function MyResultsPage() {
   );
 
   useEffect(() => {
+    pendingSeenRef.current.clear();
+    lastSyncKeyRef.current = null;
+    setLocalSeen([]);
+    setHasLoadedFiles(false);
+  }, [user?.uid]);
+
+  useEffect(() => {
     if (loading) return;
     if (!user || !isVerified) {
       setIsLoadingFiles(false);
@@ -621,6 +637,7 @@ export default function MyResultsPage() {
 
     let cancelled = false;
     setIsLoadingFiles(true);
+    setHasLoadedFiles(false);
     setError(null);
     const userFolderRef = ref(storage, `files/${user.uid}`);
     const notesQuery = query(
@@ -675,6 +692,7 @@ export default function MyResultsPage() {
         if (cancelled) return;
         setFiles(loadedFiles);
         setResultNotes(loadedNotes);
+        setHasLoadedFiles(true);
       })
       .catch((err: { code?: string; message?: string }) => {
         if (cancelled) return;
@@ -690,6 +708,39 @@ export default function MyResultsPage() {
     };
   }, [isVerified, loading, user, lockCopy.fetchErrorPrefix, lastResultRefreshKey]);
 
+  // Silently synchronize users/{uid}.unreadResultsCount with actual unseen PDFs in Storage
+  useEffect(() => {
+    if (loading || !user || !isVerified || !hasLoadedFiles || isLoadingFiles || error) return;
+    const actualUnseen = Math.min(1000, files.filter((f) => !seenSet.has(f.name)).length);
+    const storedUnseen =
+      typeof userProfile?.unreadResultsCount === 'number'
+        ? userProfile.unreadResultsCount
+        : 0;
+    if (actualUnseen === storedUnseen) {
+      lastSyncKeyRef.current = null;
+      return;
+    }
+    const syncKey = `${user.uid}:${actualUnseen}:${storedUnseen}`;
+    if (lastSyncKeyRef.current === syncKey) return;
+    lastSyncKeyRef.current = syncKey;
+
+    updateDoc(doc(db, 'users', user.uid), {
+      unreadResultsCount: actualUnseen,
+    }).catch((syncErr) => {
+      console.warn('Silent unreadResultsCount sync skipped:', syncErr?.code || syncErr);
+    });
+  }, [
+    loading,
+    user,
+    isVerified,
+    hasLoadedFiles,
+    isLoadingFiles,
+    error,
+    files,
+    seenSet,
+    userProfile?.unreadResultsCount,
+  ]);
+
   const handleGuestSignIn = async () => {
     try {
       await signInWithGoogle();
@@ -701,14 +752,32 @@ export default function MyResultsPage() {
   };
 
   const markFileSeen = async (fileName: string) => {
-    if (!user || seenSet.has(fileName)) return;
-    setLocalSeen((prev) => [...prev, fileName]);
+    if (!user || seenSet.has(fileName) || pendingSeenRef.current.has(fileName)) return;
+    pendingSeenRef.current.add(fileName);
+
+    const nextSeen = new Set([...seenSet, ...pendingSeenRef.current]);
+    const nextUnseen = Math.min(1000, Math.max(0, files.filter((f) => !nextSeen.has(f.name)).length));
+    const storedUnseen =
+      typeof userProfile?.unreadResultsCount === 'number'
+        ? userProfile.unreadResultsCount
+        : 0;
+    lastSyncKeyRef.current = `${user.uid}:${nextUnseen}:${storedUnseen}`;
+
+    setLocalSeen((prev) => (prev.includes(fileName) ? prev : [...prev, fileName]));
     try {
       await updateDoc(doc(db, 'users', user.uid), {
         seenResults: arrayUnion(fileName),
+        unreadResultsCount: nextUnseen,
       });
     } catch (err) {
-      console.error('Failed to mark file seen:', err);
+      console.warn('Failed to update unreadResultsCount alongside seenResults, falling back:', err);
+      try {
+        await updateDoc(doc(db, 'users', user.uid), {
+          seenResults: arrayUnion(fileName),
+        });
+      } catch (fallbackErr) {
+        console.error('Failed to mark file seen:', fallbackErr);
+      }
     }
   };
 
@@ -1008,7 +1077,7 @@ export default function MyResultsPage() {
       <section className="atelier-hero py-6 md:py-8">
         <div className="container mx-auto px-4 relative z-10 max-w-5xl">
           <h1 className="text-[clamp(1.5rem,3vw,2.2rem)] font-headline font-normal text-white tracking-tight">
-            {T('results_title', 'Moji Nalazi')}
+            {pageTitle}
           </h1>
           <p className="text-white/80 text-xs sm:text-sm mt-1">
             {T('results_description', 'Ovde možete pronaći sve Vaše nalaze u PDF formatu.')}
@@ -1100,7 +1169,7 @@ export default function MyResultsPage() {
                 <Card className="atelier-card border-0 rounded-2xl">
                   <CardHeader className="pb-3">
                     <CardTitle className="font-headline font-normal text-[#003561] text-lg">
-                      {T('profile_nav_results', 'Moji Rezultati')}
+                      {pageTitle}
                     </CardTitle>
                     {availableCategories.length > 2 && (
                       <div className="flex flex-wrap gap-1.5 pt-2">

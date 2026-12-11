@@ -43,6 +43,7 @@ export interface UserProfile {
   fcmToken?: string | null;
   fcmTokens?: string[];
   unreadNotifications?: number;
+  unreadResultsCount?: number;
   reminderSettings?: ReminderSettings;
   verificationRequested?: boolean;
   unlockedBadges?: string[];
