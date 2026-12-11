@@ -47,7 +47,7 @@ export function MyProfileSidebarNav() {
   ];
 
   return (
-    <nav className="flex items-center gap-1.5 overflow-x-auto pb-2 -mx-1 px-1 lg:mx-0 lg:px-0 lg:pb-0 lg:flex-col lg:items-stretch lg:space-y-1 lg:overflow-visible">
+    <nav className="flex flex-wrap items-center gap-1.5 lg:flex-col lg:flex-nowrap lg:items-stretch lg:space-y-1">
       {items.map((item) => {
         if (!item.roles.includes(role)) {
           return null;
