@@ -205,7 +205,40 @@ export function LogEntryDialog({
   const langKey: LanguageCode = language in DIALOG_COPY ? language : 'se-lat';
   const copy = DIALOG_COPY[langKey];
   const locale = localeMap[langKey] || srLatn;
-  const today = useMemo(() => getTodayBelgrade(), []);
+  const [today, setToday] = useState<Date>(() => getTodayBelgrade());
+
+  useEffect(() => {
+    const refreshToday = () => {
+      const next = getTodayBelgrade();
+      setToday((prev) => (toBelgradeDateKey(prev) === toBelgradeDateKey(next) ? prev : next));
+    };
+
+    if (isOpen) {
+      refreshToday();
+    }
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        refreshToday();
+      }
+    };
+
+    window.addEventListener('focus', refreshToday);
+    window.addEventListener('pageshow', refreshToday);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        refreshToday();
+      }
+    }, 60_000);
+
+    return () => {
+      window.removeEventListener('focus', refreshToday);
+      window.removeEventListener('pageshow', refreshToday);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.clearInterval(intervalId);
+    };
+  }, [isOpen]);
 
   useEffect(() => {
     if (event) {
@@ -240,7 +273,28 @@ export function LogEntryDialog({
   const handleSave = () => {
     if (!day) return;
     const dateKey = toBelgradeDateKey(day);
-    onSaveEvent({ id: event?.id || dateKey, date: dateKey, ...currentEvent });
+    const hasActiveEntry = Object.values(currentEvent).some((val: unknown) =>
+      typeof val === 'string' ? val.trim().length > 0 : Boolean(val)
+    );
+
+    // Never write an empty dailyEvents document when no symptom/note was selected
+    if (!hasActiveEntry && !event) {
+      onOpenChange(false);
+      return;
+    }
+
+    const payloadFields: Omit<DailyEvent, 'date' | 'id'> = {};
+    if (event) {
+      Object.assign(payloadFields, currentEvent);
+    } else {
+      (Object.keys(currentEvent) as Array<keyof Omit<DailyEvent, 'date' | 'id'>>).forEach((key) => {
+        if (currentEvent[key]) {
+          payloadFields[key] = true;
+        }
+      });
+    }
+
+    onSaveEvent({ id: event?.id || dateKey, date: dateKey, ...payloadFields });
     onOpenChange(false);
   };
 

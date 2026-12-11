@@ -17,6 +17,8 @@ env:
     secret: gemini-api-key
   - variable: PALM_BRIDGE_SECRET
     secret: palm-bridge-secret
+  - variable: CRON_SECRET
+    secret: cron-secret
   - variable: ANALYZER_BRIDGE_URL
     value: https://medicinski-analizator-pdf-a-318639429463.us-west1.run.app
   - variable: RESULTS_SMTP_USER

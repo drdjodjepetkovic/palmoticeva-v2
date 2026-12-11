@@ -3,7 +3,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { format } from 'date-fns';
 import { enUS, sr, srLatn, ru, type Locale } from 'date-fns/locale';
-import { Stethoscope, Printer, Copy, Check, MessageCircle } from 'lucide-react';
+import {
+  Stethoscope,
+  Printer,
+  Copy,
+  Check,
+  MessageCircle,
+  FileDown,
+  Share2,
+  Loader2,
+} from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -21,7 +30,19 @@ import { isIosStandalonePwa, logAnalyticsEvent } from '@/lib/firebase/client';
 import { useModalBackHandler } from '@/hooks/use-modal-back-handler';
 import type { Cycle, DailyEvent } from '@/types/user';
 import type { LanguageCode } from '@/types/content';
-import { diffCalendarDays, getCycleDisplayMeta, getTodayBelgrade } from '@/lib/cycle-utils';
+import {
+  diffCalendarDays,
+  getCycleDisplayMeta,
+  getTodayBelgrade,
+  safeToDate,
+  toBelgradeDateKey,
+  toCalendarDate,
+} from '@/lib/cycle-utils';
+import {
+  canSharePdfFile,
+  downloadPdfBlob,
+  generateCyclePdfReport,
+} from '@/lib/calendar/cycle-pdf-report';
 
 const CLINIC_WHATSAPP_NUMBER = '381693226040';
 
@@ -85,11 +106,21 @@ const REPORT_COPY: Record<
     patient: string;
     dateLabel: string;
     lastPeriod: string;
+    lastPapa: string;
     avgCycle: string;
     avgPeriod: string;
     lastCyclesHeading: string;
     symptomsHeading: string;
     noSymptoms: string;
+    downloadPdf: string;
+    sharePdf: string;
+    generatingPdf: string;
+    pdfDownloadedTitle: string;
+    pdfDownloadedDesc: string;
+    pdfShareFallbackTitle: string;
+    pdfShareFallbackDesc: string;
+    pdfErrorTitle: string;
+    pdfErrorDesc: string;
     sendWhatsApp: string;
     whatsAppDisclaimer: string;
     printPdf: string;
@@ -113,12 +144,22 @@ const REPORT_COPY: Record<
     patient: 'Pacijentkinja',
     dateLabel: 'Datum izveštaja',
     lastPeriod: 'Poslednja menstruacija',
+    lastPapa: 'Poslednji PAPA test',
     avgCycle: 'Prosečan ciklus',
     avgPeriod: 'Trajanje krvarenja',
     lastCyclesHeading: 'Poslednjih 6 ciklusa',
     symptomsHeading: 'Zabeleženi simptomi (poslednjih 90 dana)',
     noSymptoms: 'Nema posebno zabeleženih simptoma.',
-    sendWhatsApp: 'Pošalji izveštaj na WhatsApp',
+    downloadPdf: 'Preuzmi PDF izveštaj (6 ciklusa)',
+    sharePdf: 'Podeli PDF (WhatsApp / Viber)',
+    generatingPdf: 'Pripremam PDF izveštaj...',
+    pdfDownloadedTitle: 'PDF izveštaj je preuzet',
+    pdfDownloadedDesc: 'Izveštaj je sačuvan na vaš uređaj i spreman za ginekologa.',
+    pdfShareFallbackTitle: 'PDF izveštaj je preuzet',
+    pdfShareFallbackDesc: 'Ovaj pregledač ne podržava direktno deljenje fajla — preuzeti PDF možete priložiti u WhatsApp ili Viber poruci.',
+    pdfErrorTitle: 'Greška pri kreiranju PDF-a',
+    pdfErrorDesc: 'Pokušajte ponovo ili koristite opciju Štampaj / kopiraj tekst.',
+    sendWhatsApp: 'Pošalji tekstualni izveštaj na WhatsApp',
     whatsAppDisclaimer:
       'WhatsApp broj (+381 69 322 60 40) služi isključivo za slanje izveštaja kalendara doktoru — ne služi za zakazivanje termina.',
     printPdf: 'Štampaj / PDF',
@@ -141,12 +182,22 @@ const REPORT_COPY: Record<
     patient: 'Пацијенткиња',
     dateLabel: 'Датум извештаја',
     lastPeriod: 'Последња менструација',
+    lastPapa: 'Последњи ПАПА тест',
     avgCycle: 'Просечан циклус',
     avgPeriod: 'Трајање крварења',
     lastCyclesHeading: 'Последњих 6 циклуса',
     symptomsHeading: 'Забележени симптоми (последњих 90 дана)',
     noSymptoms: 'Нема посебно забележених симптома.',
-    sendWhatsApp: 'Пошаљи извештај на WhatsApp',
+    downloadPdf: 'Преузми PDF извештај (6 циклуса)',
+    sharePdf: 'Подели PDF (WhatsApp / Viber)',
+    generatingPdf: 'Припремам PDF извештај...',
+    pdfDownloadedTitle: 'PDF извештај је преузет',
+    pdfDownloadedDesc: 'Извештај је сачуван на ваш уређај и спреман за гинеколога.',
+    pdfShareFallbackTitle: 'PDF извештај је преузет',
+    pdfShareFallbackDesc: 'Овај прегледач не подржава директно дељење фајла — преузети PDF можете приложити у WhatsApp или Viber поруци.',
+    pdfErrorTitle: 'Грешка при креирању PDF-а',
+    pdfErrorDesc: 'Покушајте поново или користите опцију Штампај / копирај текст.',
+    sendWhatsApp: 'Пошаљи текстуални извештај на WhatsApp',
     whatsAppDisclaimer:
       'WhatsApp број (+381 69 322 60 40) служи искључиво за слање извештаја календара доктору — не служи за заказивање термина.',
     printPdf: 'Штампај / ПДФ',
@@ -169,12 +220,22 @@ const REPORT_COPY: Record<
     patient: 'Patient',
     dateLabel: 'Report date',
     lastPeriod: 'Last period (LMP)',
+    lastPapa: 'Last PAP test',
     avgCycle: 'Average cycle',
     avgPeriod: 'Bleeding duration',
     lastCyclesHeading: 'Last 6 cycles',
     symptomsHeading: 'Logged symptoms (last 90 days)',
     noSymptoms: 'No specific symptoms logged.',
-    sendWhatsApp: 'Send report via WhatsApp',
+    downloadPdf: 'Download PDF report (6 cycles)',
+    sharePdf: 'Share PDF (WhatsApp / Viber)',
+    generatingPdf: 'Generating PDF report...',
+    pdfDownloadedTitle: 'PDF report downloaded',
+    pdfDownloadedDesc: 'Your clinical summary is saved and ready for your doctor.',
+    pdfShareFallbackTitle: 'PDF report downloaded',
+    pdfShareFallbackDesc: 'Direct file sharing is unavailable here — attach the downloaded PDF in WhatsApp or Viber.',
+    pdfErrorTitle: 'Could not generate PDF',
+    pdfErrorDesc: 'Please try again or use Print / Copy summary.',
+    sendWhatsApp: 'Send text summary via WhatsApp',
     whatsAppDisclaimer:
       'Clinic WhatsApp (+381 69 322 60 40) is strictly for sharing cycle reports with your doctor — not for booking appointments.',
     printPdf: 'Print / PDF',
@@ -197,12 +258,22 @@ const REPORT_COPY: Record<
     patient: 'Пациентка',
     dateLabel: 'Дата отчета',
     lastPeriod: 'Последняя менструация',
+    lastPapa: 'Последний ПАП-тест',
     avgCycle: 'Средний цикл',
     avgPeriod: 'Длительность',
     lastCyclesHeading: 'Последние 6 циклов',
     symptomsHeading: 'Симптомы (последние 90 дней)',
     noSymptoms: 'Особые симптомы не отмечены.',
-    sendWhatsApp: 'Отправить отчет в WhatsApp',
+    downloadPdf: 'Скачать PDF-отчет (6 циклов)',
+    sharePdf: 'Поделиться PDF (WhatsApp / Viber)',
+    generatingPdf: 'Создаю PDF-отчет...',
+    pdfDownloadedTitle: 'PDF-отчет сохранен',
+    pdfDownloadedDesc: 'Сводка сохранена на устройство и готова для врача.',
+    pdfShareFallbackTitle: 'PDF-отчет сохранен',
+    pdfShareFallbackDesc: 'Прямая отправка файла не поддерживается — прикрепите скачанный PDF в WhatsApp или Viber.',
+    pdfErrorTitle: 'Не удалось создать PDF',
+    pdfErrorDesc: 'Попробуйте снова или используйте Печать / Копировать текст.',
+    sendWhatsApp: 'Отправить текстовый отчет в WhatsApp',
     whatsAppDisclaimer:
       'WhatsApp (+381 69 322 60 40) используется только для отчета врачу — не для записи на прием.',
     printPdf: 'Печать / PDF',
@@ -224,12 +295,14 @@ export function GynecologistReportDialog({
   dailyEvents,
   avgCycleLength,
   avgPeriodLength,
+  isIrregular = false,
   language,
 }: {
   cycles: Cycle[];
   dailyEvents: Record<string, DailyEvent>;
   avgCycleLength: number;
   avgPeriodLength: number;
+  isIrregular?: boolean;
   language: LanguageCode;
 }) {
   const { user, userProfile } = useAuth();
@@ -237,12 +310,46 @@ export function GynecologistReportDialog({
   const { emit } = useEventBus();
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [pdfAction, setPdfAction] = useState<'download' | 'share' | null>(null);
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const langKey: LanguageCode = language in REPORT_COPY ? language : 'se-lat';
   const copy = REPORT_COPY[langKey];
   const locale = localeMap[langKey];
-  const today = useMemo(() => getTodayBelgrade(), []);
+  const [today, setToday] = useState<Date>(() => getTodayBelgrade());
+
+  useEffect(() => {
+    const refreshToday = () => {
+      const next = getTodayBelgrade();
+      setToday((prev) => (toBelgradeDateKey(prev) === toBelgradeDateKey(next) ? prev : next));
+    };
+
+    if (open) {
+      refreshToday();
+    }
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        refreshToday();
+      }
+    };
+
+    window.addEventListener('focus', refreshToday);
+    window.addEventListener('pageshow', refreshToday);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        refreshToday();
+      }
+    }, 60_000);
+
+    return () => {
+      window.removeEventListener('focus', refreshToday);
+      window.removeEventListener('pageshow', refreshToday);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.clearInterval(intervalId);
+    };
+  }, [open]);
 
   useEffect(() => {
     if (open) {
@@ -262,6 +369,11 @@ export function GynecologistReportDialog({
   }, []);
 
   const patientName = userProfile?.displayName || user?.displayName || '—';
+
+  const lastPapaDate = useMemo(() => {
+    const parsed = safeToDate(userProfile?.lastPapaDate);
+    return parsed ? toCalendarDate(parsed) : null;
+  }, [userProfile?.lastPapaDate]);
 
   const summary = useMemo(() => {
     const regularAsc = cycles
@@ -364,6 +476,103 @@ export function GynecologistReportDialog({
     ];
     return lines.join('\n');
   }, [copy, patientName, today, summary, avgCycleLength, avgPeriodLength]);
+
+  const buildPdfPayload = () => {
+    const currentToday = getTodayBelgrade();
+    setToday((prev) =>
+      toBelgradeDateKey(prev) === toBelgradeDateKey(currentToday) ? prev : currentToday
+    );
+    return generateCyclePdfReport({
+      patientName,
+      cycles,
+      dailyEvents,
+      avgCycleLength,
+      avgPeriodLength,
+      isIrregular,
+      lastPapaDate,
+      language: langKey,
+      today: currentToday,
+    });
+  };
+
+  const handleDownloadPdf = async () => {
+    if (pdfAction) return;
+    setPdfAction('download');
+    try {
+      const { blob, fileName } = await buildPdfPayload();
+      downloadPdfBlob(blob, fileName);
+      logAnalyticsEvent('gynecologist_report_shared', {
+        method: 'pdf_download',
+        language: langKey,
+      });
+      emit(UserEventType.MascotReact, { mood: 'wink', tip: copy.sentWinkTip, durationMs: 4000 });
+      toast({
+        title: copy.pdfDownloadedTitle,
+        description: copy.pdfDownloadedDesc,
+      });
+    } catch (err) {
+      console.error('Failed to generate cycle PDF:', err);
+      toast({
+        variant: 'destructive',
+        title: copy.pdfErrorTitle,
+        description: copy.pdfErrorDesc,
+      });
+    } finally {
+      setPdfAction(null);
+    }
+  };
+
+  const handleSharePdf = async () => {
+    if (pdfAction) return;
+    setPdfAction('share');
+    try {
+      const { blob, file, fileName } = await buildPdfPayload();
+      if (canSharePdfFile(file)) {
+        try {
+          await navigator.share({
+            files: [file],
+            title: `Palmotićeva + | ${copy.dialogTitle}`,
+            text: `${copy.dialogTitle} — ${patientName}`,
+          });
+          logAnalyticsEvent('gynecologist_report_shared', {
+            method: 'pdf_share',
+            language: langKey,
+          });
+          emit(UserEventType.MascotReact, {
+            mood: 'wink',
+            tip: copy.sentWinkTip,
+            durationMs: 4000,
+          });
+          return;
+        } catch (shareErr: any) {
+          if (shareErr?.name === 'AbortError') {
+            return;
+          }
+          // Fall back to clean download if native share failed unexpectedly
+        }
+      }
+
+      downloadPdfBlob(blob, fileName);
+      logAnalyticsEvent('gynecologist_report_shared', {
+        method: 'pdf_share_fallback_download',
+        language: langKey,
+      });
+      emit(UserEventType.MascotReact, { mood: 'wink', tip: copy.sentWinkTip, durationMs: 4000 });
+      toast({
+        title: copy.pdfShareFallbackTitle,
+        description: copy.pdfShareFallbackDesc,
+      });
+    } catch (err) {
+      console.error('Failed to share cycle PDF:', err);
+      toast({
+        variant: 'destructive',
+        title: copy.pdfErrorTitle,
+        description: copy.pdfErrorDesc,
+      });
+    } finally {
+      setPdfAction(null);
+    }
+  };
 
   const handleSendWhatsApp = () => {
     logAnalyticsEvent('gynecologist_report_shared', { method: 'whatsapp', language: langKey });
@@ -493,6 +702,14 @@ export function GynecologistReportDialog({
                 {avgCycleLength} {copy.daysUnit} · {avgPeriodLength} {copy.daysUnit}
               </p>
             </div>
+            {lastPapaDate && (
+              <div className="col-span-2 pt-1.5 border-t border-[#003561]/10 flex items-center justify-between gap-2">
+                <p className="text-[11px] text-[#42474f]">{copy.lastPapa}</p>
+                <p className="font-semibold text-[#007A82]">
+                  {format(lastPapaDate, 'dd.MM.yyyy.')}
+                </p>
+              </div>
+            )}
           </div>
 
           <div className="space-y-2">
@@ -537,44 +754,75 @@ export function GynecologistReportDialog({
           <div className="space-y-2.5 pt-1 print:hidden">
             <Button
               type="button"
-              onClick={handleSendWhatsApp}
-              className="w-full h-11 rounded-xl bg-[#003561] hover:bg-[#004175] text-white font-semibold"
+              disabled={pdfAction !== null}
+              onClick={handleDownloadPdf}
+              className="w-full h-11 rounded-xl bg-[#003561] hover:bg-[#004175] text-white font-semibold shadow-sm"
             >
-              <MessageCircle className="h-4 w-4 mr-2 text-[#F2C94C]" />
-              {copy.sendWhatsApp}
+              {pdfAction === 'download' ? (
+                <Loader2 className="h-4 w-4 mr-2 animate-spin text-[#F2C94C]" />
+              ) : (
+                <FileDown className="h-4 w-4 mr-2 text-[#F2C94C]" />
+              )}
+              {pdfAction === 'download' ? copy.generatingPdf : copy.downloadPdf}
             </Button>
-            <p className="text-[11px] text-[#42474f] text-center leading-snug px-2">
-              {copy.whatsAppDisclaimer}
-            </p>
 
-            <div className="grid grid-cols-2 gap-2.5 pt-1">
+            <Button
+              type="button"
+              disabled={pdfAction !== null}
+              onClick={handleSharePdf}
+              className="w-full h-11 rounded-xl bg-[#F2C94C] hover:bg-[#e5bc3d] text-[#003561] font-semibold shadow-sm"
+            >
+              {pdfAction === 'share' ? (
+                <Loader2 className="h-4 w-4 mr-2 animate-spin text-[#003561]" />
+              ) : (
+                <Share2 className="h-4 w-4 mr-2 text-[#003561]" />
+              )}
+              {pdfAction === 'share' ? copy.generatingPdf : copy.sharePdf}
+            </Button>
+
+            <div className="pt-1.5 border-t border-[#003561]/10 space-y-2">
               <Button
                 type="button"
                 variant="outline"
-                onClick={handlePrint}
-                className="h-10 rounded-xl border-[#003561]/20 text-[#003561]"
+                onClick={handleSendWhatsApp}
+                className="w-full h-10 rounded-xl border-[#003561]/25 text-[#003561] hover:bg-[#EAF3F8] font-semibold"
               >
-                <Printer className="h-4 w-4 mr-1.5" />
-                {copy.printPdf}
+                <MessageCircle className="h-4 w-4 mr-2 text-[#007A82]" />
+                {copy.sendWhatsApp}
               </Button>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={handleCopy}
-                className="h-10 rounded-xl border-[#003561]/20 text-[#003561]"
-              >
-                {copied ? (
-                  <>
-                    <Check className="h-4 w-4 mr-1.5 text-[#00A3AD]" />
-                    {copy.copied}
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-4 w-4 mr-1.5" />
-                    {copy.copyText}
-                  </>
-                )}
-              </Button>
+              <p className="text-[11px] text-[#42474f] text-center leading-snug px-2">
+                {copy.whatsAppDisclaimer}
+              </p>
+
+              <div className="grid grid-cols-2 gap-2.5 pt-0.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handlePrint}
+                  className="h-10 rounded-xl border-[#003561]/20 text-[#003561]"
+                >
+                  <Printer className="h-4 w-4 mr-1.5" />
+                  {copy.printPdf}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleCopy}
+                  className="h-10 rounded-xl border-[#003561]/20 text-[#003561]"
+                >
+                  {copied ? (
+                    <>
+                      <Check className="h-4 w-4 mr-1.5 text-[#00A3AD]" />
+                      {copy.copied}
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-4 w-4 mr-1.5" />
+                      {copy.copyText}
+                    </>
+                  )}
+                </Button>
+              </div>
             </div>
           </div>
         </div>

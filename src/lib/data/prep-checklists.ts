@@ -81,10 +81,10 @@ export const PREP_CHECKLISTS: PrepChecklist[] = [
       {
         id: 'papa-5',
         text: {
-          'se-lat': 'Proverite datum poslednje menstruacije u kalendaru (ponesite gotovinu u RSD).',
-          se: 'Проверите датум последње менструације у календару (понесите готовину у РСД).',
-          en: 'Note your last period date in the calendar (clinic payment is cash RSD only).',
-          ru: 'Уточните дату последней менструации в календаре (оплата наличными в RSD).',
+          'se-lat': 'Proverite datum poslednje menstruacije u kalendaru.',
+          se: 'Проверите датум последње менструације у календару.',
+          en: 'Note your last period date in the calendar.',
+          ru: 'Уточните дату последней менструации в календаре.',
         },
       },
     ],

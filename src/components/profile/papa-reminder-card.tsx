@@ -19,6 +19,7 @@ import {
   fromPickerDate,
   getTodayBelgrade,
   safeToDate,
+  toBelgradeDateKey,
   toCalendarDate,
 } from '@/lib/cycle-utils';
 import type { LanguageCode } from '@/types/content';
@@ -140,7 +141,40 @@ export function PapaReminderCard() {
   const langKey: LanguageCode = language in PAPA_COPY ? language : 'se-lat';
   const copy = PAPA_COPY[langKey];
   const locale = localeMap[langKey];
-  const today = useMemo(() => getTodayBelgrade(), []);
+  const [today, setToday] = useState<Date>(() => getTodayBelgrade());
+
+  useEffect(() => {
+    const refreshToday = () => {
+      const next = getTodayBelgrade();
+      setToday((prev) => (toBelgradeDateKey(prev) === toBelgradeDateKey(next) ? prev : next));
+    };
+
+    if (pickerOpen) {
+      refreshToday();
+    }
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        refreshToday();
+      }
+    };
+
+    window.addEventListener('focus', refreshToday);
+    window.addEventListener('pageshow', refreshToday);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        refreshToday();
+      }
+    }, 60_000);
+
+    return () => {
+      window.removeEventListener('focus', refreshToday);
+      window.removeEventListener('pageshow', refreshToday);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.clearInterval(intervalId);
+    };
+  }, [pickerOpen]);
 
   const profilePapaDate = useMemo(() => {
     const d = safeToDate(userProfile?.lastPapaDate);

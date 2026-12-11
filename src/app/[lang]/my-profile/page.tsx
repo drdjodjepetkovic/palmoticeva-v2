@@ -8,7 +8,24 @@ import { useContent } from '@/hooks/use-content';
 import { MyProfileSidebarNav } from '@/components/layout/my-profile-sidebar-nav';
 import { AppVersionFooter } from '@/components/app-version-footer';
 import { Button } from '@/components/ui/button';
-import { ArrowRight, Loader2, CheckCircle, ClipboardCheck, Download, Hospital, HelpCircle, Newspaper, ChevronRight, LogIn, ShieldCheck } from 'lucide-react';
+import {
+  ArrowRight,
+  Loader2,
+  CheckCircle,
+  ClipboardCheck,
+  Download,
+  Hospital,
+  HelpCircle,
+  Newspaper,
+  ChevronRight,
+  LogIn,
+  ShieldCheck,
+  HeartPulse,
+  AlertTriangle,
+  Droplets,
+  Pill,
+  Check,
+} from 'lucide-react';
 import Link from 'next/link';
 import { isConfigured, db, signInWithGoogle } from '@/lib/firebase/client';
 import { EmailLinkSignIn } from '@/components/auth/email-link-signin';
@@ -18,12 +35,15 @@ import { UserEventType } from '@/lib/events';
 import { usePwaInstall } from '@/hooks/use-pwa-install';
 import { useLanguage } from '@/context/language-context';
 import type { LanguageCode } from '@/types/content';
+import type { MedicalProfile } from '@/types/user';
+import { format } from 'date-fns';
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
 import { doc, updateDoc, writeBatch, collection, getDocs } from 'firebase/firestore';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
@@ -163,6 +183,509 @@ type ProfileFormData = {
   displayName: string;
   phone?: string;
 };
+
+const BLOOD_TYPE_OPTIONS = ['', '0+', '0-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-'] as const;
+
+const ALLERGY_PRESETS: Array<{
+  value: string;
+  labels: Record<LanguageCode, string>;
+}> = [
+  {
+    value: 'Penicilin',
+    labels: {
+      'se-lat': 'Penicilin',
+      se: 'Пеницилин',
+      en: 'Penicillin',
+      ru: 'Пенициллин',
+    },
+  },
+  {
+    value: 'Cefalosporini',
+    labels: {
+      'se-lat': 'Cefalosporini',
+      se: 'Цефалоспорини',
+      en: 'Cephalosporins',
+      ru: 'Цефалоспорины',
+    },
+  },
+  {
+    value: 'Doksiciklin',
+    labels: {
+      'se-lat': 'Doksiciklin',
+      se: 'Доксициклин',
+      en: 'Doxycycline',
+      ru: 'Доксициклин',
+    },
+  },
+  {
+    value: 'Makrolidi / Azitromicin',
+    labels: {
+      'se-lat': 'Makrolidi / Azitromicin',
+      se: 'Макролиди / Азитромицин',
+      en: 'Macrolides / Azithromycin',
+      ru: 'Макролиды / Азитромицин',
+    },
+  },
+  {
+    value: 'Sulfonamidi',
+    labels: {
+      'se-lat': 'Sulfonamidi',
+      se: 'Сулфонамиди',
+      en: 'Sulfonamides',
+      ru: 'Сульфаниламиды',
+    },
+  },
+  {
+    value: 'Aspirin / Brufen',
+    labels: {
+      'se-lat': 'Aspirin / Brufen',
+      se: 'Аспирин / Бруфен',
+      en: 'Aspirin / Ibuprofen',
+      ru: 'Аспирин / Ибупрофен',
+    },
+  },
+  {
+    value: 'Lateks',
+    labels: {
+      'se-lat': 'Lateks',
+      se: 'Латекс',
+      en: 'Latex',
+      ru: 'Латекс',
+    },
+  },
+  {
+    value: 'Jod / kontrast',
+    labels: {
+      'se-lat': 'Jod / kontrast',
+      se: 'Јод / контраст',
+      en: 'Iodine / Contrast',
+      ru: 'Йод / контраст',
+    },
+  },
+];
+
+const MEDICAL_CARD_COPY: Record<
+  LanguageCode,
+  {
+    title: string;
+    subtitle: string;
+    bloodTypeLabel: string;
+    bloodTypeUnknown: string;
+    allergiesLabel: string;
+    allergiesHint: string;
+    allergyNotesLabel: string;
+    allergyNotesPlaceholder: string;
+    chronicTherapyLabel: string;
+    chronicTherapyPlaceholder: string;
+    saveBtn: string;
+    savingBtn: string;
+    savedTitle: string;
+    savedDesc: string;
+    errorTitle: string;
+    errorDesc: string;
+    updatedLabel: string;
+    allergiesCountBadge: (count: number) => string;
+  }
+> = {
+  'se-lat': {
+    title: 'Zdravstveni karton u džepu',
+    subtitle:
+      'Diskretno zabeležite krvnu grupu, alergije i stalnu terapiju — ovi podaci pomažu lekaru ordinacije Palmotićeva pri propisivanju bezbedne terapije.',
+    bloodTypeLabel: 'Krvna grupa',
+    bloodTypeUnknown: 'Nepoznato',
+    allergiesLabel: 'Alergije na lekove i materije',
+    allergiesHint: 'Izaberite sve poznate alergije jednim dodirom:',
+    allergyNotesLabel: 'Dodatna napomena o alergijama (opciono)',
+    allergyNotesPlaceholder: 'npr. alergija na lokalni anestetik, druge lekove ili hranu...',
+    chronicTherapyLabel: 'Hronična terapija / važne napomene',
+    chronicTherapyPlaceholder:
+      'npr. Euthyrox 50 mcg ujutru, insulinska rezistencija, trombofilija, prethodne operacije...',
+    saveBtn: 'Sačuvaj zdravstvene podatke',
+    savingBtn: 'Čuvam...',
+    savedTitle: 'Zdravstveni podaci su sačuvani',
+    savedDesc: 'Vaš zdravstveni karton u džepu je ažuriran.',
+    errorTitle: 'Greška pri čuvanju',
+    errorDesc: 'Nismo uspeli da sačuvamo zdravstvene podatke. Pokušajte ponovo.',
+    updatedLabel: 'Ažurirano',
+    allergiesCountBadge: (n) => (n === 1 ? '1 alergija' : `${n} alergije`),
+  },
+  se: {
+    title: 'Здравствени картон у џепу',
+    subtitle:
+      'Дискретно забележите крвну групу, алергије и сталну терапију — ови подаци помажу лекару ординације Палмотићева при прописивању безбедне терапије.',
+    bloodTypeLabel: 'Крвна група',
+    bloodTypeUnknown: 'Непознато',
+    allergiesLabel: 'Алергије на лекове и материје',
+    allergiesHint: 'Изаберите све познате алергије једним додиром:',
+    allergyNotesLabel: 'Додатна напомена о алергијама (опционо)',
+    allergyNotesPlaceholder: 'нпр. алергија на локални анестетик, друге лекове или храну...',
+    chronicTherapyLabel: 'Хронична терапија / важне напомене',
+    chronicTherapyPlaceholder:
+      'нпр. Euthyrox 50 mcg ујутру, инсулинска резистенција, тромбофилија, претходне операције...',
+    saveBtn: 'Сачувај здравствене податке',
+    savingBtn: 'Чувам...',
+    savedTitle: 'Здравствени подаци су сачувани',
+    savedDesc: 'Ваш здравствени картон у џепу је ажуриран.',
+    errorTitle: 'Грешка при чувању',
+    errorDesc: 'Нисмо успели да сачувамо здравствене податке. Покушајте поново.',
+    updatedLabel: 'Ажурирано',
+    allergiesCountBadge: (n) => (n === 1 ? '1 алергија' : `${n} алергије`),
+  },
+  en: {
+    title: 'Pocket Medical Summary',
+    subtitle:
+      'Discreetly record your blood type, allergies, and ongoing medications — these details help your Palmotićeva physician prescribe safe therapy.',
+    bloodTypeLabel: 'Blood type',
+    bloodTypeUnknown: 'Unknown',
+    allergiesLabel: 'Medication & material allergies',
+    allergiesHint: 'Tap to select any known allergies:',
+    allergyNotesLabel: 'Additional allergy notes (optional)',
+    allergyNotesPlaceholder: 'e.g. local anesthetics, other medications, or specific reactions...',
+    chronicTherapyLabel: 'Ongoing therapy / important notes',
+    chronicTherapyPlaceholder:
+      'e.g. Levothyroxine 50 mcg daily, insulin resistance, thrombophilia, past surgeries...',
+    saveBtn: 'Save medical summary',
+    savingBtn: 'Saving...',
+    savedTitle: 'Medical summary saved',
+    savedDesc: 'Your pocket medical details have been updated.',
+    errorTitle: 'Save failed',
+    errorDesc: 'Could not save your medical details. Please try again.',
+    updatedLabel: 'Updated',
+    allergiesCountBadge: (n) => (n === 1 ? '1 allergy' : `${n} allergies`),
+  },
+  ru: {
+    title: 'Медицинская карта в кармане',
+    subtitle:
+      'Укажите группу крови, аллергии и постоянную терапию — эти данные помогают врачу клиники «Палмотичева» назначать безопасное лечение.',
+    bloodTypeLabel: 'Группа крови',
+    bloodTypeUnknown: 'Неизвестно',
+    allergiesLabel: 'Аллергии на препараты и материалы',
+    allergiesHint: 'Отметьте известные аллергии одним нажатием:',
+    allergyNotesLabel: 'Дополнительные заметки об аллергиях (необязательно)',
+    allergyNotesPlaceholder: 'например, местные анестетики, другие лекарства или реакции...',
+    chronicTherapyLabel: 'Постоянная терапия / важные заметки',
+    chronicTherapyPlaceholder:
+      'например, L-тироксин 50 мкг утром, инсулинорезистентность, тромбофилия, операции...',
+    saveBtn: 'Сохранить медицинские данные',
+    savingBtn: 'Сохранение...',
+    savedTitle: 'Медицинские данные сохранены',
+    savedDesc: 'Ваша медицинская карта обновлена.',
+    errorTitle: 'Ошибка сохранения',
+    errorDesc: 'Не удалось сохранить медицинские данные. Попробуйте снова.',
+    updatedLabel: 'Обновлено',
+    allergiesCountBadge: (n) => (n === 1 ? '1 аллергия' : `Аллергий: ${n}`),
+  },
+};
+
+function MedicalProfileCard() {
+  const { user, userProfile, loading } = useAuth();
+  const { language } = useLanguage();
+  const { toast } = useToast();
+
+  const langKey: LanguageCode = language in MEDICAL_CARD_COPY ? language : 'se-lat';
+  const copy = MEDICAL_CARD_COPY[langKey];
+
+  const [bloodType, setBloodType] = useState<string>('');
+  const [allergies, setAllergies] = useState<string[]>([]);
+  const [allergyNotes, setAllergyNotes] = useState<string>('');
+  const [chronicTherapy, setChronicTherapy] = useState<string>('');
+  const [isDirty, setIsDirty] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const hydratedUidRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!userProfile) return;
+    const isNewUser = hydratedUidRef.current !== userProfile.uid;
+    if (isNewUser || !isDirty) {
+      const mp = userProfile.medicalProfile;
+      const rawBlood = typeof mp?.bloodType === 'string' ? mp.bloodType.trim() : '';
+      const normalizedBlood =
+        rawBlood && rawBlood.toLowerCase() !== 'nepoznato' && rawBlood.toLowerCase() !== 'unknown'
+          ? rawBlood
+          : '';
+      const loadedAllergies = Array.isArray(mp?.allergies)
+        ? Array.from(
+            new Set(
+              mp.allergies
+                .filter((a): a is string => typeof a === 'string')
+                .map((a) => a.trim())
+                .filter(Boolean)
+            )
+          ).slice(0, 25)
+        : [];
+      setBloodType(normalizedBlood);
+      setAllergies(loadedAllergies);
+      setAllergyNotes(typeof mp?.allergyNotes === 'string' ? mp.allergyNotes : '');
+      setChronicTherapy(typeof mp?.chronicTherapy === 'string' ? mp.chronicTherapy : '');
+      setIsDirty(false);
+      hydratedUidRef.current = userProfile.uid;
+    }
+  }, [userProfile, isDirty]);
+
+  if (loading) {
+    return (
+      <Card className="atelier-card border border-[#003561]/12 rounded-2xl">
+        <CardContent className="pt-6 space-y-4">
+          <Skeleton className="h-6 w-48" />
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-20 w-full" />
+        </CardContent>
+      </Card>
+    );
+  }
+
+  if (!user) return null;
+
+  const presetValues = new Set(ALLERGY_PRESETS.map((p) => p.value));
+  const customSavedAllergies = allergies.filter((a) => !presetValues.has(a));
+
+  const toggleAllergy = (canonicalValue: string) => {
+    setIsDirty(true);
+    setAllergies((prev) =>
+      prev.includes(canonicalValue)
+        ? prev.filter((item) => item !== canonicalValue)
+        : [...prev, canonicalValue].slice(0, 25)
+    );
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || isSaving) return;
+
+    setIsSaving(true);
+    try {
+      const cleanBloodType = bloodType.trim().slice(0, 16);
+      const cleanAllergies = Array.from(
+        new Set(
+          allergies
+            .map((a) => a.trim().slice(0, 100))
+            .filter(Boolean)
+        )
+      ).slice(0, 25);
+      const cleanAllergyNotes = allergyNotes.trim().slice(0, 400);
+      const cleanChronicTherapy = chronicTherapy.trim().slice(0, 600);
+
+      // Exact allowlisted keys per firestore.rules `isValidMedicalProfile`
+      const payload: MedicalProfile = {
+        bloodType: cleanBloodType || '',
+        allergies: cleanAllergies,
+        allergyNotes: cleanAllergyNotes || '',
+        chronicTherapy: cleanChronicTherapy || '',
+        updatedAt: new Date().toISOString(),
+      };
+
+      await updateDoc(doc(db, 'users', user.uid), {
+        medicalProfile: payload,
+      });
+
+      setAllergyNotes(cleanAllergyNotes);
+      setChronicTherapy(cleanChronicTherapy);
+      setAllergies(cleanAllergies);
+      setIsDirty(false);
+
+      toast({
+        title: copy.savedTitle,
+        description: copy.savedDesc,
+      });
+    } catch (err) {
+      console.error('Error saving medicalProfile:', err);
+      toast({
+        variant: 'destructive',
+        title: copy.errorTitle,
+        description: copy.errorDesc,
+      });
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const updatedDate =
+    userProfile?.medicalProfile?.updatedAt
+      ? new Date(userProfile.medicalProfile.updatedAt)
+      : null;
+  const updatedText =
+    updatedDate && !Number.isNaN(updatedDate.getTime())
+      ? format(updatedDate, 'dd.MM.yyyy.')
+      : null;
+
+  return (
+    <Card className="atelier-card border border-[#003561]/12 rounded-2xl overflow-hidden bg-white">
+      <CardHeader className="pb-3 border-b border-[#003561]/[0.07] bg-gradient-to-r from-[#F6FAFD] to-white">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <CardTitle className="font-headline text-base sm:text-lg font-normal text-[#003561] flex items-center gap-2.5">
+            <div className="h-9 w-9 rounded-xl bg-[#003561] text-[#F2C94C] flex items-center justify-center shrink-0">
+              <HeartPulse className="h-5 w-5" />
+            </div>
+            <span>{copy.title}</span>
+          </CardTitle>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {bloodType && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#EAF3F8] border border-[#003561]/15 px-2.5 py-0.5 text-[11px] font-bold text-[#003561]">
+                <Droplets className="h-3 w-3 text-[#007A82]" />
+                {bloodType}
+              </span>
+            )}
+            {allergies.length > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 border border-rose-200 px-2.5 py-0.5 text-[11px] font-bold text-rose-800">
+                <AlertTriangle className="h-3 w-3 text-rose-600" />
+                {copy.allergiesCountBadge(allergies.length)}
+              </span>
+            )}
+          </div>
+        </div>
+        <p className="text-xs sm:text-sm text-[#42474f] leading-relaxed pt-1">
+          {copy.subtitle}
+        </p>
+      </CardHeader>
+
+      <CardContent className="pt-5">
+        <form onSubmit={handleSave} className="space-y-5">
+          {/* 1. Blood Type */}
+          <div className="space-y-2">
+            <label className="text-xs sm:text-sm font-semibold text-[#003561] flex items-center gap-1.5">
+              <Droplets className="h-4 w-4 text-[#00A3AD]" />
+              {copy.bloodTypeLabel}
+            </label>
+            <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={copy.bloodTypeLabel}>
+              {BLOOD_TYPE_OPTIONS.map((option) => {
+                const isSelected = bloodType === option;
+                const label = option === '' ? copy.bloodTypeUnknown : option;
+                return (
+                  <button
+                    key={option || 'unknown'}
+                    type="button"
+                    role="radio"
+                    aria-checked={isSelected}
+                    onClick={() => {
+                      setBloodType(option);
+                      setIsDirty(true);
+                    }}
+                    className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold border transition-all touch-manipulation ${
+                      isSelected
+                        ? 'bg-[#003561] text-white border-[#003561] shadow-xs'
+                        : 'bg-white text-[#003561] border-[#003561]/15 hover:bg-[#EAF3F8]/70'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 2. Drug Allergies */}
+          <div className="space-y-2.5">
+            <div>
+              <label className="text-xs sm:text-sm font-semibold text-[#003561] flex items-center gap-1.5">
+                <AlertTriangle className="h-4 w-4 text-rose-600" />
+                {copy.allergiesLabel}
+              </label>
+              <p className="text-xs text-muted-foreground mt-0.5">{copy.allergiesHint}</p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {ALLERGY_PRESETS.map((preset) => {
+                const isSelected = allergies.includes(preset.value);
+                return (
+                  <button
+                    key={preset.value}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => toggleAllergy(preset.value)}
+                    className={`inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-full text-xs sm:text-sm font-medium border transition-all touch-manipulation ${
+                      isSelected
+                        ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
+                        : 'bg-[#F8FAFC] text-[#003561] border-[#003561]/15 hover:border-rose-300 hover:bg-rose-50/60'
+                    }`}
+                  >
+                    {isSelected && <Check className="h-3.5 w-3.5 shrink-0" />}
+                    <span>{preset.labels[langKey]}</span>
+                  </button>
+                );
+              })}
+              {customSavedAllergies.map((custom) => (
+                <button
+                  key={custom}
+                  type="button"
+                  aria-pressed={true}
+                  onClick={() => toggleAllergy(custom)}
+                  className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-full text-xs sm:text-sm font-medium border bg-rose-600 text-white border-rose-600 shadow-xs touch-manipulation"
+                >
+                  <Check className="h-3.5 w-3.5 shrink-0" />
+                  <span>{custom}</span>
+                </button>
+              ))}
+            </div>
+
+            <div className="pt-1 space-y-1.5">
+              <label
+                htmlFor="medical-allergy-notes"
+                className="text-xs font-medium text-[#42474f] block"
+              >
+                {copy.allergyNotesLabel}
+              </label>
+              <Input
+                id="medical-allergy-notes"
+                type="text"
+                maxLength={400}
+                value={allergyNotes}
+                onChange={(e) => {
+                  setAllergyNotes(e.target.value);
+                  setIsDirty(true);
+                }}
+                placeholder={copy.allergyNotesPlaceholder}
+                className="text-base sm:text-sm"
+              />
+            </div>
+          </div>
+
+          {/* 3. Chronic Therapy & Notes */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="medical-chronic-therapy"
+                className="text-xs sm:text-sm font-semibold text-[#003561] flex items-center gap-1.5"
+              >
+                <Pill className="h-4 w-4 text-[#00A3AD]" />
+                {copy.chronicTherapyLabel}
+              </label>
+              <span className="text-[11px] text-muted-foreground tabular-nums">
+                {chronicTherapy.length}/600
+              </span>
+            </div>
+            <Textarea
+              id="medical-chronic-therapy"
+              rows={3}
+              maxLength={600}
+              value={chronicTherapy}
+              onChange={(e) => {
+                setChronicTherapy(e.target.value);
+                setIsDirty(true);
+              }}
+              placeholder={copy.chronicTherapyPlaceholder}
+              className="resize-y text-base sm:text-sm"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <Button
+              type="submit"
+              disabled={isSaving}
+              className="rounded-xl font-semibold min-h-[42px]"
+            >
+              {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {isSaving ? copy.savingBtn : copy.saveBtn}
+            </Button>
+            {updatedText && (
+              <span className="text-[11px] text-muted-foreground">
+                {copy.updatedLabel}: {updatedText}
+              </span>
+            )}
+          </div>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
 
 function MoreClinicCard({
   language,
@@ -541,6 +1064,7 @@ export default function MyProfilePage() {
           <aside className="lg:w-1/5"><MyProfileSidebarNav /></aside>
           <div className="flex-1 lg:max-w-2xl space-y-6">
             <ProfileForm />
+            <MedicalProfileCard />
             <LinkClinicEmailCard />
             {role === 'authenticated' && (
               <Card>
