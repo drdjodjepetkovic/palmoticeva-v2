@@ -17,6 +17,8 @@ env:
     secret: gemini-api-key
   - variable: PALM_BRIDGE_SECRET
     secret: palm-bridge-secret
+  - variable: ANALYZER_BRIDGE_URL
+    value: https://medicinski-analizator-pdf-a-318639429463.us-west1.run.app
   - variable: NEXT_PUBLIC_FIREBASE_API_KEY
     value: AIzaSyAOL8BHg4CV6r3CCRjAVuiyXXPkp7aOpq0
   - variable: NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN

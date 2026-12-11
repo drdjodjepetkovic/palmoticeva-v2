@@ -157,7 +157,8 @@ function sanitizeApprovedNote(
     : [];
   const doctorNote = raw.doctorNote ? String(raw.doctorNote).trim().slice(0, 2000) : null;
   const followUpDate = raw.followUpDate ? String(raw.followUpDate).trim().slice(0, 60) : null;
-  const doctorName = String(raw.doctorName || 'Dr Đorđe Petković').trim().slice(0, 120);
+  const doctorName =
+    String(raw.doctorName || '').trim().slice(0, 120) || 'Ginekološka ordinacija Palmotićeva';
 
   const hasAnyContent =
     Boolean(approvedSummary) ||
@@ -596,6 +597,7 @@ export async function deliverPatientResult(
         language: effectiveLang,
         attachments: emailAttachments,
         isPreRegistered: !existingPatient,
+        approvedNote: sanitizedNoteForEmail,
       });
       emailStatus = mailRes.status;
       emailError = mailRes.error || null;

@@ -255,7 +255,7 @@ const NOTE_COPY: Record<
     recsLabel: 'Opšte preporuke',
     doctorNoteLabel: 'Dodatna napomena lekara',
     followUpLabel: 'Zakazana kontrola',
-    approvedBy: 'Odobrio lekar',
+    approvedBy: 'Ginekološka ordinacija Palmotićeva',
   },
   se: {
     heading: 'Мишљење и препорука лекара',
@@ -263,7 +263,7 @@ const NOTE_COPY: Record<
     recsLabel: 'Опште препоруке',
     doctorNoteLabel: 'Додатна напомена лекара',
     followUpLabel: 'Заказана контрола',
-    approvedBy: 'Одобрио лекар',
+    approvedBy: 'Гинеколошка ординација Палмотићева',
   },
   en: {
     heading: 'Physician Opinion & Recommendations',
@@ -271,7 +271,7 @@ const NOTE_COPY: Record<
     recsLabel: 'General Recommendations',
     doctorNoteLabel: 'Additional Note',
     followUpLabel: 'Scheduled Follow-Up',
-    approvedBy: 'Approved by',
+    approvedBy: 'Palmotićeva Gynecology Clinic',
   },
   ru: {
     heading: 'Заключение и рекомендации врача',
@@ -279,7 +279,7 @@ const NOTE_COPY: Record<
     recsLabel: 'Общие рекомендации',
     doctorNoteLabel: 'Дополнительная заметка врача',
     followUpLabel: 'Контрольный прием',
-    approvedBy: 'Врач',
+    approvedBy: 'Гинекологическая клиника «Палмотичева»',
   },
 };
 
@@ -302,6 +302,12 @@ function DoctorNoteCard({
       ? format(followUpDateObj, 'dd.MM.yyyy. HH:mm')
       : note.followUpDate || '';
 
+  const rawAuthor = (note.doctorName || '').trim();
+  const authorLabel =
+    !rawAuthor || rawAuthor === 'Ginekološka ordinacija Palmotićeva'
+      ? copy.approvedBy
+      : rawAuthor;
+
   return (
     <div className="mt-3 rounded-xl border border-[#003561]/15 bg-white p-4 space-y-3 shadow-xs">
       <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#003561]/10">
@@ -310,7 +316,7 @@ function DoctorNoteCard({
           <span>{copy.heading}</span>
         </div>
         <span className="text-[11px] text-[#42474f]">
-          {note.doctorName}
+          {authorLabel}
           {approvedLabel ? ` · ${approvedLabel}` : ''}
         </span>
       </div>

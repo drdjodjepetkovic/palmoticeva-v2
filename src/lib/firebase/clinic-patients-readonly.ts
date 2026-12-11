@@ -186,19 +186,30 @@ async function fetchLatestBackupPatientsJson(): Promise<Map<string, ClinicPatien
 async function overlayRecentLiveUpdates(map: Map<string, ClinicPatientRecord>): Promise<void> {
   try {
     const defaultDb = getDefaultClinicDbReadOnly();
-    const since = Timestamp.fromMillis(Date.now() - 30 * 60 * 60 * 1000); // last 30 hours
-    const snap = await defaultDb
-      .collection('patients')
-      .where('updatedAt', '>=', since)
-      .limit(300)
-      .get();
+    const since = Timestamp.fromMillis(Date.now() - 48 * 60 * 60 * 1000); // last 48 hours
+    // Run BOTH: (1) any edited charts in the last 48h (catches email/phone/surname updates on old charts)
+    // and (2) the 100 highest chartIds (guarantees brand-new patients who arrived today appear even if updatedAt is missing)
+    const [updatedSnap, newestSnap] = await Promise.all([
+      defaultDb
+        .collection('patients')
+        .where('updatedAt', '>=', since)
+        .limit(300)
+        .get(),
+      defaultDb
+        .collection('patients')
+        .orderBy('chartId', 'desc')
+        .limit(100)
+        .get(),
+    ]);
 
-    snap.docs.forEach((docSnap) => {
-      const rec = toIndexedRecord((docSnap.data() || {}) as Record<string, unknown>, docSnap.id);
-      if (rec) {
-        map.set(String(rec.chartId), rec);
-      }
-    });
+    for (const snap of [updatedSnap, newestSnap]) {
+      snap.docs.forEach((docSnap) => {
+        const rec = toIndexedRecord((docSnap.data() || {}) as Record<string, unknown>, docSnap.id);
+        if (rec) {
+          map.set(String(rec.chartId), rec);
+        }
+      });
+    }
   } catch (err) {
     console.warn('[clinic-patients-readonly] Could not merge recent live updates:', err);
   }

@@ -349,7 +349,7 @@ function SendResultInner() {
             approvedSummary: doctorComment.trim(),
             recommendations: [],
             medications: [],
-            doctorName: 'Dr Đorđe Petković',
+            doctorName: 'Ginekološka ordinacija Palmotićeva',
           })
         );
       }
