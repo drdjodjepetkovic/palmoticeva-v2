@@ -13,8 +13,10 @@ import {
 import {
   RESULT_STORAGE_BUCKET,
   detectResultCategory,
+  normalizeEmail,
   type ResultCategoryKey,
 } from '@/lib/results/result-utils';
+import { claimPendingResultsForEmails } from '@/lib/results/claim-pending';
 import type { UserProfile, Cycle, DailyEvent, Notification } from '@/types/user';
 import type { LanguageCode } from '@/types/content';
 import { type Article, type ArticlesContent } from '@/lib/data/content/articles';
@@ -292,10 +294,18 @@ export async function searchUsers(
       const data = docSnap.data() as Record<string, unknown>;
       const name = String(data.displayName || '').toLowerCase();
       const email = String(data.email || '').toLowerCase();
+      const linkedEmails = Array.isArray(data.linkedEmails)
+        ? data.linkedEmails
+            .filter((e): e is string => typeof e === 'string')
+            .map((e) => e.toLowerCase())
+        : [];
       const phoneRaw = String(data.phone || '');
       const phoneClean = phoneRaw.replace(/[^0-9+]/g, '');
 
-      const matchesText = name.includes(qLower) || email.includes(qLower);
+      const matchesText =
+        name.includes(qLower) ||
+        email.includes(qLower) ||
+        linkedEmails.some((e) => e.includes(qLower));
       const matchesPhone =
         (qDigits.length >= 3 && phoneClean.includes(qDigits)) ||
         phoneRaw.toLowerCase().includes(qLower);
@@ -350,13 +360,48 @@ export async function getPendingVerifications(
 export async function verifyUser(
   idToken: string,
   userId: string
-): Promise<{ success: boolean; error?: string }> {
+): Promise<{ success: boolean; filesClaimed?: number; error?: string }> {
   try {
     await requireAdmin(idToken);
     const userDocRef = dbAdmin.collection('users').doc(userId);
-    const userSnap = await userDocRef.get();
+    const [userSnap, authUser] = await Promise.all([
+      userDocRef.get(),
+      authAdmin.getUser(userId).catch(() => null),
+    ]);
     if (!userSnap.exists) {
       return { success: false, error: 'Korisnik nije pronađen.' };
+    }
+
+    const userData = (userSnap.data() || {}) as Record<string, unknown>;
+    const candidateEmails: string[] = [];
+    if (typeof authUser?.email === 'string' && authUser.email.includes('@')) {
+      candidateEmails.push(normalizeEmail(authUser.email));
+    }
+    if (typeof userData.email === 'string' && userData.email.includes('@')) {
+      candidateEmails.push(normalizeEmail(userData.email));
+    }
+    if (Array.isArray(userData.linkedEmails)) {
+      for (const em of userData.linkedEmails) {
+        if (typeof em === 'string' && em.includes('@')) {
+          candidateEmails.push(normalizeEmail(em));
+        }
+      }
+    }
+
+    // Automatically claim any pending preverified_emails PDFs & notes on manual verification
+    let filesClaimed = 0;
+    if (candidateEmails.length > 0) {
+      try {
+        const claimRes = await claimPendingResultsForEmails({
+          uid: userId,
+          emails: candidateEmails,
+          checkClinicChart: false,
+          sendNotifications: false,
+        });
+        filesClaimed = claimRes.filesClaimed;
+      } catch (claimErr) {
+        console.warn('[verifyUser] Pending results claim warning:', claimErr);
+      }
     }
 
     const batch = dbAdmin.batch();
@@ -369,16 +414,19 @@ export async function verifyUser(
     const newNotifRef = userDocRef.collection('notifications').doc();
     const notification: Omit<Notification, 'id'> = {
       userId,
-      type: 'welcome',
-      text: 'Vaš nalog je uspešno verifikovan! Otključali ste sve funkcije portala.',
-      link: '/my-profile',
+      type: filesClaimed > 0 ? 'new_result' : 'welcome',
+      text:
+        filesClaimed > 0
+          ? `Vaš nalog je uspešno verifikovan i ${filesClaimed} nalaz(a) iz ordinacije Palmotićeva Vas čeka u sekciji Moji nalazi.`
+          : 'Vaš nalog je uspešno verifikovan! Otključali ste pristup svojim nalazima u Palm +.',
+      link: filesClaimed > 0 ? '/my-profile/results' : '/my-profile',
       createdAt: new Date().toISOString(),
       read: false,
     };
     batch.set(newNotifRef, notification);
 
     await batch.commit();
-    return { success: true };
+    return { success: true, filesClaimed };
   } catch (error: any) {
     console.error('Error verifying user:', error);
     return { success: false, error: `Greška na serveru: ${error.message}` };
@@ -456,13 +504,14 @@ export async function deleteUser(
     const userDocRef = dbAdmin.collection('users').doc(userId);
     const refsToDelete: FirebaseFirestore.DocumentReference[] = [];
 
-    const collectionsToDelete = ['cycleData', 'dailyEvents', 'notifications'];
+    const collectionsToDelete = ['cycleData', 'dailyEvents', 'notifications', 'resultNotes'];
     for (const subcollection of collectionsToDelete) {
       const snapshot = await userDocRef.collection(subcollection).get();
       snapshot.docs.forEach((docSnap) => {
         refsToDelete.push(docSnap.ref);
       });
     }
+    refsToDelete.push(dbAdmin.collection('email_link_challenges').doc(userId));
     // Also purge user-linked AI logs so deleted users' health questions do not linger
     try {
       const aiLogsSnap = await dbAdmin.collection('ai_logs').where('userId', '==', userId).get();
@@ -1134,6 +1183,7 @@ export type SentResultLogEntry = {
   recipientEmail: string;
   recipientName: string | null;
   targetUid: string | null;
+  patientUid: string | null;
   deliveryMode: 'portal_and_email' | 'preupload_and_email';
   source: 'medicinski-analizator' | 'admin-send-result';
   fileNames: string[];
@@ -1147,6 +1197,8 @@ export type SentResultLogEntry = {
   emailError: string | null;
   language: string;
   preuploadClaimed?: boolean;
+  openedByPatient: boolean;
+  openedFileCount: number;
 };
 
 export type SendResultDashboardMeta = {
@@ -1179,31 +1231,100 @@ export async function getSendResultDashboardMeta(
   try {
     await requireAdmin(idToken);
 
-    const [logsSnap, preverifiedSnap] = await Promise.all([
+    const [logsSnap, pendingCountSnap] = await Promise.all([
       dbAdmin.collection('sent_results_log').orderBy('sentAt', 'desc').limit(25).get(),
-      dbAdmin.collection('preverified_emails').where('claimed', '==', false).limit(200).get(),
+      dbAdmin.collection('preverified_emails').where('claimed', '==', false).count().get(),
     ]);
 
-    const unclaimedEmails = new Set<string>();
-    preverifiedSnap.docs.forEach((d) => {
-      unclaimedEmails.add(d.id.toLowerCase());
+    // Fetch exact preverified_emails docs for preupload logs (eliminates false "Preuzela" at limit(200))
+    const preuploadEmails = Array.from(
+      new Set(
+        logsSnap.docs
+          .map((docSnap) => {
+            const d = docSnap.data() || {};
+            if (d.deliveryMode !== 'preupload_and_email') return '';
+            return normalizeEmail(String(d.recipientEmail || ''));
+          })
+          .filter(Boolean)
+      )
+    );
+
+    const preverifyStatusByEmail = new Map<
+      string,
+      { claimed: boolean; claimedByUid: string | null }
+    >();
+    if (preuploadEmails.length > 0) {
+      const preverifyRefs = preuploadEmails.map((em) =>
+        dbAdmin.collection('preverified_emails').doc(em)
+      );
+      const preverifyDocs = await dbAdmin.getAll(...preverifyRefs);
+      preverifyDocs.forEach((snap) => {
+        if (snap.exists) {
+          const pd = snap.data() || {};
+          preverifyStatusByEmail.set(snap.id.toLowerCase(), {
+            claimed: pd.claimed === true,
+            claimedByUid: typeof pd.claimedByUid === 'string' ? pd.claimedByUid : null,
+          });
+        }
+      });
+    }
+
+    // Resolve patientUid (either direct targetUid or claimedByUid from preverified_emails)
+    // and batch-read users/{uid}.seenResults to display accurate "Otvorila nalaz" status
+    const resolvedUids = new Set<string>();
+    logsSnap.docs.forEach((docSnap) => {
+      const d = docSnap.data() || {};
+      if (typeof d.targetUid === 'string' && d.targetUid) {
+        resolvedUids.add(d.targetUid);
+      } else if (d.deliveryMode === 'preupload_and_email') {
+        const em = normalizeEmail(String(d.recipientEmail || ''));
+        const claimedUid = preverifyStatusByEmail.get(em)?.claimedByUid;
+        if (claimedUid) resolvedUids.add(claimedUid);
+      }
     });
+
+    const seenResultsByUid = new Map<string, Set<string>>();
+    if (resolvedUids.size > 0) {
+      const userRefs = Array.from(resolvedUids).map((uid) =>
+        dbAdmin.collection('users').doc(uid)
+      );
+      const userDocs = await dbAdmin.getAll(...userRefs);
+      userDocs.forEach((snap) => {
+        if (!snap.exists) return;
+        const ud = snap.data() || {};
+        const seenList = Array.isArray(ud.seenResults)
+          ? ud.seenResults.filter((s): s is string => typeof s === 'string')
+          : [];
+        seenResultsByUid.set(snap.id, new Set(seenList));
+      });
+    }
 
     const recentLogs: SentResultLogEntry[] = logsSnap.docs.map((docSnap) => {
       const d = docSnap.data() || {};
-      const email = String(d.recipientEmail || '').toLowerCase();
+      const email = normalizeEmail(String(d.recipientEmail || ''));
       const mode = d.deliveryMode === 'preupload_and_email' ? 'preupload_and_email' : 'portal_and_email';
       const source =
         d.source === 'medicinski-analizator' ? 'medicinski-analizator' : 'admin-send-result';
+      const fileNames = Array.isArray(d.fileNames) ? d.fileNames.map(String) : [];
+      const targetUid = typeof d.targetUid === 'string' && d.targetUid ? d.targetUid : null;
+      const preverifyInfo = mode === 'preupload_and_email' ? preverifyStatusByEmail.get(email) : undefined;
+      const patientUid = targetUid || preverifyInfo?.claimedByUid || null;
+      const seenSet = patientUid ? seenResultsByUid.get(patientUid) : undefined;
+      const openedFileCount =
+        seenSet && fileNames.length > 0
+          ? fileNames.filter((fn) => seenSet.has(fn)).length
+          : 0;
+
       return {
         id: docSnap.id,
         sentAt: safeToIso(d.sentAt, new Date().toISOString()),
         recipientEmail: email,
         recipientName: typeof d.recipientName === 'string' ? d.recipientName : null,
-        targetUid: typeof d.targetUid === 'string' ? d.targetUid : null,
+        targetUid,
+        patientUid,
         deliveryMode: mode,
         source,
-        fileNames: Array.isArray(d.fileNames) ? d.fileNames.map(String) : [],
+        fileNames,
         categories: Array.isArray(d.categories) ? (d.categories as ResultCategoryKey[]) : [],
         totalBytes: typeof d.totalBytes === 'number' ? d.totalBytes : 0,
         autoVerified: Boolean(d.autoVerified),
@@ -1219,7 +1340,9 @@ export async function getSendResultDashboardMeta(
             : 'skipped',
         emailError: typeof d.emailError === 'string' ? d.emailError : null,
         language: typeof d.language === 'string' ? d.language : 'se-lat',
-        preuploadClaimed: mode === 'preupload_and_email' ? !unclaimedEmails.has(email) : undefined,
+        preuploadClaimed: mode === 'preupload_and_email' ? Boolean(preverifyInfo?.claimed) : undefined,
+        openedByPatient: openedFileCount > 0,
+        openedFileCount,
       };
     });
 
@@ -1235,7 +1358,7 @@ export async function getSendResultDashboardMeta(
         mailerViaBridge,
         senderEmail: mailerViaBridge ? 'ordinacija@palmoticeva.com' : getResultsSmtpUser(),
         recentLogs,
-        pendingPreverifiedCount: preverifiedSnap.size,
+        pendingPreverifiedCount: pendingCountSnap.data().count,
       },
     };
   } catch (error: any) {

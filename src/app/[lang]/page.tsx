@@ -23,6 +23,7 @@ import {
   Star,
 } from "lucide-react";
 import { PapaReminderCard } from "@/components/profile/papa-reminder-card";
+import { EmailLinkSignIn } from "@/components/auth/email-link-signin";
 import { useLanguage } from "@/context/language-context";
 import { useAuth } from "@/context/auth-context";
 import { db, isConfigured, logAnalyticsEvent, signInWithGoogle } from "@/lib/firebase/client";
@@ -655,6 +656,7 @@ function HomePageInternal() {
                   {copy.guestSignInBtn}
                   <ArrowRight className="h-4 w-4 ml-2" />
                 </Button>
+                <EmailLinkSignIn returnTo={`/${lang}/my-profile/results`} />
               </CardContent>
             </Card>
 

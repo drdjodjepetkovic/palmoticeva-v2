@@ -8,10 +8,11 @@ import { useContent } from '@/hooks/use-content';
 import { MyProfileSidebarNav } from '@/components/layout/my-profile-sidebar-nav';
 import { AppVersionFooter } from '@/components/app-version-footer';
 import { Button } from '@/components/ui/button';
-import { ArrowRight, Loader2, CheckCircle, ClipboardCheck, Download, Hospital, HelpCircle, Newspaper, ChevronRight, LogIn } from 'lucide-react';
+import { ArrowRight, Loader2, CheckCircle, ClipboardCheck, Download, Hospital, HelpCircle, Newspaper, ChevronRight, LogIn, ShieldCheck } from 'lucide-react';
 import Link from 'next/link';
-import { getAuth, updateEmail, sendEmailVerification } from 'firebase/auth';
 import { isConfigured, db, signInWithGoogle } from '@/lib/firebase/client';
+import { EmailLinkSignIn } from '@/components/auth/email-link-signin';
+import { LinkClinicEmailCard } from '@/components/auth/link-clinic-email-card';
 import { useEventBus } from '@/context/event-bus-context';
 import { UserEventType } from '@/lib/events';
 import { usePwaInstall } from '@/hooks/use-pwa-install';
@@ -62,11 +63,9 @@ const PROFILE_COPY: Record<
   LanguageCode,
   {
     nameRequired: string;
-    emailInvalid: string;
     notLoggedIn: string;
-    reauthEmailMsg: string;
-    emailSkippedMsg: string;
-    savedEmailVerifyDesc: string;
+    primaryEmailBadge: string;
+    primaryEmailHint: string;
     subtitle: string;
     dangerNote: string;
     errorTitle: string;
@@ -84,11 +83,9 @@ const PROFILE_COPY: Record<
 > = {
   'se-lat': {
     nameRequired: 'Ime i prezime su obavezni.',
-    emailInvalid: 'Unesite validnu email adresu.',
     notLoggedIn: 'Niste prijavljeni.',
-    reauthEmailMsg: 'Ime i telefon su sačuvani. Zbog bezbednosti, prijavite se ponovo za promenu email adrese.',
-    emailSkippedMsg: 'Ime i telefon su sačuvani. Email adresa naloga ostaje vezana za Google nalog.',
-    savedEmailVerifyDesc: 'Podaci su ažurirani. Poslali smo verifikacioni mejl na novu adresu.',
+    primaryEmailBadge: 'Verifikovan',
+    primaryEmailHint: 'Primarni email za prijavu je zaštićen i ne može se menjati. Ako u ordinaciji koristite drugi email, povežite ga ispod.',
     subtitle: 'Upravljajte osnovnim podacima svog naloga.',
     dangerNote: 'Ova akcija trajno briše sve unete menstrualne cikluse i simptome iz kalendara. Vaš korisnički nalog ostaje aktivan.',
     errorTitle: 'Greška',
@@ -105,11 +102,9 @@ const PROFILE_COPY: Record<
   },
   se: {
     nameRequired: 'Име и презиме су обавезни.',
-    emailInvalid: 'Унесите валидну емаил адресу.',
     notLoggedIn: 'Нисте пријављени.',
-    reauthEmailMsg: 'Име и телефон су сачувани. Због безбедности, пријавите се поново за промену емаил адресе.',
-    emailSkippedMsg: 'Име и телефон су сачувани. Емаил адреса остаје везана за Google налог.',
-    savedEmailVerifyDesc: 'Подаци су ажурирани. Послали смо верификациони мејл на нову адресу.',
+    primaryEmailBadge: 'Верификован',
+    primaryEmailHint: 'Примарни емаил за пријаву је заштићен и не може се мењати. Ако у ординацији користите други емаил, повежите га испод.',
     subtitle: 'Управљајте основним подацима свог налога.',
     dangerNote: 'Ова акција трајно брише све унете менструалне циклусе и симптоме из календара. Ваш кориснички налог остаје активан.',
     errorTitle: 'Грешка',
@@ -126,11 +121,9 @@ const PROFILE_COPY: Record<
   },
   en: {
     nameRequired: 'Full name is required.',
-    emailInvalid: 'Please enter a valid email address.',
     notLoggedIn: 'You are not signed in.',
-    reauthEmailMsg: 'Name and phone were saved. For security, sign in again before changing your email.',
-    emailSkippedMsg: 'Name and phone were saved. Your account email remains linked to Google.',
-    savedEmailVerifyDesc: 'Profile updated. We sent a verification email to your new address.',
+    primaryEmailBadge: 'Verified',
+    primaryEmailHint: 'Your primary sign-in email is protected and read-only. If you use a different email at the clinic, link it below.',
     subtitle: 'Manage your account details.',
     dangerNote: 'This permanently deletes all logged menstrual cycles and calendar symptoms. Your account remains active.',
     errorTitle: 'Error',
@@ -147,11 +140,9 @@ const PROFILE_COPY: Record<
   },
   ru: {
     nameRequired: 'Укажите имя и фамилию.',
-    emailInvalid: 'Введите корректный email.',
     notLoggedIn: 'Вы не вошли в аккаунт.',
-    reauthEmailMsg: 'Имя и телефон сохранены. Для смены email выполните повторный вход.',
-    emailSkippedMsg: 'Имя и телефон сохранены. Email аккаунта остается привязанным к Google.',
-    savedEmailVerifyDesc: 'Данные обновлены. На новый адрес отправлено письмо для подтверждения.',
+    primaryEmailBadge: 'Подтвержден',
+    primaryEmailHint: 'Основной email для входа защищен и доступен только для чтения. Если в клинике указан другой адрес, привяжите его ниже.',
     subtitle: 'Управляйте основными данными вашей учётной записи.',
     dangerNote: 'Это действие навсегда удалит все записи цикла и симптомы из календаря. Ваш аккаунт останется активным.',
     errorTitle: 'Ошибка',
@@ -170,7 +161,6 @@ const PROFILE_COPY: Record<
 
 type ProfileFormData = {
   displayName: string;
-  email: string;
   phone?: string;
 };
 
@@ -237,17 +227,15 @@ function ProfileForm() {
     () =>
       z.object({
         displayName: z.string().trim().min(2, copy.nameRequired),
-        email: z.string().trim().email(copy.emailInvalid),
         phone: z.string().optional(),
       }),
-    [copy.nameRequired, copy.emailInvalid]
+    [copy.nameRequired]
   );
 
   const form = useForm<ProfileFormData>({
     resolver: zodResolver(profileFormSchema),
     defaultValues: {
       displayName: '',
-      email: '',
       phone: '',
     },
   });
@@ -258,12 +246,11 @@ function ProfileForm() {
     if (isNewUser || !form.formState.isDirty) {
       form.reset({
         displayName: userProfile.displayName || '',
-        email: userProfile.email || user?.email || '',
         phone: userProfile.phone || '',
       });
       hydratedUidRef.current = userProfile.uid;
     }
-  }, [userProfile, user?.email, form]);
+  }, [userProfile, form]);
 
   async function onSubmit(data: ProfileFormData) {
     if (!user) {
@@ -275,58 +262,24 @@ function ProfileForm() {
       return;
     }
 
-    const firebaseAuth = getAuth();
-    const curEmail = (userProfile?.email || user.email || '').trim();
-    const newEmail = data.email.trim();
     const trimmedName = data.displayName.trim();
     const trimmedPhone = (data.phone || '').trim();
-    const emailChanged = Boolean(newEmail) && newEmail.toLowerCase() !== curEmail.toLowerCase();
-
-    let emailWarning: string | null = null;
-    let emailUpdated = false;
-
-    if (emailChanged && firebaseAuth.currentUser) {
-      try {
-        await updateEmail(firebaseAuth.currentUser, newEmail);
-        emailUpdated = true;
-        try {
-          await sendEmailVerification(firebaseAuth.currentUser);
-        } catch {
-          // optional verification email
-        }
-      } catch (err: any) {
-        console.warn('Email update rejected by Auth:', err?.code);
-        emailWarning =
-          err?.code === 'auth/requires-recent-login'
-            ? copy.reauthEmailMsg
-            : copy.emailSkippedMsg;
-      }
-    }
 
     try {
       const userDocRef = doc(db, 'users', user.uid);
-      const updates: Record<string, string | null> = {
+      await updateDoc(userDocRef, {
         displayName: trimmedName,
         phone: trimmedPhone || null,
-      };
-      if (emailUpdated) {
-        updates.email = newEmail;
-      }
-      await updateDoc(userDocRef, updates);
+      });
 
       form.reset({
         displayName: trimmedName,
-        email: emailUpdated ? newEmail : curEmail,
         phone: trimmedPhone,
       });
 
       toast({
         title: T('profile_toast_update_success_title') || 'Sačuvano',
-        description: emailWarning
-          ? emailWarning
-          : emailUpdated
-          ? copy.savedEmailVerifyDesc
-          : T('profile_toast_update_success_desc') || 'Podaci su ažurirani.',
+        description: T('profile_toast_update_success_desc') || 'Podaci su ažurirani.',
       });
     } catch (error) {
       console.error('Error updating profile:', error);
@@ -369,19 +322,27 @@ function ProfileForm() {
                 </FormItem>
               )}
             />
-            <FormField
-              control={form.control}
-              name="email"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>{T('profile_form_email_label') || 'Email Address'}</FormLabel>
-                  <FormControl>
-                    <Input type="email" {...field} />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-medium leading-none">
+                  {T('profile_form_email_label') || 'Email Address'}
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+                  <ShieldCheck className="h-3 w-3 text-emerald-600" />
+                  {copy.primaryEmailBadge}
+                </span>
+              </div>
+              <Input
+                type="email"
+                value={user?.email || userProfile?.email || ''}
+                readOnly
+                disabled
+                className="bg-muted/60 text-[#003561] opacity-90 cursor-not-allowed"
+              />
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                {copy.primaryEmailHint}
+              </p>
+            </div>
             <FormField
               control={form.control}
               name="phone"
@@ -548,6 +509,7 @@ export default function MyProfilePage() {
                 <LogIn className="h-4 w-4 mr-2" />
                 {copy.guestBtn}
               </Button>
+              <EmailLinkSignIn returnTo={`/${langKey}/my-profile`} />
             </CardContent>
           </Card>
           <MoreClinicCard
@@ -579,6 +541,7 @@ export default function MyProfilePage() {
           <aside className="lg:w-1/5"><MyProfileSidebarNav /></aside>
           <div className="flex-1 lg:max-w-2xl space-y-6">
             <ProfileForm />
+            <LinkClinicEmailCard />
             {role === 'authenticated' && (
               <Card>
                 <CardHeader>

@@ -21,6 +21,7 @@ export interface ReminderSettings {
 export interface UserProfile {
   uid: string;
   email: string | null;
+  linkedEmails?: string[];
   displayName: string | null;
   photoURL: string | null;
   phone?: string | null;

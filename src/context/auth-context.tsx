@@ -53,6 +53,18 @@ export const AuthProviderInternal = ({ children }: { children: ReactNode }) => {
   useEffect(() => {
     let unsubProfile: (() => void) | null = null;
     let isMounted = true;
+    let claimRetryTimer: ReturnType<typeof setTimeout> | null = null;
+    let claimInFlightUid: string | null = null;
+    let claimRetryCount = 0;
+
+    const clearClaimRetry = () => {
+      if (claimRetryTimer) {
+        clearTimeout(claimRetryTimer);
+        claimRetryTimer = null;
+      }
+      claimInFlightUid = null;
+      claimRetryCount = 0;
+    };
 
     // Resolve pending OAuth redirect login ONLY when a redirect sign-in was actually initiated.
     // Avoiding unconditional getRedirectResult() prevents Firebase from injecting a cross-origin
@@ -75,11 +87,12 @@ export const AuthProviderInternal = ({ children }: { children: ReactNode }) => {
     }
 
     const unsubscribeAuth = onAuthStateChanged(auth, (firebaseUser) => {
-      // Clean up any previous user's profile listener before switching
+      // Clean up any previous user's profile listener & pending claim retry before switching
       if (unsubProfile) {
         unsubProfile();
         unsubProfile = null;
       }
+      clearClaimRetry();
 
       if (!isMounted) return;
 
@@ -90,6 +103,7 @@ export const AuthProviderInternal = ({ children }: { children: ReactNode }) => {
 
         unsubProfile = onSnapshot(
           userDocRef,
+          { includeMetadataChanges: true },
           (docSnap) => {
             if (!isMounted) return;
             if (docSnap.exists()) {
@@ -135,19 +149,29 @@ export const AuthProviderInternal = ({ children }: { children: ReactNode }) => {
                 localStorage.removeItem('pending_user_data');
               }
 
-              // Auto-claim any pre-uploaded PDF results & pre-verification for this verified email (Option B)
-              if (firebaseUser.email) {
+              // Auto-claim any pre-uploaded PDF results & pre-verification for this verified email (Option B).
+              // P0 #2: NEVER fire while users/{uid} creation still has pending local writes, and ONLY
+              // set sessionStorage after server confirms 200 OK (retrying on 409 after 1.5s).
+              const hasClaimableEmail =
+                Boolean(firebaseUser.email) ||
+                (Array.isArray(profileData.linkedEmails) && profileData.linkedEmails.length > 0);
+              if (!docSnap.metadata.hasPendingWrites && hasClaimableEmail) {
                 const claimSessionKey = `palm_pending_claim_${firebaseUser.uid}`;
                 let alreadyCheckedClaim = false;
                 try {
                   alreadyCheckedClaim = sessionStorage.getItem(claimSessionKey) === '1';
-                  if (!alreadyCheckedClaim) {
-                    sessionStorage.setItem(claimSessionKey, '1');
-                  }
                 } catch {
                   // ignore storage errors
                 }
-                if (!alreadyCheckedClaim) {
+
+                const runPendingClaim = () => {
+                  if (!isMounted || claimInFlightUid === firebaseUser.uid) return;
+                  try {
+                    if (sessionStorage.getItem(claimSessionKey) === '1') return;
+                  } catch {
+                    // ignore storage errors
+                  }
+                  claimInFlightUid = firebaseUser.uid;
                   firebaseUser
                     .getIdToken()
                     .then((idToken) =>
@@ -156,15 +180,42 @@ export const AuthProviderInternal = ({ children }: { children: ReactNode }) => {
                         headers: { Authorization: `Bearer ${idToken}` },
                       })
                     )
+                    .then((res) => {
+                      if (!isMounted) return;
+                      if (res.ok) {
+                        claimInFlightUid = null;
+                        claimRetryCount = 0;
+                        try {
+                          sessionStorage.setItem(claimSessionKey, '1');
+                        } catch {
+                          // ignore storage errors
+                        }
+                      } else if (res.status === 409 && claimRetryCount < 4) {
+                        claimInFlightUid = null;
+                        claimRetryCount += 1;
+                        claimRetryTimer = setTimeout(() => {
+                          claimRetryTimer = null;
+                          runPendingClaim();
+                        }, 1500);
+                      } else {
+                        claimInFlightUid = null;
+                      }
+                    })
                     .catch((claimErr) => {
+                      claimInFlightUid = null;
                       console.warn('Pending results claim check skipped:', claimErr);
                     });
+                };
+
+                if (!alreadyCheckedClaim && !claimRetryTimer) {
+                  runPendingClaim();
                 }
               }
 
-              // Check if verification needs to be requested automatically
+              // Check if verification needs to be requested automatically (only once user doc is confirmed on server)
               const pendingVerification = localStorage.getItem('pending_verification_request');
               if (
+                !docSnap.metadata.hasPendingWrites &&
                 pendingVerification === 'true' &&
                 !profileData.verificationRequested &&
                 profileData.role === 'authenticated'
@@ -255,6 +306,7 @@ export const AuthProviderInternal = ({ children }: { children: ReactNode }) => {
 
     return () => {
       isMounted = false;
+      clearClaimRetry();
       if (unsubProfile) {
         unsubProfile();
         unsubProfile = null;

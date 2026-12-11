@@ -3,6 +3,7 @@ import { randomUUID } from 'crypto';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { authAdmin, dbAdmin, messagingAdmin, storageAdmin } from '@/lib/firebase/admin';
 import {
+  isResultsMailerConfigured,
   sendResultsEmail,
   type ResultsEmailAttachment,
   type ResultsEmailLanguage,
@@ -203,38 +204,39 @@ async function resolveUniqueUserStorageFileName(
 
 async function resolveExistingPatient(
   targetUid: string | null,
-  emailLower: string,
-  emailRaw: string
+  emailLower: string
 ): Promise<{ uid: string; data: Record<string, unknown> } | null> {
+  // 1. If a targetUid was supplied, strictly verify ownership via Firebase Auth email
+  //    OR server-only users/{uid}.linkedEmails[] (prevents P0 PHI hijacking).
   if (targetUid) {
-    const snap = await dbAdmin.collection('users').doc(targetUid).get();
-    if (snap.exists) {
-      return { uid: snap.id, data: (snap.data() || {}) as Record<string, unknown> };
+    try {
+      const [authUser, snap] = await Promise.all([
+        authAdmin.getUser(targetUid).catch(() => null),
+        dbAdmin.collection('users').doc(targetUid).get(),
+      ]);
+      if (snap.exists) {
+        const userData = (snap.data() || {}) as Record<string, unknown>;
+        const authEmailLower =
+          typeof authUser?.email === 'string' ? normalizeEmail(authUser.email) : '';
+        const linkedList = Array.isArray(userData.linkedEmails)
+          ? userData.linkedEmails
+              .filter((e): e is string => typeof e === 'string')
+              .map((e) => normalizeEmail(e))
+          : [];
+        if (authEmailLower === emailLower || linkedList.includes(emailLower)) {
+          return { uid: snap.id, data: userData };
+        }
+        console.warn(
+          '[deliver-result] Ignoring targetUid mismatch for recipient email:',
+          targetUid
+        );
+      }
+    } catch (err) {
+      console.warn('[deliver-result] Failed to verify targetUid ownership:', targetUid, err);
     }
   }
 
-  const lowerSnap = await dbAdmin
-    .collection('users')
-    .where('email', '==', emailLower)
-    .limit(1)
-    .get();
-  if (!lowerSnap.empty) {
-    const docSnap = lowerSnap.docs[0];
-    return { uid: docSnap.id, data: (docSnap.data() || {}) as Record<string, unknown> };
-  }
-
-  if (emailRaw && emailRaw !== emailLower) {
-    const rawSnap = await dbAdmin
-      .collection('users')
-      .where('email', '==', emailRaw)
-      .limit(1)
-      .get();
-    if (!rawSnap.empty) {
-      const docSnap = rawSnap.docs[0];
-      return { uid: docSnap.id, data: (docSnap.data() || {}) as Record<string, unknown> };
-    }
-  }
-
+  // 2. ALWAYS first resolve via authoritative Firebase Auth email (never unverified users.email)
   try {
     const authUser = await authAdmin.getUserByEmail(emailLower);
     if (authUser?.uid) {
@@ -245,6 +247,21 @@ async function resolveExistingPatient(
     }
   } catch {
     // auth/user-not-found is expected for patients without a Palm+ account yet
+  }
+
+  // 3. Second check server-only verified linkedEmails[] (populated via 6-digit OTP challenge)
+  try {
+    const linkedSnap = await dbAdmin
+      .collection('users')
+      .where('linkedEmails', 'array-contains', emailLower)
+      .limit(1)
+      .get();
+    if (!linkedSnap.empty) {
+      const docSnap = linkedSnap.docs[0];
+      return { uid: docSnap.id, data: (docSnap.data() || {}) as Record<string, unknown> };
+    }
+  } catch (err) {
+    console.warn('[deliver-result] linkedEmails lookup warning:', err);
   }
 
   return null;
@@ -286,6 +303,7 @@ async function trySendEmailViaAnalyzerBridge(params: {
           contentBase64: a.content.toString('base64'),
         })),
       }),
+      signal: AbortSignal.timeout(20_000),
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok || !data.success) {
@@ -331,8 +349,7 @@ export async function deliverPatientResult(
 
   const existingPatient = await resolveExistingPatient(
     input.targetUid || null,
-    recipientEmail,
-    input.recipientEmailRaw.trim()
+    recipientEmail
   );
 
   const bucket = storageAdmin.bucket(RESULT_STORAGE_BUCKET);
@@ -548,7 +565,6 @@ export async function deliverPatientResult(
       email: recipientEmail,
       language: effectiveLang,
       claimed: false,
-      claimingInProgress: false,
       pendingFiles: FieldValue.arrayUnion(...pendingRecords),
       updatedAt: Timestamp.now(),
       createdBy: input.actorUid,
@@ -559,6 +575,7 @@ export async function deliverPatientResult(
     if (sanitizedNote) {
       preverifyPayload.pendingNotes = FieldValue.arrayUnion({
         ...sanitizedNote,
+        fileStoragePaths: pendingRecords.map((r) => r.storagePath),
         pendingNoteId: randomUUID(),
       });
       noteSaved = true;
@@ -587,9 +604,30 @@ export async function deliverPatientResult(
       approvedNote: sanitizedNoteForEmail,
     });
 
-    if (bridgeAttempt.attempted) {
-      emailStatus = bridgeAttempt.status;
-      emailError = bridgeAttempt.error || null;
+    if (bridgeAttempt.attempted && bridgeAttempt.sent) {
+      emailStatus = 'sent';
+      emailError = null;
+    } else if (bridgeAttempt.attempted && !bridgeAttempt.sent) {
+      if (isResultsMailerConfigured()) {
+        console.warn(
+          '[deliver-result] Analyzer bridge failed, falling back to SMTP:',
+          bridgeAttempt.error
+        );
+        const mailRes = await sendResultsEmail({
+          to: recipientEmail,
+          patientName: effectivePatientName || null,
+          language: effectiveLang,
+          attachments: emailAttachments,
+          isPreRegistered: !existingPatient,
+          approvedNote: sanitizedNoteForEmail,
+        });
+        emailStatus = mailRes.status;
+        emailError = mailRes.sent ? null : mailRes.error || bridgeAttempt.error || null;
+        emailMessageId = mailRes.messageId || null;
+      } else {
+        emailStatus = bridgeAttempt.status;
+        emailError = bridgeAttempt.error || null;
+      }
     } else {
       const mailRes = await sendResultsEmail({
         to: recipientEmail,

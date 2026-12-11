@@ -31,6 +31,7 @@ import {
   Bell,
   CheckCircle2,
   Clock,
+  Eye,
   FileText,
   FileUp,
   Loader2,
@@ -45,7 +46,7 @@ import {
 import { cn } from '@/lib/utils';
 
 type UploadCategory = 'auto' | 'papa' | 'ultrazvuk' | 'brisevi' | 'hp' | 'ostalo';
-type EmailLang = 'se-lat' | 'en' | 'ru';
+type EmailLang = 'se-lat' | 'se' | 'en' | 'ru';
 
 type SendApiResponse = {
   success?: boolean;
@@ -88,6 +89,7 @@ const CATEGORY_BADGE_LABELS: Record<string, string> = {
 
 const LANG_OPTIONS: Array<{ value: EmailLang; label: string }> = [
   { value: 'se-lat', label: 'Srpski' },
+  { value: 'se', label: 'Српски (ћир.)' },
   { value: 'en', label: 'English' },
   { value: 'ru', label: 'Русский' },
 ];
@@ -164,7 +166,7 @@ function SendResultInner() {
       prefilledRef.current = true;
       if (qpEmail) setRecipientEmail(qpEmail);
       if (qpName) setRecipientName(qpName);
-      if (qpLang === 'en' || qpLang === 'ru' || qpLang === 'se-lat') {
+      if (qpLang === 'en' || qpLang === 'ru' || qpLang === 'se' || qpLang === 'se-lat') {
         setEmailLang(qpLang);
       }
       if (qpUid) {
@@ -235,7 +237,11 @@ function SendResultInner() {
     setSelectedMatch(m);
     setRecipientEmail(m.email || '');
     setRecipientName(m.fullName || '');
-    if (m.preferredLanguage === 'en' || m.preferredLanguage === 'ru') {
+    if (
+      m.preferredLanguage === 'en' ||
+      m.preferredLanguage === 'ru' ||
+      m.preferredLanguage === 'se'
+    ) {
       setEmailLang(m.preferredLanguage);
     } else {
       setEmailLang('se-lat');
@@ -1048,9 +1054,9 @@ function SendResultInner() {
                       >
                         <div className="min-w-0 space-y-1">
                           <div className="flex flex-wrap items-center gap-2">
-                            {log.targetUid ? (
+                            {log.patientUid || log.targetUid ? (
                               <Link
-                                href={`/${language}/admin/users/${log.targetUid}`}
+                                href={`/${language}/admin/users/${log.patientUid || log.targetUid}`}
                                 className="font-semibold text-sm text-[#003561] hover:underline truncate"
                               >
                                 {log.recipientName || log.recipientEmail}
@@ -1079,6 +1085,14 @@ function SendResultInner() {
                           {log.noteSaved && (
                             <Badge variant="outline" className="border-[#F2C94C] bg-[#FDF4D7] text-[#003561] text-[11px]">
                               + Preporuka
+                            </Badge>
+                          )}
+                          {log.openedByPatient && (
+                            <Badge variant="outline" className="border-emerald-400 bg-emerald-100 text-emerald-900 text-[11px] font-semibold">
+                              <Eye className="h-3 w-3 mr-1" />
+                              {log.fileNames.length > 1 && log.openedFileCount < log.fileNames.length
+                                ? `Otvorila nalaz (${log.openedFileCount}/${log.fileNames.length})`
+                                : 'Otvorila nalaz'}
                             </Badge>
                           )}
                           {log.deliveryMode === 'portal_and_email' ? (
