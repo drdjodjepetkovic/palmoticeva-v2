@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import type { Cycle, DailyEvent, TrackingMode } from '@/types/user';
 import { useAuth } from '@/hooks/use-auth';
-import { doc, getDoc, setDoc, collection, getDocs, writeBatch } from 'firebase/firestore';
+import { doc, getDoc, setDoc, deleteDoc, collection, getDocs, writeBatch } from 'firebase/firestore';
 import { db, logAnalyticsEvent } from '@/lib/firebase/client';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useToast } from "@/hooks/use-toast";
@@ -217,13 +217,46 @@ function MenstrualCalendarClient() {
   const [pendingCycleEnd, setPendingCycleEnd] = useState<Date | null | undefined>(null);
   const [activeTab, setActiveTab] = useState('cycle-view');
 
-  const today = useMemo(() => getTodayBelgrade(), []);
+  const [today, setToday] = useState<Date>(() => getTodayBelgrade());
+
+  const syncToday = useCallback(() => {
+    const next = getTodayBelgrade();
+    setToday((prev) => (toBelgradeDateKey(prev) === toBelgradeDateKey(next) ? prev : next));
+    return next;
+  }, []);
+
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        syncToday();
+      }
+    };
+
+    window.addEventListener('focus', syncToday);
+    window.addEventListener('pageshow', syncToday);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        syncToday();
+      }
+    }, 60_000);
+
+    return () => {
+      window.removeEventListener('focus', syncToday);
+      window.removeEventListener('pageshow', syncToday);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.clearInterval(intervalId);
+    };
+  }, [syncToday]);
+
+  const userId = user?.uid ?? null;
+  const hasUserProfile = Boolean(userProfile?.uid);
 
   const fetchData = useCallback(async () => {
-    if (!user || !userProfile) return;
+    if (!userId || !hasUserProfile) return;
 
     try {
-      const dataRef = doc(db, 'users', user.uid, 'cycleData', 'main');
+      const dataRef = doc(db, 'users', userId, 'cycleData', 'main');
       const dataSnap = await getDoc(dataRef);
       if (dataSnap.exists()) {
         const data = dataSnap.data();
@@ -239,7 +272,7 @@ function MenstrualCalendarClient() {
         setIsIrregular(false);
       }
 
-      const eventsSnapshot = await getDocs(collection(db, 'users', user.uid, 'dailyEvents'));
+      const eventsSnapshot = await getDocs(collection(db, 'users', userId, 'dailyEvents'));
       const eventsData: Record<string, DailyEvent> = {};
       eventsSnapshot.forEach((docSnap) => {
         eventsData[docSnap.id] = docSnap.data() as DailyEvent;
@@ -250,13 +283,13 @@ function MenstrualCalendarClient() {
     } finally {
       setDataLoaded(true);
     }
-  }, [user, userProfile]);
+  }, [userId, hasUserProfile]);
 
   useEffect(() => {
-    if (user && userProfile) {
+    if (userId && hasUserProfile) {
       fetchData();
     }
-  }, [user, userProfile, fetchData]);
+  }, [userId, hasUserProfile, fetchData]);
 
   useEffect(() => {
     const unsubscribe = on(UserEventType.CycleLogged, () => {
@@ -268,26 +301,53 @@ function MenstrualCalendarClient() {
 
   const saveCycleData = useCallback(
     async (data: Partial<CycleData>) => {
-      if (!user) return;
-      const docRef = doc(db, 'users', user.uid, 'cycleData', 'main');
+      if (!userId) return;
+      const docRef = doc(db, 'users', userId, 'cycleData', 'main');
       await setDoc(docRef, data, { merge: true });
     },
-    [user]
+    [userId]
   );
 
   const saveEventData = useCallback(
     async (event: DailyEvent) => {
-      if (!user || !event.date) return;
+      if (!userId || !event.date) return;
       const dateKey = event.date;
+      const activeSymptomCount = Object.entries(event).filter(([k, val]) => {
+        if (k === 'id' || k === 'date') return false;
+        if (typeof val === 'string') return val.trim().length > 0;
+        return Boolean(val);
+      }).length;
+
+      const hadExistingDoc = Boolean(dailyEvents[dateKey]);
+
+      // Never create an empty dailyEvents document when no symptom/note is active
+      if (activeSymptomCount === 0) {
+        if (!hadExistingDoc) return;
+        const prevEvents = dailyEvents;
+        const nextEvents = { ...dailyEvents };
+        delete nextEvents[dateKey];
+        setDailyEvents(nextEvents);
+        try {
+          const eventDocRef = doc(db, 'users', userId, 'dailyEvents', dateKey);
+          await deleteDoc(eventDocRef);
+        } catch (err) {
+          console.error('Failed to clear empty daily event:', err);
+          setDailyEvents(prevEvents);
+          toast({
+            variant: 'destructive',
+            title: msg.saveErrorTitle,
+            description: msg.saveErrorDesc,
+          });
+        }
+        return;
+      }
+
       const prevEvents = dailyEvents;
       const newEvents = { ...dailyEvents, [dateKey]: event };
       setDailyEvents(newEvents);
       try {
-        const activeSymptomCount = Object.keys(event).filter(
-          (k) => k !== 'id' && k !== 'date' && Boolean(event[k as keyof DailyEvent])
-        ).length;
         logAnalyticsEvent('symptom_logged', { symptom_count: activeSymptomCount });
-        const eventDocRef = doc(db, 'users', user.uid, 'dailyEvents', dateKey);
+        const eventDocRef = doc(db, 'users', userId, 'dailyEvents', dateKey);
         await setDoc(eventDocRef, event, { merge: true });
       } catch (err) {
         console.error('Failed to save daily event:', err);
@@ -299,7 +359,7 @@ function MenstrualCalendarClient() {
         });
       }
     },
-    [user, dailyEvents, toast, msg.saveErrorTitle, msg.saveErrorDesc]
+    [userId, dailyEvents, toast, msg.saveErrorTitle, msg.saveErrorDesc]
   );
 
   const handleInitialSetupSubmit = async (
@@ -497,7 +557,9 @@ function MenstrualCalendarClient() {
       return;
     }
 
-    if (diffCalendarDays(dayStart, today) > 0) {
+    const currentToday = syncToday();
+
+    if (diffCalendarDays(dayStart, currentToday) > 0) {
       toast({
         variant: 'destructive',
         title: msg.invalidDateTitle,
@@ -507,7 +569,7 @@ function MenstrualCalendarClient() {
     }
 
     if (dayEnd) {
-      if (diffCalendarDays(dayEnd, today) > 0) {
+      if (diffCalendarDays(dayEnd, currentToday) > 0) {
         toast({
           variant: 'destructive',
           title: msg.invalidDateTitle,
@@ -574,9 +636,10 @@ function MenstrualCalendarClient() {
     const targetCycle = cycles.find((c) => c.id === cycleIdToUpdate);
     if (!targetCycle) return;
 
+    const currentToday = syncToday();
     const normalizedEnd = nextEnd ? toCalendarDate(nextEnd) : null;
     if (normalizedEnd) {
-      if (diffCalendarDays(normalizedEnd, today) > 0) {
+      if (diffCalendarDays(normalizedEnd, currentToday) > 0) {
         toast({
           variant: 'destructive',
           title: msg.invalidDateTitle,
@@ -765,11 +828,12 @@ function MenstrualCalendarClient() {
   }, []);
 
   const handleWheelCenterClick = useCallback(() => {
+    const currentToday = syncToday();
     logAnalyticsEvent('calendar_wheel_center_clicked', { language });
     setSuggestedNewCycleDate(null);
-    setSelectedDay(today);
+    setSelectedDay(currentToday);
     setIsLogDialogOpen(true);
-  }, [today, language]);
+  }, [syncToday, language]);
 
   const handleLogMissedPeriod = useCallback((date: Date) => {
     setSelectedDay(null);
@@ -1024,6 +1088,7 @@ function MenstrualCalendarClient() {
           dailyEvents={dailyEvents}
           avgCycleLength={avgCycleLength}
           avgPeriodLength={avgPeriodLength}
+          isIrregular={isIrregular}
           language={language}
         />
 

@@ -18,8 +18,19 @@ export async function GET(request: Request) {
     const email = searchParams.get('email') || undefined;
     const limitParam = Number(searchParams.get('limit') || '10');
     const limit = Number.isFinite(limitParam) ? Math.max(1, Math.min(20, limitParam)) : 10;
+    const bypassCache = searchParams.get('fresh') === '1';
 
-    const matches = await searchCrossReferencedPatients({ q, name, email, limit });
+    const rawMatches = await searchCrossReferencedPatients({
+      q,
+      name,
+      email,
+      limit,
+      bypassCache,
+    });
+    const matches = rawMatches.map((match) => ({
+      ...match,
+      medicalProfile: match.medicalProfile ?? null,
+    }));
     return NextResponse.json({ success: true, matches });
   } catch (error: any) {
     console.error('[api/integrations/patient-lookup] Error:', error);

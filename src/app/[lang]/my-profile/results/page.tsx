@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { useAuth } from '@/hooks/use-auth';
 import { useLanguage } from '@/context/language-context';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -10,6 +11,7 @@ import { MyProfileSidebarNav } from '@/components/layout/my-profile-sidebar-nav'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import {
   FileText,
+  Files,
   Loader2,
   Download,
   Share2,
@@ -22,9 +24,10 @@ import {
   Stethoscope,
   Pill,
   CalendarClock,
+  CalendarPlus,
 } from 'lucide-react';
 import { db, isConfigured, logAnalyticsEvent, signInWithGoogle, storage } from '@/lib/firebase/client';
-import { getDownloadURL, getMetadata, listAll, ref } from 'firebase/storage';
+import { getBlob, getDownloadURL, getMetadata, listAll, ref } from 'firebase/storage';
 import { arrayUnion, collection, doc, getDocs, orderBy, query, updateDoc } from 'firebase/firestore';
 import type { ResultNote } from '@/types/user';
 import { Button } from '@/components/ui/button';
@@ -35,6 +38,12 @@ import { PapaReminderCard } from '@/components/profile/papa-reminder-card';
 import { EmailLinkSignIn } from '@/components/auth/email-link-signin';
 import { LinkClinicEmailCard } from '@/components/auth/link-clinic-email-card';
 import type { LanguageCode } from '@/types/content';
+import { toBelgradeDateKey } from '@/lib/cycle-utils';
+import {
+  downloadFollowUpIcs,
+  extractBelgradeDateKeyFromIso,
+  getNextTherapyStartDateKey,
+} from '@/lib/results/ics-export';
 
 const CLINIC_WHATSAPP_VERIFY = '381693226040';
 
@@ -50,10 +59,20 @@ export type ResultCategory = 'all' | 'papa' | 'ultrazvuk' | 'brisevi' | 'hp' | '
 
 type UserFile = {
   name: string;
+  fullPath: string;
   url: string;
   size: number;
   updatedAt: string;
   category: Exclude<ResultCategory, 'all'>;
+};
+
+type VisitPackage = {
+  id: string;
+  sortTime: number;
+  dateKey: string;
+  dateLabel: string;
+  files: UserFile[];
+  notes: ResultNote[];
 };
 
 const CATEGORY_LABELS: Record<LanguageCode, Record<ResultCategory, string>> = {
@@ -103,9 +122,12 @@ const LOCK_COPY: Record<
     waDisclaimer: string;
     newBadge: string;
     openBtn: string;
-    shareCopied: string;
+    shareDownloadedTitle: string;
+    shareDownloadedDesc: string;
     downloadAria: string;
     shareAria: string;
+    visitPackageTitle: string;
+    visitPackageCount: (count: number) => string;
     signInBtn: string;
     errorTitle: string;
     fetchErrorPrefix: string;
@@ -123,9 +145,12 @@ const LOCK_COPY: Record<
     waDisclaimer: 'WhatsApp služi isključivo za brzu proveru identiteta pacijentkinje — ne za zakazivanje.',
     newBadge: 'NOVO',
     openBtn: 'Otvori',
-    shareCopied: 'Link nalaza je kopiran.',
+    shareDownloadedTitle: 'PDF nalaz je preuzet',
+    shareDownloadedDesc: 'Radi zaštite privatnosti, fajl je preuzet na Vaš uređaj — možete ga bezbedno poslati kao PDF prilog.',
     downloadAria: 'Preuzmi PDF nalaz',
     shareAria: 'Podeli nalaz',
+    visitPackageTitle: 'Paket posete',
+    visitPackageCount: (n) => (n === 1 ? '1 PDF nalaz' : `${n} PDF nalaza`),
     signInBtn: 'Prijavi se Google nalogom',
     errorTitle: 'Greška',
     fetchErrorPrefix: 'Greška prilikom preuzimanja fajlova:',
@@ -143,9 +168,12 @@ const LOCK_COPY: Record<
     waDisclaimer: 'WhatsApp служи искључиво за проверу идентитета — не за заказивање.',
     newBadge: 'НОВО',
     openBtn: 'Отвори',
-    shareCopied: 'Линк налаза је копиран.',
+    shareDownloadedTitle: 'ПДФ налаз је преузет',
+    shareDownloadedDesc: 'Ради заштите приватности, фајл је преузет на Ваш уређај — можете га безбедно послати као ПДФ прилог.',
     downloadAria: 'Преузми ПДФ налаз',
     shareAria: 'Подели налаз',
+    visitPackageTitle: 'Пакет посете',
+    visitPackageCount: (n) => (n === 1 ? '1 ПДФ налаз' : `${n} ПДФ налаза`),
     signInBtn: 'Пријави се Google налогом',
     errorTitle: 'Грешка',
     fetchErrorPrefix: 'Грешка приликом преузимања фајлова:',
@@ -163,9 +191,12 @@ const LOCK_COPY: Record<
     waDisclaimer: 'WhatsApp is strictly for patient verification — not for booking appointments.',
     newBadge: 'NEW',
     openBtn: 'Open',
-    shareCopied: 'Report link copied.',
+    shareDownloadedTitle: 'PDF report downloaded',
+    shareDownloadedDesc: 'For your privacy, the PDF file was saved to your device so you can safely share it as an attachment.',
     downloadAria: 'Download PDF report',
     shareAria: 'Share report',
+    visitPackageTitle: 'Visit package',
+    visitPackageCount: (n) => (n === 1 ? '1 PDF report' : `${n} PDF reports`),
     signInBtn: 'Sign in with Google',
     errorTitle: 'Error',
     fetchErrorPrefix: 'Error loading files:',
@@ -183,9 +214,12 @@ const LOCK_COPY: Record<
     waDisclaimer: 'WhatsApp используется только для верификации — не для записи на прием.',
     newBadge: 'НОВОЕ',
     openBtn: 'Открыть',
-    shareCopied: 'Ссылка скопирована.',
+    shareDownloadedTitle: 'PDF-файл сохранен',
+    shareDownloadedDesc: 'Для защиты конфиденциальности файл сохранен на устройство — Вы можете безопасно отправить его как вложение.',
     downloadAria: 'Скачать PDF-анализ',
     shareAria: 'Поделиться анализом',
+    visitPackageTitle: 'Пакет визита',
+    visitPackageCount: (n) => (n === 1 ? '1 PDF-анализ' : `PDF-файлов: ${n}`),
     signInBtn: 'Войти через Google',
     errorTitle: 'Ошибка',
     fetchErrorPrefix: 'Ошибка загрузки файлов:',
@@ -251,6 +285,14 @@ const NOTE_COPY: Record<
     approvedBy: string;
     appliesToLabel: string;
     standaloneNotesHeading: string;
+    addToCalendarBtn: string;
+    bookFollowUpBtn: string;
+    icsFollowUpTitle: string;
+    icsTherapyTitle: string;
+    icsFollowUpDesc: string;
+    icsTherapyDesc: string;
+    icsToastTitle: string;
+    icsToastDesc: string;
   }
 > = {
   'se-lat': {
@@ -262,6 +304,16 @@ const NOTE_COPY: Record<
     approvedBy: 'Ginekološka ordinacija Palmotićeva',
     appliesToLabel: 'Odnosi se na nalaze',
     standaloneNotesHeading: 'Preporuke i terapije lekara',
+    addToCalendarBtn: 'Dodaj u kalendar telefona (.ics)',
+    bookFollowUpBtn: 'Zakaži kontrolu',
+    icsFollowUpTitle: 'Kontrolni pregled — Ordinacija Palmotićeva',
+    icsTherapyTitle: 'Podsetnik za terapiju — Ordinacija Palmotićeva',
+    icsFollowUpDesc:
+      'Kontrolni pregled u ginekološkoj ordinaciji Palmotićeva (Palmotićeva 33, Beograd · +381 11 322 60 40). Detalji nalaza i preporuka dostupni su u Palm +.',
+    icsTherapyDesc:
+      'Podsetnik za početak propisane terapije (Ordinacija Palmotićeva). Tačno uputstvo i doziranje dostupni su u Palm +.',
+    icsToastTitle: 'Podsetnik (.ics) je spreman',
+    icsToastDesc: 'Otvorite preuzeti fajl da dodate podsetnik u kalendar telefona.',
   },
   se: {
     heading: 'Мишљење и препорука лекара',
@@ -272,6 +324,16 @@ const NOTE_COPY: Record<
     approvedBy: 'Гинеколошка ординација Палмотићева',
     appliesToLabel: 'Односи се на налазе',
     standaloneNotesHeading: 'Препоруке и терапије лекара',
+    addToCalendarBtn: 'Додај у календар телефона (.ics)',
+    bookFollowUpBtn: 'Закажи контролу',
+    icsFollowUpTitle: 'Контролни преглед — Ординација Палмотићева',
+    icsTherapyTitle: 'Подсетник за терапију — Ординација Палмотићева',
+    icsFollowUpDesc:
+      'Контролни преглед у гинеколошкој ординацији Палмотићева (Палмотићева 33, Београд · +381 11 322 60 40). Детаљи налаза и препорука доступни су у Palm +.',
+    icsTherapyDesc:
+      'Подсетник за почетак прописане терапије (Ординација Палмотићева). Тачно упутство и дозирање доступни су у Palm +.',
+    icsToastTitle: 'Подсетник (.ics) је спреман',
+    icsToastDesc: 'Отворите преузети фајл да додате подсетник у календар телефона.',
   },
   en: {
     heading: 'Physician Opinion & Recommendations',
@@ -282,6 +344,16 @@ const NOTE_COPY: Record<
     approvedBy: 'Palmotićeva Gynecology Clinic',
     appliesToLabel: 'Applies to reports',
     standaloneNotesHeading: 'Physician Notes & Therapies',
+    addToCalendarBtn: 'Add to phone calendar (.ics)',
+    bookFollowUpBtn: 'Book follow-up',
+    icsFollowUpTitle: 'Follow-Up Visit — Palmotićeva Clinic',
+    icsTherapyTitle: 'Therapy Reminder — Palmotićeva Clinic',
+    icsFollowUpDesc:
+      'Follow-up appointment at Palmotićeva Gynecology Clinic (Palmotićeva 33, Belgrade · +381 11 322 60 40). Your reports and instructions are saved in Palm +.',
+    icsTherapyDesc:
+      'Reminder to start your prescribed therapy (Palmotićeva Clinic). Full instructions are saved in Palm +.',
+    icsToastTitle: 'Calendar reminder (.ics) ready',
+    icsToastDesc: 'Open the downloaded file to save it to your phone calendar.',
   },
   ru: {
     heading: 'Заключение и рекомендации врача',
@@ -292,15 +364,58 @@ const NOTE_COPY: Record<
     approvedBy: 'Гинекологическая клиника «Палмотичева»',
     appliesToLabel: 'Относится к анализам',
     standaloneNotesHeading: 'Заключения и назначения врача',
+    addToCalendarBtn: 'Добавить в календарь (.ics)',
+    bookFollowUpBtn: 'Записаться на контроль',
+    icsFollowUpTitle: 'Контрольный прием — клиника «Палмотичева»',
+    icsTherapyTitle: 'Напоминание о терапии — клиника «Палмотичева»',
+    icsFollowUpDesc:
+      'Контрольный прием в гинекологической клинике «Палмотичева» (Палмотичева 33, Белград · +381 11 322 60 40). Подробности анализов и рекомендации сохранены в Palm +.',
+    icsTherapyDesc:
+      'Напоминание о начале назначенной терапии (клиника «Палмотичева»). Подробная схема приема сохранена в Palm +.',
+    icsToastTitle: 'Напоминание (.ics) готово',
+    icsToastDesc: 'Откройте скачанный файл, чтобы добавить его в календарь телефона.',
   },
 };
+
+function formatFollowUpDisplay(rawFollowUp: string | null | undefined): string {
+  const trimmed = (rawFollowUp || '').trim();
+  if (!trimmed) return '';
+
+  // Pure YYYY-MM-DD (avoid UTC midnight timezone shift)
+  const dateOnly = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (dateOnly) {
+    return `${dateOnly[3]}.${dateOnly[2]}.${dateOnly[1]}.`;
+  }
+
+  // Naive YYYY-MM-DDTHH:mm
+  const naiveDt = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})[T\s](\d{2}):(\d{2})/);
+  if (naiveDt && !/[zZ]|[+-]\d{2}:?\d{2}$/.test(trimmed)) {
+    const timePart = naiveDt[4] === '00' && naiveDt[5] === '00' ? '' : ` ${naiveDt[4]}:${naiveDt[5]}`;
+    return `${naiveDt[3]}.${naiveDt[2]}.${naiveDt[1]}.${timePart}`;
+  }
+
+  const parsed = new Date(trimmed);
+  if (!Number.isNaN(parsed.getTime())) {
+    const isUtcMidnight = /T00:00(:00(\.0+)?)?Z$/i.test(trimmed);
+    if (isUtcMidnight) {
+      return `${String(parsed.getUTCDate()).padStart(2, '0')}.${String(parsed.getUTCMonth() + 1).padStart(2, '0')}.${parsed.getUTCFullYear()}.`;
+    }
+    return format(parsed, 'dd.MM.yyyy. HH:mm');
+  }
+
+  return trimmed;
+}
 
 function DoctorNoteCard({
   note,
   langKey,
+  visiblePackageFiles,
+  onIcsDownloaded,
 }: {
   note: ResultNote;
   langKey: LanguageCode;
+  visiblePackageFiles?: string[];
+  onIcsDownloaded?: (title: string, desc: string) => void;
 }) {
   const copy = NOTE_COPY[langKey] || NOTE_COPY['se-lat'];
   const approvedDate = note.approvedAt ? new Date(note.approvedAt) : null;
@@ -308,17 +423,54 @@ function DoctorNoteCard({
     approvedDate && !Number.isNaN(approvedDate.getTime())
       ? format(approvedDate, 'dd.MM.yyyy.')
       : '';
-  const followUpDateObj = note.followUpDate ? new Date(note.followUpDate) : null;
-  const followUpLabel =
-    followUpDateObj && !Number.isNaN(followUpDateObj.getTime())
-      ? format(followUpDateObj, 'dd.MM.yyyy. HH:mm')
-      : note.followUpDate || '';
+  const followUpLabel = formatFollowUpDisplay(note.followUpDate);
+  const followUpDateKey = extractBelgradeDateKeyFromIso(note.followUpDate);
+  const hasTherapy = Array.isArray(note.medications) && note.medications.length > 0;
+  const hasFollowUp = Boolean((note.followUpDate || '').trim());
+  const showActionButtons = hasFollowUp || hasTherapy;
 
   const rawAuthor = (note.doctorName || '').trim();
   const authorLabel =
     !rawAuthor || rawAuthor === 'Ginekološka ordinacija Palmotićeva'
       ? copy.approvedBy
       : rawAuthor;
+
+  // Hide redundant "Applies to reports" line when all listed files are already rendered in the same Visit Package card
+  const noteFileList = Array.isArray(note.fileNames) ? note.fileNames : [];
+  const visibleSet = new Set(visiblePackageFiles || []);
+  const allFilesAlreadyGroupedAbove =
+    noteFileList.length > 1 &&
+    visibleSet.size >= 2 &&
+    noteFileList.every((fn) => visibleSet.has(fn));
+  const showAppliesTo = noteFileList.length > 1 && !allFilesAlreadyGroupedAbove;
+
+  const handleDownloadIcs = () => {
+    const targetDateIso = hasFollowUp
+      ? (note.followUpDate || '').trim()
+      : getNextTherapyStartDateKey();
+    const title = hasFollowUp ? copy.icsFollowUpTitle : copy.icsTherapyTitle;
+    const description = hasFollowUp ? copy.icsFollowUpDesc : copy.icsTherapyDesc;
+
+    const ok = downloadFollowUpIcs({
+      title,
+      dateIso: targetDateIso,
+      description,
+      location: 'Ginekološka ordinacija Palmotićeva, Palmotićeva 33, Beograd',
+    });
+    if (ok) {
+      logAnalyticsEvent('result_note_ics_exported', {
+        type: hasFollowUp ? 'follow_up' : 'therapy',
+        language: langKey,
+      });
+      onIcsDownloaded?.(copy.icsToastTitle, copy.icsToastDesc);
+    }
+  };
+
+  const bookFollowUpHref = hasFollowUp
+    ? `/${langKey}/appointments?usluga=Kontrolni%20pregled&datum=${encodeURIComponent(
+        followUpDateKey || (note.followUpDate || '').trim()
+      )}${followUpDateKey ? `&date=${encodeURIComponent(followUpDateKey)}` : ''}`
+    : `/${langKey}/appointments?usluga=Kontrolni%20pregled`;
 
   return (
     <div className="mt-3 rounded-xl border border-[#003561]/15 bg-white p-4 space-y-3 shadow-xs">
@@ -333,10 +485,10 @@ function DoctorNoteCard({
         </span>
       </div>
 
-      {Array.isArray(note.fileNames) && note.fileNames.length > 1 && (
+      {showAppliesTo && (
         <p className="text-[11px] text-[#42474f] leading-snug break-all">
           <span className="font-semibold text-[#003561]">{copy.appliesToLabel}:</span>{' '}
-          {note.fileNames.join(', ')}
+          {noteFileList.join(', ')}
         </p>
       )}
 
@@ -346,7 +498,7 @@ function DoctorNoteCard({
         </p>
       )}
 
-      {note.medications && note.medications.length > 0 && (
+      {hasTherapy && (
         <div className="rounded-xl bg-[#FDF4D7]/65 border border-[#F2C94C]/60 p-3 space-y-1.5">
           <div className="flex items-center gap-1.5 text-xs font-bold text-[#003561] uppercase tracking-wide">
             <Pill className="h-3.5 w-3.5 text-[#003561]" />
@@ -398,6 +550,31 @@ function DoctorNoteCard({
           </span>
         </div>
       )}
+
+      {showActionButtons && (
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={handleDownloadIcs}
+            className="rounded-xl h-9 text-xs border-[#003561]/20 text-[#003561] hover:bg-[#EAF3F8] touch-manipulation"
+          >
+            <CalendarPlus className="h-3.5 w-3.5 mr-1.5 text-[#00A3AD]" />
+            {copy.addToCalendarBtn}
+          </Button>
+          <Button
+            asChild
+            size="sm"
+            className="rounded-xl h-9 text-xs font-semibold bg-[#003561] text-white hover:bg-[#00284a] touch-manipulation"
+          >
+            <Link href={bookFollowUpHref} className="no-underline">
+              {copy.bookFollowUpBtn}
+              <ArrowRight className="h-3.5 w-3.5 ml-1.5 text-[#F2C94C]" />
+            </Link>
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
@@ -414,6 +591,7 @@ export default function MyResultsPage() {
   const [error, setError] = useState<string | null>(null);
   const [activeCategory, setActiveCategory] = useState<ResultCategory>('all');
   const [localSeen, setLocalSeen] = useState<string[]>([]);
+  const [sharingFileName, setSharingFileName] = useState<string | null>(null);
   const [isRequestingVerify, setIsRequestingVerify] = useState(false);
   const [localVerifySent, setLocalVerifySent] = useState(false);
 
@@ -474,6 +652,7 @@ export default function MyResultsPage() {
               ]);
               return {
                 name: itemRef.name,
+                fullPath: itemRef.fullPath,
                 url,
                 size: metadata.size,
                 updatedAt: metadata.updated,
@@ -533,21 +712,91 @@ export default function MyResultsPage() {
     }
   };
 
-  const handleShareFile = async (file: UserFile) => {
-    markFileSeen(file.name);
-    if (navigator.share) {
-      try {
-        await navigator.share({ title: file.name, url: file.url });
-        return;
-      } catch (err: any) {
-        if (err?.name === 'AbortError') return;
-      }
-    }
+  const triggerBlobDownload = (blob: Blob, fileName: string) => {
+    const blobUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = fileName;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
+  };
+
+  const fetchAuthenticatedPdfBlob = async (file: UserFile): Promise<Blob> => {
     try {
-      await navigator.clipboard.writeText(file.url);
-      toast({ title: lockCopy.shareCopied });
+      const storageRef = ref(storage, file.fullPath);
+      const rawBlob = await getBlob(storageRef);
+      return rawBlob.type === 'application/pdf'
+        ? rawBlob
+        : new Blob([rawBlob], { type: 'application/pdf' });
     } catch {
-      // ignore
+      const res = await fetch(file.url);
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const rawBlob = await res.blob();
+      return rawBlob.type === 'application/pdf'
+        ? rawBlob
+        : new Blob([rawBlob], { type: 'application/pdf' });
+    }
+  };
+
+  /**
+   * Privacy-safe PDF sharing: NEVER shares or copies the permanent Firebase Storage
+   * `?alt=media&token=` URL. On phones supporting `navigator.canShare({ files })`,
+   * shares the actual PDF File object natively; on desktop/unsupported browsers,
+   * downloads the PDF file directly to the device.
+   */
+  const handleShareFile = async (file: UserFile) => {
+    if (sharingFileName) return;
+    markFileSeen(file.name);
+    setSharingFileName(file.name);
+
+    try {
+      const pdfBlob = await fetchAuthenticatedPdfBlob(file);
+      const pdfFile = new File([pdfBlob], file.name, { type: 'application/pdf' });
+
+      if (
+        typeof navigator !== 'undefined' &&
+        typeof navigator.share === 'function' &&
+        typeof navigator.canShare === 'function' &&
+        navigator.canShare({ files: [pdfFile] })
+      ) {
+        try {
+          await navigator.share({ files: [pdfFile], title: file.name });
+          logAnalyticsEvent('result_pdf_shared_file', { language: langKey });
+          return;
+        } catch (shareErr: any) {
+          if (shareErr?.name === 'AbortError') return;
+          // Fall through to safe local PDF download if native share fails
+        }
+      }
+
+      triggerBlobDownload(pdfBlob, file.name);
+      logAnalyticsEvent('result_pdf_share_downloaded', { language: langKey });
+      toast({
+        title: lockCopy.shareDownloadedTitle,
+        description: lockCopy.shareDownloadedDesc,
+      });
+    } catch (err) {
+      console.error('Safe PDF share fallback to direct download:', err);
+      // Last-resort clean direct download without ever copying/sharing the Firebase token URL
+      const a = document.createElement('a');
+      a.href = file.url;
+      a.download = file.name;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      toast({
+        title: lockCopy.shareDownloadedTitle,
+        description: lockCopy.shareDownloadedDesc,
+      });
+    } finally {
+      setSharingFileName(null);
     }
   };
 
@@ -595,30 +844,153 @@ export default function MyResultsPage() {
     return ordered.filter((c) => c === 'all' || present.has(c));
   }, [files]);
 
-  // P0 #3 UI: Render each DoctorNoteCard only ONCE (under the first matching PDF of a multi-PDF package)
-  // and NEVER silently hide notes whose PDF was deleted or renamed.
-  const { notesByFirstFile, unattachedNotes } = useMemo(() => {
+  // "Paket posete" grouping:
+  // 1) Group PDFs covered by a multi-PDF ResultNote into one cohesive Visit Package card
+  //    with all PDFs listed together and a single clean DoctorNoteCard below.
+  // 2) Group remaining visible PDFs uploaded on the same Europe/Belgrade calendar day together.
+  // 3) Never silently hide unattached notes whose PDF was deleted or renamed.
+  const { visitPackages, unattachedNotes } = useMemo(() => {
     const allFileNameSet = new Set(files.map((f) => f.name));
-    const visibleFileNames = filteredFiles.map((f) => f.name);
-    const byFirstFile = new Map<string, ResultNote[]>();
+    const visibleFileMap = new Map(filteredFiles.map((f) => [f.name, f]));
+    const visibleOrderIndex = new Map(filteredFiles.map((f, idx) => [f.name, idx]));
+
+    const packages: VisitPackage[] = [];
+    const fileToPackage = new Map<string, VisitPackage>();
     const unattached: ResultNote[] = [];
 
+    const toDateInfo = (isoOrDate: string) => {
+      const d = new Date(isoOrDate);
+      if (Number.isNaN(d.getTime())) {
+        return { sortTime: 0, dateKey: '', dateLabel: '' };
+      }
+      const dateKey = toBelgradeDateKey(d);
+      const [y, m, day] = dateKey.split('-');
+      return {
+        sortTime: d.getTime(),
+        dateKey,
+        dateLabel: y && m && day ? `${day}.${m}.${y}.` : format(d, 'dd.MM.yyyy.'),
+      };
+    };
+
+    // Pass 1: Note-backed clinical visit packages
     for (const note of resultNotes) {
       const noteFiles = Array.isArray(note.fileNames) ? note.fileNames : [];
-      const firstVisibleFile = visibleFileNames.find((name) => noteFiles.includes(name));
-      if (firstVisibleFile) {
-        const list = byFirstFile.get(firstVisibleFile) || [];
-        list.push(note);
-        byFirstFile.set(firstVisibleFile, list);
-      } else {
+      const matchedVisible = noteFiles
+        .map((fn) => visibleFileMap.get(fn))
+        .filter((f): f is UserFile => Boolean(f));
+
+      if (matchedVisible.length === 0) {
         const matchesAnyExistingFile = noteFiles.some((fn) => allFileNameSet.has(fn));
         if (!matchesAnyExistingFile && activeCategory === 'all') {
           unattached.push(note);
         }
+        continue;
+      }
+
+      // Merge across any existing packages sharing a file so no PDF ever duplicates
+      const overlappingPkgs = Array.from(
+        new Set(
+          matchedVisible
+            .map((f) => fileToPackage.get(f.name))
+            .filter((p): p is VisitPackage => Boolean(p))
+        )
+      );
+
+      if (overlappingPkgs.length > 0) {
+        const targetPkg = overlappingPkgs[0];
+        for (const extraPkg of overlappingPkgs.slice(1)) {
+          for (const ef of extraPkg.files) {
+            if (!targetPkg.files.some((pf) => pf.name === ef.name)) {
+              targetPkg.files.push(ef);
+            }
+            fileToPackage.set(ef.name, targetPkg);
+          }
+          for (const en of extraPkg.notes) {
+            if (!targetPkg.notes.some((pn) => pn.id === en.id)) {
+              targetPkg.notes.push(en);
+            }
+          }
+          const extraIdx = packages.indexOf(extraPkg);
+          if (extraIdx !== -1) packages.splice(extraIdx, 1);
+        }
+        if (!targetPkg.notes.some((n) => n.id === note.id)) {
+          targetPkg.notes.push(note);
+        }
+        for (const f of matchedVisible) {
+          if (!targetPkg.files.some((pf) => pf.name === f.name)) {
+            targetPkg.files.push(f);
+          }
+          fileToPackage.set(f.name, targetPkg);
+        }
+      } else {
+        const newestFile = matchedVisible
+          .slice()
+          .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())[0];
+        const dateInfo = toDateInfo(newestFile.updatedAt || note.approvedAt);
+        const pkg: VisitPackage = {
+          id: `note-pkg-${note.id}`,
+          sortTime: dateInfo.sortTime,
+          dateKey: dateInfo.dateKey,
+          dateLabel: dateInfo.dateLabel,
+          files: [...matchedVisible],
+          notes: [note],
+        };
+        packages.push(pkg);
+        for (const f of matchedVisible) {
+          fileToPackage.set(f.name, pkg);
+        }
       }
     }
 
-    return { notesByFirstFile: byFirstFile, unattachedNotes: unattached };
+    // Pass 2: Group remaining unassigned visible PDFs by same Europe/Belgrade calendar day
+    const dayPackages = new Map<string, VisitPackage>();
+    for (const file of filteredFiles) {
+      if (fileToPackage.has(file.name)) continue;
+      const dateInfo = toDateInfo(file.updatedAt);
+      const dayKey = dateInfo.dateKey || `file:${file.name}`;
+      const existingDayPkg = dayPackages.get(dayKey);
+      if (existingDayPkg) {
+        existingDayPkg.files.push(file);
+        existingDayPkg.sortTime = Math.max(existingDayPkg.sortTime, dateInfo.sortTime);
+      } else {
+        const pkg: VisitPackage = {
+          id: `day-pkg-${dayKey}`,
+          sortTime: dateInfo.sortTime,
+          dateKey: dateInfo.dateKey,
+          dateLabel: dateInfo.dateLabel,
+          files: [file],
+          notes: [],
+        };
+        dayPackages.set(dayKey, pkg);
+        packages.push(pkg);
+      }
+    }
+
+    // Finalize internal ordering and sort packages newest-first
+    for (const pkg of packages) {
+      pkg.files.sort(
+        (a, b) =>
+          (visibleOrderIndex.get(a.name) ?? 0) - (visibleOrderIndex.get(b.name) ?? 0)
+      );
+      pkg.notes.sort(
+        (a, b) =>
+          new Date(b.approvedAt || 0).getTime() - new Date(a.approvedAt || 0).getTime()
+      );
+      const maxFileTime = pkg.files.reduce(
+        (max, f) => Math.max(max, new Date(f.updatedAt).getTime() || 0),
+        0
+      );
+      if (maxFileTime > 0) {
+        pkg.sortTime = maxFileTime;
+        const info = toDateInfo(new Date(maxFileTime).toISOString());
+        pkg.dateKey = info.dateKey;
+        pkg.dateLabel = info.dateLabel;
+      }
+    }
+
+    packages.sort((a, b) => b.sortTime - a.sortTime);
+
+    return { visitPackages: packages, unattachedNotes: unattached };
   }, [files, filteredFiles, resultNotes, activeCategory]);
 
   if (loading || contentLoading) {
@@ -760,7 +1132,7 @@ export default function MyResultsPage() {
                         <AlertTitle>{lockCopy.errorTitle}</AlertTitle>
                         <AlertDescription>{error}</AlertDescription>
                       </Alert>
-                    ) : filteredFiles.length === 0 && unattachedNotes.length === 0 ? (
+                    ) : visitPackages.length === 0 && unattachedNotes.length === 0 ? (
                       <Alert className="border-0 bg-[#EAF3F8]/70 rounded-xl">
                         <FileText className="h-4 w-4 text-[#003561]" />
                         <AlertTitle className="text-[#003561]">
@@ -773,16 +1145,20 @@ export default function MyResultsPage() {
                         </AlertDescription>
                       </Alert>
                     ) : (
-                      <div className="space-y-3">
-                        {filteredFiles.map((file) => {
-                          const isNew = !seenSet.has(file.name);
-                          const attachedNotes = notesByFirstFile.get(file.name) || [];
-                          return (
-                            <div
-                              key={file.name}
-                              className="rounded-xl border border-[#003561]/10 bg-[#F2F6FA]/60 p-3.5 sm:p-4"
-                            >
-                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="space-y-4">
+                        {visitPackages.map((pkg) => {
+                          const isMultiFile = pkg.files.length >= 2;
+                          const hasAnyNew = pkg.files.some((f) => !seenSet.has(f.name));
+                          const visiblePackageFileNames = pkg.files.map((f) => f.name);
+
+                          const renderFileRow = (file: UserFile) => {
+                            const isNew = !seenSet.has(file.name);
+                            const isSharingThis = sharingFileName === file.name;
+                            return (
+                              <div
+                                key={file.name}
+                                className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-3 first:pt-1 last:pb-1"
+                              >
                                 <div className="flex items-start gap-3 min-w-0">
                                   <div className="h-10 w-10 rounded-xl bg-[#FDF4D7] text-[#003561] flex items-center justify-center shrink-0">
                                     <FileText className="h-5 w-5" />
@@ -846,17 +1222,87 @@ export default function MyResultsPage() {
                                     type="button"
                                     size="icon"
                                     variant="outline"
+                                    disabled={sharingFileName !== null}
                                     className="rounded-xl h-9 w-9"
                                     onClick={() => handleShareFile(file)}
                                     aria-label={lockCopy.shareAria}
                                   >
-                                    <Share2 className="h-4 w-4" />
+                                    {isSharingThis ? (
+                                      <Loader2 className="h-4 w-4 animate-spin" />
+                                    ) : (
+                                      <Share2 className="h-4 w-4" />
+                                    )}
                                   </Button>
                                 </div>
                               </div>
+                            );
+                          };
 
-                              {attachedNotes.map((note) => (
-                                <DoctorNoteCard key={note.id} note={note} langKey={langKey} />
+                          if (isMultiFile) {
+                            return (
+                              <div
+                                key={pkg.id}
+                                className="rounded-2xl border border-[#003561]/15 bg-[#F6FAFD]/80 overflow-hidden shadow-xs"
+                              >
+                                <div className="bg-gradient-to-r from-[#003561] to-[#004A85] border-b-2 border-[#F2C94C] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-white">
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <Files className="h-4 w-4 text-[#F2C94C] shrink-0" />
+                                    <span className="font-headline text-sm font-semibold tracking-tight">
+                                      {lockCopy.visitPackageTitle}
+                                      {pkg.dateLabel ? ` · ${pkg.dateLabel}` : ''}
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center gap-1.5">
+                                    {hasAnyNew && (
+                                      <span className="rounded-full bg-[#00A3AD] text-white px-2 py-0.5 text-[10px] font-bold">
+                                        {lockCopy.newBadge}
+                                      </span>
+                                    )}
+                                    <span className="rounded-full bg-white/15 border border-white/20 text-[#F2C94C] px-2.5 py-0.5 text-[11px] font-semibold">
+                                      {lockCopy.visitPackageCount(pkg.files.length)}
+                                    </span>
+                                  </div>
+                                </div>
+
+                                <div className="p-3.5 sm:p-4">
+                                  <div className="divide-y divide-[#003561]/10">
+                                    {pkg.files.map(renderFileRow)}
+                                  </div>
+
+                                  {pkg.notes.map((note) => (
+                                    <DoctorNoteCard
+                                      key={note.id}
+                                      note={note}
+                                      langKey={langKey}
+                                      visiblePackageFiles={visiblePackageFileNames}
+                                      onIcsDownloaded={(title, description) =>
+                                        toast({ title, description })
+                                      }
+                                    />
+                                  ))}
+                                </div>
+                              </div>
+                            );
+                          }
+
+                          const singleFile = pkg.files[0];
+                          return (
+                            <div
+                              key={pkg.id}
+                              className="rounded-xl border border-[#003561]/10 bg-[#F2F6FA]/60 p-3.5 sm:p-4"
+                            >
+                              {renderFileRow(singleFile)}
+
+                              {pkg.notes.map((note) => (
+                                <DoctorNoteCard
+                                  key={note.id}
+                                  note={note}
+                                  langKey={langKey}
+                                  visiblePackageFiles={visiblePackageFileNames}
+                                  onIcsDownloaded={(title, description) =>
+                                    toast({ title, description })
+                                  }
+                                />
                               ))}
                             </div>
                           );
@@ -864,13 +1310,20 @@ export default function MyResultsPage() {
 
                         {unattachedNotes.length > 0 && (
                           <div className="pt-2 space-y-2.5">
-                            {filteredFiles.length > 0 && (
+                            {visitPackages.length > 0 && (
                               <p className="text-xs font-bold uppercase tracking-wide text-[#003561]/75">
                                 {(NOTE_COPY[langKey] || NOTE_COPY['se-lat']).standaloneNotesHeading}
                               </p>
                             )}
                             {unattachedNotes.map((note) => (
-                              <DoctorNoteCard key={note.id} note={note} langKey={langKey} />
+                              <DoctorNoteCard
+                                key={note.id}
+                                note={note}
+                                langKey={langKey}
+                                onIcsDownloaded={(title, description) =>
+                                  toast({ title, description })
+                                }
+                              />
                             ))}
                           </div>
                         )}

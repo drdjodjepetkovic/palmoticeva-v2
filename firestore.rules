@@ -69,6 +69,9 @@ rules_version = '2';
 //     - unlockedBadges: list (<= 50) (optional)
 //     - seenResults: list (<= 500) (optional)
 //     - prepChecklists: map (<= 20 entries) (optional)
+//     - medicalProfile: map { bloodType?, allergies?, allergyNotes?,
+//       chronicTherapy?, updatedAt? } | null (optional, patient-owned
+//       "Zdravstveni karton u džepu")
 //     - verificationRequested: bool (server/admin-only, immutable for owner)
 //     - lastResultUploadedAt: timestamp (server/admin-only, immutable for owner)
 //     - clinicChartId: int | string (optional, server-only via Admin SDK when a
@@ -183,6 +186,49 @@ service cloud.firestore {
              (!('ovulation' in rs) || isValidReminderEntry(rs.ovulation));
     }
 
+    function isValidAllergyAt(arr, idx) {
+      return arr.size() <= idx ||
+             (arr[idx] is string && arr[idx].size() > 0 && arr[idx].size() <= 100);
+    }
+
+    function isValidAllergiesSlice5(arr, offset) {
+      return isValidAllergyAt(arr, offset) &&
+             isValidAllergyAt(arr, offset + 1) &&
+             isValidAllergyAt(arr, offset + 2) &&
+             isValidAllergyAt(arr, offset + 3) &&
+             isValidAllergyAt(arr, offset + 4);
+    }
+
+    function isValidAllergiesList(arr) {
+      return arr is list &&
+             arr.size() <= 25 &&
+             isValidAllergiesSlice5(arr, 0) &&
+             isValidAllergiesSlice5(arr, 5) &&
+             isValidAllergiesSlice5(arr, 10) &&
+             isValidAllergiesSlice5(arr, 15) &&
+             isValidAllergiesSlice5(arr, 20);
+    }
+
+    // Validates the optional patient-owned medicalProfile object
+    // ("Zdravstveni karton u džepu"): blood type, drug allergy tags,
+    // free-text allergy notes, chronic therapy, and updatedAt timestamp/ISO.
+    function isValidMedicalProfile(mp) {
+      return mp == null ||
+             (mp is map &&
+              mp.keys().hasOnly([
+                'bloodType',
+                'allergies',
+                'allergyNotes',
+                'chronicTherapy',
+                'updatedAt'
+              ]) &&
+              (!('bloodType' in mp) || isNullableString(mp.bloodType, 16)) &&
+              (!('allergies' in mp) || isValidAllergiesList(mp.allergies)) &&
+              (!('allergyNotes' in mp) || isNullableString(mp.allergyNotes, 400)) &&
+              (!('chronicTherapy' in mp) || isNullableString(mp.chronicTherapy, 600)) &&
+              (!('updatedAt' in mp) || isNullableDateValue(mp.updatedAt)));
+    }
+
     // Validates the email field during client self-create so a user can NEVER
     // spoof another patient's email (prevents P0 PHI hijacking):
     // - If omitted, allowed.
@@ -221,7 +267,8 @@ service cloud.firestore {
                'preferredLanguage',
                'preferredTheme',
                'trackingMode',
-               'lastPeriodDate'
+               'lastPeriodDate',
+               'medicalProfile'
              ]) &&
              data.keys().hasAll(['uid', 'role', 'createdAt']) &&
              data.uid is string && data.uid == userId &&
@@ -242,14 +289,16 @@ service cloud.firestore {
                (data.preferredTheme is string && data.preferredTheme.size() <= 40)) &&
              (!('trackingMode' in data) ||
                data.trackingMode in ['cycling', 'pregnancy', 'menopause']) &&
-             (!('lastPeriodDate' in data) || isNullableDateValue(data.lastPeriodDate));
+             (!('lastPeriodDate' in data) || isNullableDateValue(data.lastPeriodDate)) &&
+             (!('medicalProfile' in data) || isValidMedicalProfile(data.medicalProfile));
     }
 
     function isValidAdminUserCreate(userId) {
       let data = request.resource.data;
       return !('linkedEmails' in data) &&
              (!('uid' in data) || (data.uid is string && data.uid == userId)) &&
-             (!('role' in data) || data.role in ['authenticated', 'verified', 'admin']);
+             (!('role' in data) || data.role in ['authenticated', 'verified', 'admin']) &&
+             (!('medicalProfile' in data) || isValidMedicalProfile(data.medicalProfile));
     }
 
     // Self-update on /users/{userId}: validates ONLY modified/added/removed keys
@@ -286,7 +335,8 @@ service cloud.firestore {
                'lastPapaDate',
                'seenResults',
                'prepChecklists',
-               'lastLateNotifCycleKey'
+               'lastLateNotifCycleKey',
+               'medicalProfile'
              ]) &&
              (!('displayName' in affected) ||
                ('displayName' in data && isNullableString(data.displayName, 150))) &&
@@ -337,7 +387,10 @@ service cloud.firestore {
              (!('prepChecklists' in affected) ||
                ('prepChecklists' in data &&
                 data.prepChecklists is map &&
-                data.prepChecklists.size() <= 20));
+                data.prepChecklists.size() <= 20)) &&
+             (!('medicalProfile' in affected) ||
+               !('medicalProfile' in data) ||
+               isValidMedicalProfile(data.medicalProfile));
     }
 
     function isValidAdminUserUpdate(userId) {
@@ -346,7 +399,10 @@ service cloud.firestore {
       return !affected.hasAny(['linkedEmails']) &&
              (!('uid' in affected) || ('uid' in data && data.uid is string && data.uid == userId)) &&
              (!('role' in affected) ||
-               ('role' in data && data.role in ['authenticated', 'verified', 'admin']));
+               ('role' in data && data.role in ['authenticated', 'verified', 'admin'])) &&
+             (!('medicalProfile' in affected) ||
+               !('medicalProfile' in data) ||
+               isValidMedicalProfile(data.medicalProfile));
     }
 
     // Cycle data validators:

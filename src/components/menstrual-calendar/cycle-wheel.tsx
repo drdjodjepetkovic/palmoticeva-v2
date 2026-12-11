@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useLanguage } from '@/context/language-context';
 import { format } from 'date-fns';
 import { enUS, sr, srLatn, ru } from 'date-fns/locale';
@@ -117,7 +117,37 @@ export function CycleWheel({
   const center = size / 2;
   const strokeWidth = 28;
   const radius = center - strokeWidth / 2 - 4;
-  const today = useMemo(() => getTodayBelgrade(), []);
+  const [today, setToday] = useState<Date>(() => getTodayBelgrade());
+
+  useEffect(() => {
+    const refreshToday = () => {
+      const next = getTodayBelgrade();
+      setToday((prev) => (toBelgradeDateKey(prev) === toBelgradeDateKey(next) ? prev : next));
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        refreshToday();
+      }
+    };
+
+    window.addEventListener('focus', refreshToday);
+    window.addEventListener('pageshow', refreshToday);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        refreshToday();
+      }
+    }, 60_000);
+
+    return () => {
+      window.removeEventListener('focus', refreshToday);
+      window.removeEventListener('pageshow', refreshToday);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.clearInterval(intervalId);
+    };
+  }, []);
+
   const todayKey = toBelgradeDateKey(today);
 
   const currentCycleDay = activeCycle

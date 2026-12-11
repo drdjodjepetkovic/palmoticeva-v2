@@ -1,6 +1,7 @@
 "use client";
 
 import { useLanguage } from "@/context/language-context";
+import { useAuth } from "@/hooks/use-auth";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
@@ -13,18 +14,20 @@ type ContactProps = {
 };
 
 const CASH_NOTE: Record<string, string> = {
-  'se-lat': 'Plaćanje u ordinaciji: isključivo gotovina (RSD).',
-  se: 'Плаћање у ординацији: искључиво готовина (РСД).',
-  en: 'Clinic payment policy: cash only (RSD).',
-  ru: 'Оплата в клинике: только наличными (RSD).',
+  'se-lat': 'Napomena: plaćanje u ordinaciji je u gotovini (RSD).',
+  se: 'Напомена: плаћање у ординацији је у готовини (РСД).',
+  en: 'Note: payment at the clinic is in cash (RSD).',
+  ru: 'Примечание: оплата в клинике производится наличными (RSD).',
 };
 
 export function ContactSection({ contact }: ContactProps) {
   const { language } = useLanguage();
+  const { role } = useAuth();
   const { t } = useContent([
     'about_directions_button',
     'about_booking_button'
   ]);
+  const showCashNote = role !== 'verified' && role !== 'admin';
 
   if (!contact) return null;
 
@@ -111,10 +114,12 @@ export function ContactSection({ contact }: ContactProps) {
               </div>
             </div>
           )}
-          <div className="flex items-start gap-3.5 pt-1">
-            <Banknote className="h-5 w-5 mt-0.5 text-[#00A3AD] flex-shrink-0" />
-            <span>{CASH_NOTE[language] || CASH_NOTE['se-lat']}</span>
-          </div>
+          {showCashNote && (
+            <div className="flex items-start gap-2.5 pt-2 text-xs text-slate-400">
+              <Banknote className="h-4 w-4 mt-0.5 text-slate-400 flex-shrink-0" />
+              <span>{CASH_NOTE[language] || CASH_NOTE['se-lat']}</span>
+            </div>
+          )}
         </CardContent>
         <div className="p-6 pt-0">
           <Button asChild className="w-full" size="lg">

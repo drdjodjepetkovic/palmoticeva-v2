@@ -4,6 +4,7 @@ import {
   normalizeSerbianText,
   searchClinicPatientsReadOnly,
 } from '@/lib/firebase/clinic-patients-readonly';
+import type { MedicalProfile } from '@/types/user';
 
 export interface CrossRefPatientMatch {
   key: string;
@@ -16,6 +17,7 @@ export interface CrossRefPatientMatch {
   palmUid: string | null;
   palmRole: 'admin' | 'verified' | 'authenticated' | null;
   preferredLanguage: string | null;
+  medicalProfile?: MedicalProfile | null;
   source: 'both' | 'palm_plus' | 'clinic_chart';
 }
 
@@ -31,6 +33,63 @@ interface IndexedPalmUser {
   nameTokens: string[];
   role: 'admin' | 'verified' | 'authenticated';
   preferredLanguage: string | null;
+  medicalProfile: MedicalProfile | null;
+}
+
+function extractMedicalProfile(raw: unknown): MedicalProfile | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+
+  const rawBloodType = typeof obj.bloodType === 'string' ? obj.bloodType.trim().slice(0, 20) : '';
+  const bloodType =
+    rawBloodType && rawBloodType.toLowerCase() !== 'nepoznato' && rawBloodType.toLowerCase() !== 'unknown'
+      ? rawBloodType
+      : '';
+
+  const allergies = Array.isArray(obj.allergies)
+    ? Array.from(
+        new Set(
+          obj.allergies
+            .filter((item): item is string => typeof item === 'string')
+            .map((item) => item.trim().slice(0, 80))
+            .filter(Boolean)
+        )
+      ).slice(0, 30)
+    : [];
+
+  const allergyNotes =
+    typeof obj.allergyNotes === 'string' ? obj.allergyNotes.trim().slice(0, 500) : '';
+  const chronicTherapy =
+    typeof obj.chronicTherapy === 'string' ? obj.chronicTherapy.trim().slice(0, 600) : '';
+
+  let updatedAt: string | undefined;
+  if (typeof obj.updatedAt === 'string' && obj.updatedAt.trim()) {
+    updatedAt = obj.updatedAt.trim().slice(0, 40);
+  } else if (
+    obj.updatedAt &&
+    typeof obj.updatedAt === 'object' &&
+    typeof (obj.updatedAt as { toDate?: unknown }).toDate === 'function'
+  ) {
+    try {
+      const d = (obj.updatedAt as { toDate: () => Date }).toDate();
+      if (!Number.isNaN(d.getTime())) updatedAt = d.toISOString();
+    } catch {
+      // ignore invalid timestamp
+    }
+  }
+
+  if (!bloodType && allergies.length === 0 && !allergyNotes && !chronicTherapy) {
+    return null;
+  }
+
+  const profile: MedicalProfile = {};
+  if (bloodType) profile.bloodType = bloodType;
+  if (allergies.length > 0) profile.allergies = allergies;
+  if (allergyNotes) profile.allergyNotes = allergyNotes;
+  if (chronicTherapy) profile.chronicTherapy = chronicTherapy;
+  if (updatedAt) profile.updatedAt = updatedAt;
+
+  return profile;
 }
 
 interface PalmUsersCache {
@@ -43,13 +102,13 @@ const PALM_USERS_CACHE_TTL_MS = 2 * 60 * 1000; // 2 minutes
 let palmUsersCache: PalmUsersCache | null = null;
 let inflightPalmUsersLoad: Promise<PalmUsersCache> | null = null;
 
-async function getPalmUsersIndex(): Promise<PalmUsersCache> {
+async function getPalmUsersIndex(bypassCache = false): Promise<PalmUsersCache> {
   const now = Date.now();
-  if (palmUsersCache && now - palmUsersCache.loadedAt < PALM_USERS_CACHE_TTL_MS) {
+  if (!bypassCache && palmUsersCache && now - palmUsersCache.loadedAt < PALM_USERS_CACHE_TTL_MS) {
     return palmUsersCache;
   }
 
-  if (inflightPalmUsersLoad) return inflightPalmUsersLoad;
+  if (!bypassCache && inflightPalmUsersLoad) return inflightPalmUsersLoad;
 
   inflightPalmUsersLoad = (async () => {
     try {
@@ -81,6 +140,7 @@ async function getPalmUsersIndex(): Promise<PalmUsersCache> {
         ) as 'admin' | 'verified' | 'authenticated';
         const preferredLanguage =
           typeof d.preferredLanguage === 'string' ? d.preferredLanguage : null;
+        const medicalProfile = extractMedicalProfile(d.medicalProfile);
 
         const entry: IndexedPalmUser = {
           uid: docSnap.id,
@@ -94,6 +154,7 @@ async function getPalmUsersIndex(): Promise<PalmUsersCache> {
           nameTokens,
           role,
           preferredLanguage,
+          medicalProfile,
         };
 
         users.push(entry);
@@ -129,6 +190,7 @@ export async function searchCrossReferencedPatients(params: {
   name?: string;
   email?: string;
   limit?: number;
+  bypassCache?: boolean;
 }): Promise<CrossRefPatientMatch[]> {
   const limit = Math.max(1, Math.min(25, params.limit || 12));
   const rawQuery = (params.q || params.name || params.email || '').trim();
@@ -147,7 +209,7 @@ export async function searchCrossReferencedPatients(params: {
       email: params.email,
       limit: limit * 2,
     }),
-    getPalmUsersIndex(),
+    getPalmUsersIndex(Boolean(params.bypassCache)),
   ]);
 
   const matchedPalmUsers: Array<{ score: number; user: IndexedPalmUser; matchedEmail: string }> = [];
@@ -216,6 +278,7 @@ export async function searchCrossReferencedPatients(params: {
         palmUid: pm.uid,
         palmRole: pm.role,
         preferredLanguage: pm.preferredLanguage,
+        medicalProfile: pm.medicalProfile,
         source: 'palm_plus',
       },
     });
@@ -233,6 +296,9 @@ export async function searchCrossReferencedPatients(params: {
       existing.match.chartId = cm.chartId;
       existing.match.dob = cm.dob || existing.match.dob;
       if (!existing.match.phone && cm.phone) existing.match.phone = cm.phone;
+      if (!existing.match.medicalProfile && linkedPalm?.medicalProfile) {
+        existing.match.medicalProfile = linkedPalm.medicalProfile;
+      }
       if (existing.match.palmUid) existing.match.source = 'both';
     } else if (linkedPalm) {
       merged.set(key, {
@@ -248,6 +314,7 @@ export async function searchCrossReferencedPatients(params: {
           palmUid: linkedPalm.uid,
           palmRole: linkedPalm.role,
           preferredLanguage: linkedPalm.preferredLanguage,
+          medicalProfile: linkedPalm.medicalProfile,
           source: 'both',
         },
       });
@@ -264,6 +331,7 @@ export async function searchCrossReferencedPatients(params: {
           palmUid: null,
           palmRole: null,
           preferredLanguage: null,
+          medicalProfile: null,
           source: 'clinic_chart',
         },
       });

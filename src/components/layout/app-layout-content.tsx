@@ -4,6 +4,7 @@ import Header from '@/components/header';
 import { MobileSubpageBackBar } from '@/components/layout/mobile-subpage-back-bar';
 import { MobileBottomNav } from '@/components/layout/mobile-bottom-nav';
 import { FloatingMascotButton } from '@/components/ai/floating-mascot-button';
+import { VerifiedPushPrompt } from '@/components/notifications/verified-push-prompt';
 import { useAuth } from '@/hooks/use-auth';
 import { useEffect, useState } from 'react';
 import AppWalkthrough from '@/components/onboarding/app-walkthrough';
@@ -24,6 +25,7 @@ export default function AppLayoutContent({ children }: { children: React.ReactNo
       <main className="flex-1 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-8 flex flex-col">
         {children}
       </main>
+      {isClient && !showWalkthrough && <VerifiedPushPrompt />}
       <FloatingMascotButton />
       <MobileBottomNav />
     </div>

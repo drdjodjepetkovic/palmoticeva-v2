@@ -1,38 +1,127 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from 'react';
-import Image from 'next/image';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
+import { ArrowRight, Newspaper, Printer, Search, X } from 'lucide-react';
 import { isIosStandalonePwa } from '@/lib/firebase/client';
 import { useLanguage } from '@/context/language-context';
+import { useAuth } from '@/hooks/use-auth';
 import { useContent } from '@/hooks/use-content';
 import { Skeleton } from '@/components/ui/skeleton';
 import { defaultPricelistData, type Service, type ServiceCategory } from '@/lib/data/pricelist';
 import type { LanguageCode } from '@/types/content';
-import * as LucideIcons from 'lucide-react';
 
-const contentIds = [
-  'pricelistTitle',
-  'downloadPricelist',
-  'searchServices',
-  'noServicesFound',
-];
+const contentIds = ['pricelistTitle', 'noServicesFound'];
 
-const FALLBACK_IMAGES: Record<string, string> = {
-  '1-ginekoski-pregledi': '/pricelist/cat-pregledi.webp',
-  '2-mikrobioski-brisevi': '/pricelist/cat-dijagnostika.webp',
-  '3-ultrazvucna-dijagnostika': '/pricelist/cat-ultrazvuk.webp',
-  '4-vodjenje-trudnoce': '/pricelist/cat-trudnoca.webp',
-  '5-minimalno-invazivne': '/pricelist/cat-intervencije.webp',
-  '6-operativna-ginekologija': '/pricelist/cat-intervencije-anest.webp',
-  '7-reproduktivna-medicina': '/pricelist/cat-sterilitet.webp',
-  '8-estetska-ginekologija': '/pricelist/cat-estetska.webp',
-  examinations_and_consultations: '/pricelist/cat-pregledi.webp',
-  diagnostics_and_swabs: '/pricelist/cat-dijagnostika.webp',
-  ultrasound_diagnostics: '/pricelist/cat-ultrazvuk.webp',
-  pregnancy_care: '/pricelist/cat-trudnoca.webp',
-  interventions: '/pricelist/cat-intervencije.webp',
-  aesthetic_gynecology: '/pricelist/cat-estetska.webp',
+const SHORT_CATEGORY_LABELS: Record<string, Record<LanguageCode, string>> = {
+  '1-ginekoski-pregledi': {
+    'se-lat': 'Ginekološki pregledi',
+    se: 'Гинеколошки прегледи',
+    en: 'Gynecology Exams',
+    ru: 'Осмотры',
+  },
+  '2-mikrobioski-brisevi': {
+    'se-lat': 'Brisevi i PCR',
+    se: 'Брисеви и PCR',
+    en: 'Swabs & PCR',
+    ru: 'Мазки и ПЦР',
+  },
+  '3-ultrazvucna-dijagnostika': {
+    'se-lat': 'Ultrazvuk',
+    se: 'Ултразвук',
+    en: 'Ultrasound',
+    ru: 'УЗИ',
+  },
+  '4-vodjenje-trudnoce': {
+    'se-lat': 'Trudnoća',
+    se: 'Трудноћа',
+    en: 'Pregnancy',
+    ru: 'Беременность',
+  },
+  '5-minimalno-invazivne': {
+    'se-lat': 'Minimalno invazivne',
+    se: 'Минимално инвазивне',
+    en: 'Minimally Invasive',
+    ru: 'Малые процедуры',
+  },
+  '6-operativna-ginekologija': {
+    'se-lat': 'Operativna',
+    se: 'Оперативна',
+    en: 'Operative',
+    ru: 'Оперативная',
+  },
+  '7-reproduktivna-medicina': {
+    'se-lat': 'Reproduktivna',
+    se: 'Репродуктивна',
+    en: 'Reproductive',
+    ru: 'Репродукция',
+  },
+  '8-estetska-ginekologija': {
+    'se-lat': 'Estetska',
+    se: 'Естетска',
+    en: 'Aesthetic',
+    ru: 'Эстетика',
+  },
+  examinations_and_consultations: {
+    'se-lat': 'Ginekološki pregledi',
+    se: 'Гинеколошки прегледи',
+    en: 'Gynecology Exams',
+    ru: 'Осмотры',
+  },
+  diagnostics_and_swabs: {
+    'se-lat': 'Brisevi i PCR',
+    se: 'Брисеви и PCR',
+    en: 'Swabs & PCR',
+    ru: 'Мазки и ПЦР',
+  },
+  ultrasound_examinations: {
+    'se-lat': 'Ultrazvuk',
+    se: 'Ултразвук',
+    en: 'Ultrasound',
+    ru: 'УЗИ',
+  },
+  ultrasound_diagnostics: {
+    'se-lat': 'Ultrazvuk',
+    se: 'Ултразвук',
+    en: 'Ultrasound',
+    ru: 'УЗИ',
+  },
+  pregnancy_monitoring: {
+    'se-lat': 'Trudnoća',
+    se: 'Трудноћа',
+    en: 'Pregnancy',
+    ru: 'Беременность',
+  },
+  pregnancy_care: {
+    'se-lat': 'Trudnoća',
+    se: 'Трудноћа',
+    en: 'Pregnancy',
+    ru: 'Беременность',
+  },
+  interventions: {
+    'se-lat': 'Operativna',
+    se: 'Оперативна',
+    en: 'Procedures',
+    ru: 'Процедуры',
+  },
+  aesthetic_gynecology: {
+    'se-lat': 'Estetska',
+    se: 'Естетска',
+    en: 'Aesthetic',
+    ru: 'Эстетика',
+  },
+  assisted_reproduction_and_paternity: {
+    'se-lat': 'Reproduktivna',
+    se: 'Репродуктивна',
+    en: 'Reproductive',
+    ru: 'Репродукция',
+  },
+  other_services: {
+    'se-lat': 'Ostale usluge',
+    se: 'Остале услуге',
+    en: 'Other Services',
+    ru: 'Прочее',
+  },
 };
 
 const COPY: Record<
@@ -42,75 +131,66 @@ const COPY: Record<
     subtitle: string;
     printBtn: string;
     searchPlaceholder: string;
+    allChip: string;
     noResults: string;
-    showAll: string;
     servicesUnit: string;
     bookDefault: string;
     bookPrefix: string;
-    paymentNotice: string;
     readMore: string;
-    cashBadge: string;
+    cashFootnote: string;
   }
 > = {
   'se-lat': {
-    title: 'Cenovnik Usluga',
+    title: 'Cenovnik naših usluga',
     subtitle: 'Transparentne cene ginekoloških pregleda, ultrazvuka, dijagnostike i procedura.',
     printBtn: 'Štampaj / Sačuvaj PDF',
-    searchPlaceholder: 'Pretražite usluge...',
+    searchPlaceholder: 'Pretražite pregled, bris, ultrazvuk...',
+    allChip: 'Sve',
     noResults: 'Nema usluga koje odgovaraju vašoj pretrazi.',
-    showAll: 'Prikaži sve kategorije',
     servicesUnit: 'usluga',
     bookDefault: 'Zakažite termin',
     bookPrefix: 'Zakažite',
-    paymentNotice:
-      'Plaćanje se vrši isključivo u gotovini (RSD). Cenovnik se automatski usklađuje sa zvaničnim cenovnikom na palmoticeva.com.',
     readMore: 'Pročitaj detaljno o proceduri',
-    cashBadge: 'Isključivo gotovina (RSD)',
+    cashFootnote: 'Napomena za nove pacijentkinje: plaćanje u ordinaciji je u gotovini (RSD).',
   },
   se: {
-    title: 'Ценовник Услуга',
+    title: 'Ценовник наших услуга',
     subtitle: 'Транспарентне цене гинеколошких прегледа, ултразвука, дијагностике и процедура.',
     printBtn: 'Штампај / Сачувај ПДФ',
-    searchPlaceholder: 'Претражите услуге...',
+    searchPlaceholder: 'Претражите преглед, брис, ултразвук...',
+    allChip: 'Све',
     noResults: 'Нема услуга које одговарају вашој претрази.',
-    showAll: 'Прикажи све категорије',
     servicesUnit: 'услуга',
     bookDefault: 'Закажите термин',
     bookPrefix: 'Закажите',
-    paymentNotice:
-      'Плаћање се врши искључиво у готовини (РСД). Ценовник се аутоматски усклађује са званичним ценовником на palmoticeva.com.',
     readMore: 'Прочитај детаљно о процедури',
-    cashBadge: 'Искључиво готовина (РСД)',
+    cashFootnote: 'Напомена за нове пацијенткиње: плаћање у ординацији је у готовини (РСД).',
   },
   en: {
-    title: 'Price List',
+    title: 'Our Price List',
     subtitle: 'Transparent pricing for gynecological exams, ultrasound, diagnostics, and procedures.',
     printBtn: 'Print / Save PDF',
-    searchPlaceholder: 'Search services...',
+    searchPlaceholder: 'Search exam, swab, ultrasound...',
+    allChip: 'All',
     noResults: 'No services match your search.',
-    showAll: 'Show all categories',
     servicesUnit: 'services',
     bookDefault: 'Book Appointment',
     bookPrefix: 'Book',
-    paymentNotice:
-      'Cash payment only (RSD). Prices are synced automatically with the official pricelist on palmoticeva.com.',
     readMore: 'Read more about this procedure',
-    cashBadge: 'Cash only (RSD)',
+    cashFootnote: 'Note for new patients: payment at the clinic is in cash (RSD).',
   },
   ru: {
-    title: 'Прайс-лист услуг',
+    title: 'Прайс-лист наших услуг',
     subtitle: 'Прозрачные цены на гинекологические осмотры, УЗИ, диагностику и процедуры.',
     printBtn: 'Печать / Сохранить PDF',
-    searchPlaceholder: 'Поиск услуг...',
+    searchPlaceholder: 'Поиск осмотра, мазка, УЗИ...',
+    allChip: 'Все',
     noResults: 'Услуги по вашему запросу не найдены.',
-    showAll: 'Показать все категории',
     servicesUnit: 'услуг',
     bookDefault: 'Записаться на приём',
     bookPrefix: 'Записаться',
-    paymentNotice:
-      'Оплата только наличными (RSD). Цены автоматически синхронизируются с официальным прайс-листом на palmoticeva.com.',
     readMore: 'Подробнее о процедуре',
-    cashBadge: 'Только наличные (RSD)',
+    cashFootnote: 'Примечание для новых пациенток: оплата в клинике производится наличными (RSD).',
   },
 };
 
@@ -171,15 +251,15 @@ function PriceTable({
             <button
               type="button"
               onClick={() => onSelect(service)}
-              className={`w-full flex items-center gap-3 px-4 py-3.5 text-left transition-all duration-150 cursor-pointer ${
+              className={`w-full flex items-center gap-3 px-4 py-3 text-left transition-all duration-150 cursor-pointer ${
                 isSelected
-                  ? 'bg-[#00284a] text-white'
-                  : `${rowBase} hover:bg-[#00284a]/5 text-[var(--color-on-surface)]`
+                  ? 'bg-[#003561] text-white'
+                  : `${rowBase} hover:bg-[#003561]/5 text-[var(--color-on-surface)]`
               }`}
             >
               <span
                 className={`w-1.5 h-1.5 rounded-full shrink-0 transition-colors ${
-                  isSelected ? 'bg-[#00A3AD]' : 'bg-[#00284a]/40'
+                  isSelected ? 'bg-[#F2C94C]' : 'bg-[#003561]/35'
                 }`}
               />
               <span
@@ -191,7 +271,7 @@ function PriceTable({
               </span>
               <span
                 className={`text-[13px] md:text-[14px] font-semibold shrink-0 whitespace-nowrap text-right ${
-                  isSelected ? 'text-white' : 'text-[var(--color-on-surface)]'
+                  isSelected ? 'text-white' : 'text-[#003561]'
                 }`}
               >
                 {renderFormattedPrice(displayPrice)}
@@ -214,7 +294,7 @@ function PriceTable({
                     href={`/${language}/articles/${service.slug}`}
                     className="inline-flex items-center gap-1.5 mt-2 text-xs font-semibold text-[#007A82] hover:text-[#002C51] underline underline-offset-2 print:hidden"
                   >
-                    <LucideIcons.Newspaper className="h-3.5 w-3.5" />
+                    <Newspaper className="h-3.5 w-3.5" />
                     <span>{readMoreLabel}</span>
                   </Link>
                 )}
@@ -229,6 +309,7 @@ function PriceTable({
 
 export default function PricelistPage() {
   const { language } = useLanguage();
+  const { role } = useAuth();
   const { content } = useContent(contentIds);
   const [searchTerm, setSearchTerm] = useState('');
   const [activeTab, setActiveTab] = useState<string | null>(null);
@@ -240,6 +321,7 @@ export default function PricelistPage() {
   const langKey: LanguageCode = language in COPY ? language : 'se-lat';
   const copy = COPY[langKey];
   const titleText = content['pricelistTitle'] || copy.title;
+  const showCashFootnote = role !== 'verified' && role !== 'admin';
 
   const fetchContent = useCallback(async () => {
     setIsLoading(true);
@@ -264,7 +346,20 @@ export default function PricelistPage() {
     fetchContent();
   }, [fetchContent]);
 
+  const totalServicesCount = useMemo(
+    () => allCategories.reduce((acc, cat) => acc + cat.services.length, 0),
+    [allCategories]
+  );
+
+  const handleSelectAll = () => {
+    setActiveTab(null);
+    setSearchTerm('');
+    setSelectedService(null);
+    setExpandedServiceName(null);
+  };
+
   const handleTabClick = (key: string) => {
+    setSearchTerm('');
     setActiveTab((prev) => (prev === key ? null : key));
     setSelectedService(null);
     setExpandedServiceName(null);
@@ -314,126 +409,51 @@ export default function PricelistPage() {
     ? `/${language}/appointments?usluga=${encodeURIComponent(selectedName)}`
     : `/${language}/appointments`;
 
-  const selectedCategoryObj =
-    activeTab && !isSearching
-      ? allCategories.find((c) => c.category_key === activeTab)
-      : undefined;
-
   return (
     <div className="min-h-screen pb-24">
-      {/* ── Clinical Atelier Compact Hero ───────────────────────────── */}
-      <section className="atelier-hero py-6 md:py-8">
-        <div className="container mx-auto px-4 md:px-6 max-w-5xl text-center relative z-10">
-          <h1 className="text-[clamp(1.6rem,3.5vw,2.4rem)] font-headline font-normal text-white tracking-tight leading-[1.15]">
+      {/* ── Compact London Hero (only Print/PDF button, no cash pill) ── */}
+      <section className="atelier-hero py-4 md:py-6">
+        <div className="container mx-auto px-4 md:px-6 max-w-4xl text-center relative z-10">
+          <h1 className="text-[clamp(1.45rem,3.4vw,2.2rem)] font-headline font-normal text-white tracking-tight leading-[1.15]">
             {titleText}
           </h1>
-          <p className="text-white/80 text-xs sm:text-sm mt-2 max-w-2xl mx-auto">
+          <p className="text-white/80 text-xs sm:text-sm mt-1.5 max-w-2xl mx-auto">
             {copy.subtitle}
           </p>
-          <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5 print:hidden">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 backdrop-blur-sm px-3 py-1.5 text-xs font-medium text-white/95">
-              <LucideIcons.Banknote className="h-3.5 w-3.5 text-[#99CCCF]" />
-              {copy.cashBadge}
-            </span>
+          <div className="mt-3 flex items-center justify-center print:hidden">
             <button
               type="button"
               onClick={async () => {
-                if (isIosStandalonePwa() && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+                if (
+                  isIosStandalonePwa() &&
+                  typeof navigator !== 'undefined' &&
+                  typeof navigator.share === 'function'
+                ) {
                   try {
                     await navigator.share({
                       title: titleText,
                       url: 'https://www.palmoticeva.com/cenovnik',
                     });
                     return;
-                  } catch (err: any) {
-                    if (err?.name === 'AbortError') return;
+                  } catch (err: unknown) {
+                    if (err instanceof Error && err.name === 'AbortError') return;
                   }
                 }
                 window.print();
               }}
-              className="inline-flex items-center gap-1.5 rounded-full bg-white text-[#00284a] hover:bg-[#deeaf5] px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer shadow-sm"
+              className="inline-flex items-center gap-1.5 rounded-full bg-white text-[#003561] hover:bg-[#EAF3F8] px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer shadow-sm"
             >
-              <LucideIcons.Printer className="h-3.5 w-3.5" />
+              <Printer className="h-3.5 w-3.5" />
               <span>{copy.printBtn}</span>
             </button>
           </div>
         </div>
       </section>
 
-      <div className="container mx-auto px-4 md:px-6 max-w-5xl py-6 md:py-8">
-        {/* ── 8 Visual Category Filter Cards (PalmLondon Pattern) ───── */}
-        {!isLoading && allCategories.length > 0 && (
-          <div className="print:hidden">
-            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5">
-              {allCategories.map((cat) => {
-                const isActive = activeTab === cat.category_key;
-                const catName = cat.category_name[language] || cat.category_name['se-lat'];
-                const catImage =
-                  cat.image || FALLBACK_IMAGES[cat.category_key] || '/pricelist/cat-pregledi.webp';
-                const catDesc = cat.description?.[language] || cat.description?.['se-lat'];
-
-                return (
-                  <button
-                    key={cat.category_key}
-                    type="button"
-                    onClick={() => handleTabClick(cat.category_key)}
-                    className={`relative overflow-hidden rounded-xl transition-all duration-300 group cursor-pointer h-[84px] md:h-auto md:aspect-square ${
-                      isActive
-                        ? 'ring-2 ring-[#00284a] ring-offset-2 ring-offset-background shadow-lg'
-                        : 'hover:shadow-[var(--shadow-atelier-hover)]'
-                    }`}
-                  >
-                    <Image
-                      src={catImage}
-                      alt={catName}
-                      fill
-                      sizes="(max-width: 768px) 50vw, 150px"
-                      className={`object-cover transition-transform duration-500 ${
-                        isActive ? 'scale-105' : 'group-hover:scale-110'
-                      }`}
-                    />
-                    <div
-                      className={`absolute inset-0 transition-opacity duration-300 ${
-                        isActive ? 'bg-[#00284a]/65' : 'bg-black/50 group-hover:bg-black/60'
-                      }`}
-                    />
-                    <div className="absolute inset-0 flex flex-col items-center justify-center p-2 text-center">
-                      <span className="text-[11px] font-bold leading-tight tracking-tight text-white drop-shadow uppercase">
-                        {catName}
-                      </span>
-                      {isActive && catDesc && (
-                        <span className="text-[9px] text-white/85 mt-1 leading-tight line-clamp-2 px-1 hidden md:block">
-                          {catDesc}
-                        </span>
-                      )}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-
-            {activeTab && !isSearching && (
-              <div className="mt-4 text-center">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveTab(null);
-                    setSelectedService(null);
-                    setExpandedServiceName(null);
-                  }}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-[#00284a] bg-white hover:bg-[#00284a] hover:text-white rounded-full shadow-atelier transition-all duration-200 cursor-pointer"
-                >
-                  <LucideIcons.X className="w-3.5 h-3.5" />
-                  <span>{copy.showAll}</span>
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* ── Search Bar ────────────────────────────────────────────── */}
-        <div className="relative max-w-[520px] mx-auto mt-5 mb-6 print:hidden">
-          <LucideIcons.Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-[#00284a]/45 pointer-events-none" />
+      <div className="container mx-auto px-4 md:px-6 max-w-4xl pt-4 pb-8 md:py-6">
+        {/* ── 1) Search Input Right at the Top (16px to avoid iOS zoom) ── */}
+        <div className="relative mb-3 print:hidden">
+          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#003561]/45 pointer-events-none" />
           <label htmlFor="pricelist-search" className="sr-only">
             {copy.searchPlaceholder}
           </label>
@@ -446,122 +466,107 @@ export default function PricelistPage() {
               setSearchTerm(e.target.value);
               if (e.target.value.trim()) setActiveTab(null);
             }}
-            placeholder={content['searchServices'] || copy.searchPlaceholder}
-            className="w-full h-[48px] pl-11 pr-10 rounded-xl bg-[#f0f7fa] text-[var(--color-on-surface)] text-base md:text-sm placeholder:text-[var(--color-on-surface-variant)]/75 border-2 border-[#00284a]/20 focus:border-[#00284a] focus:ring-2 focus:ring-[#00284a]/15 focus:outline-none transition-all shadow-sm"
+            placeholder={copy.searchPlaceholder}
+            className="w-full h-[46px] pl-10 pr-10 rounded-xl bg-white text-[var(--color-on-surface)] text-[16px] placeholder:text-[#4a5b6d]/70 border border-[#DCE6F0] focus:border-[#003561] focus:ring-2 focus:ring-[#003561]/15 focus:outline-none transition-all shadow-sm"
           />
           {searchTerm && (
             <button
               type="button"
               onClick={() => setSearchTerm('')}
               aria-label="Clear search"
-              className="absolute right-3 top-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center rounded-full bg-[#00284a]/10 hover:bg-[#00284a]/20 transition-colors cursor-pointer"
+              className="absolute right-3 top-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center rounded-full bg-[#003561]/10 hover:bg-[#003561]/20 transition-colors cursor-pointer"
             >
-              <LucideIcons.X className="w-3.5 h-3.5 text-[#00284a]" />
+              <X className="w-3.5 h-3.5 text-[#003561]" />
             </button>
           )}
         </div>
 
-        {/* ── Payment & Live-Sync Notice ────────────────────────────── */}
-        <div className="max-w-3xl mx-auto mb-6 rounded-xl bg-white/85 px-4 py-3 text-xs sm:text-sm text-[var(--color-on-surface-variant)] shadow-atelier flex items-start gap-2.5">
-          <LucideIcons.Info className="h-4 w-4 text-[#00A3AD] shrink-0 mt-0.5" />
-          <p className="leading-snug">{copy.paymentNotice}</p>
-        </div>
+        {/* ── 2) Compact Category Chips (horizontal scroll on mobile, wrap on desktop) ── */}
+        {!isLoading && allCategories.length > 0 && (
+          <div className="mb-4 print:hidden">
+            <div className="flex items-center gap-2 overflow-x-auto pb-1 -mx-4 px-4 sm:mx-0 sm:px-0 sm:flex-wrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <button
+                type="button"
+                aria-pressed={!activeTab && !isSearching}
+                onClick={handleSelectAll}
+                className={`h-[38px] px-3.5 rounded-full text-xs font-semibold shrink-0 inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap border ${
+                  !activeTab && !isSearching
+                    ? 'bg-[#003561] text-white border-[#003561] shadow-sm'
+                    : 'bg-white text-[#003561] border-[#DCE6F0] hover:border-[#003561]/35 hover:bg-[#F2F6FA]'
+                }`}
+              >
+                {!activeTab && !isSearching && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#F2C94C] shrink-0" aria-hidden="true" />
+                )}
+                <span>
+                  {copy.allChip} ({totalServicesCount})
+                </span>
+              </button>
 
-        {/* ── Service Listings ──────────────────────────────────────── */}
+              {allCategories.map((cat) => {
+                const isActive = activeTab === cat.category_key && !isSearching;
+                const chipLabel =
+                  SHORT_CATEGORY_LABELS[cat.category_key]?.[langKey] ||
+                  cat.category_name[language] ||
+                  cat.category_name['se-lat'];
+
+                return (
+                  <button
+                    key={cat.category_key}
+                    type="button"
+                    aria-pressed={isActive}
+                    onClick={() => handleTabClick(cat.category_key)}
+                    className={`h-[38px] px-3.5 rounded-full text-xs font-semibold shrink-0 inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap border ${
+                      isActive
+                        ? 'bg-[#003561] text-white border-[#003561] shadow-sm'
+                        : 'bg-white text-[#003561] border-[#DCE6F0] hover:border-[#003561]/35 hover:bg-[#F2F6FA]'
+                    }`}
+                  >
+                    {isActive && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#F2C94C] shrink-0" aria-hidden="true" />
+                    )}
+                    <span>{chipLabel}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* ── 3) Service Prices Immediately Visible Above the Fold ──── */}
         {isLoading ? (
-          <div className="space-y-6 max-w-4xl mx-auto">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <div key={i} className="atelier-card p-6 space-y-4">
-                <Skeleton className="h-6 w-1/2" />
-                <Skeleton className="h-10 w-full" />
-                <Skeleton className="h-10 w-full" />
-                <Skeleton className="h-10 w-full" />
+          <div className="space-y-5">
+            {Array.from({ length: 3 }).map((_, i) => (
+              <div key={i} className="atelier-card p-5 space-y-3">
+                <Skeleton className="h-5 w-1/3" />
+                <Skeleton className="h-9 w-full" />
+                <Skeleton className="h-9 w-full" />
+                <Skeleton className="h-9 w-full" />
               </div>
             ))}
           </div>
         ) : isSearching && filteredCategories.length === 0 ? (
-          <p className="text-center py-16 text-[var(--color-on-surface-variant)] text-sm">
+          <p className="text-center py-14 text-[var(--color-on-surface-variant)] text-sm">
             {content['noServicesFound'] || copy.noResults}
           </p>
-        ) : selectedCategoryObj ? (
-          <div>
-            {/* Mobile: Table directly */}
-            <div className="md:hidden mb-4">
-              <p className="text-[11px] font-bold uppercase tracking-widest text-[#00284a] mb-2 px-1">
-                {selectedCategoryObj.category_name[language] ||
-                  selectedCategoryObj.category_name['se-lat']}
-                <span className="text-[var(--color-on-surface-variant)]/85 font-normal normal-case tracking-normal ml-2">
-                  — {selectedCategoryObj.services.length} {copy.servicesUnit}
-                </span>
-              </p>
-              <PriceTable
-                items={selectedCategoryObj.services}
-                language={language}
-                selectedServiceName={selectedName}
-                expandedServiceName={expandedServiceName}
-                onSelect={handleServiceSelect}
-                readMoreLabel={copy.readMore}
-              />
-            </div>
-
-            {/* Desktop: Left photo card + Right alternating table */}
-            <div className="hidden md:grid md:grid-cols-[260px_1fr] lg:grid-cols-[310px_1fr] gap-6 items-start">
-              <div className="relative w-full aspect-[3/4] rounded-2xl overflow-hidden sticky top-24 shadow-atelier">
-                <Image
-                  src={
-                    selectedCategoryObj.image ||
-                    FALLBACK_IMAGES[selectedCategoryObj.category_key] ||
-                    '/pricelist/cat-pregledi.webp'
-                  }
-                  alt={
-                    selectedCategoryObj.category_name[language] ||
-                    selectedCategoryObj.category_name['se-lat']
-                  }
-                  fill
-                  sizes="310px"
-                  className="object-cover"
-                />
-                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent p-5">
-                  <h2 className="text-white font-headline font-bold text-lg leading-tight">
-                    {selectedCategoryObj.category_name[language] ||
-                      selectedCategoryObj.category_name['se-lat']}
-                  </h2>
-                  {(selectedCategoryObj.description?.[language] ||
-                    selectedCategoryObj.description?.['se-lat']) && (
-                    <p className="text-white/80 text-xs mt-1.5 leading-relaxed">
-                      {selectedCategoryObj.description?.[language] ||
-                        selectedCategoryObj.description?.['se-lat']}
-                    </p>
-                  )}
-                  <p className="text-white/60 text-[11px] mt-2">
-                    {selectedCategoryObj.services.length} {copy.servicesUnit}
-                  </p>
-                </div>
-              </div>
-              <div>
-                <PriceTable
-                  items={selectedCategoryObj.services}
-                  language={language}
-                  selectedServiceName={selectedName}
-                  expandedServiceName={expandedServiceName}
-                  onSelect={handleServiceSelect}
-                  readMoreLabel={copy.readMore}
-                />
-              </div>
-            </div>
-          </div>
         ) : (
-          <div className="space-y-6 max-w-4xl mx-auto">
+          <div className="space-y-5">
             {filteredCategories.map((cat) => {
               const catName = cat.category_name[language] || cat.category_name['se-lat'];
+              const catDesc = cat.description?.[language] || cat.description?.['se-lat'];
               return (
-                <div key={cat.category_key}>
-                  <h2 className="text-xs font-bold uppercase tracking-widest text-[#00284a] mb-2 px-1 font-body">
-                    {catName}
-                    <span className="text-[var(--color-on-surface-variant)]/85 font-normal normal-case tracking-normal ml-2">
-                      — {cat.services.length} {copy.servicesUnit}
-                    </span>
-                  </h2>
+                <section key={cat.category_key}>
+                  <div className="mb-2 px-1">
+                    <h2 className="text-xs font-bold uppercase tracking-widest text-[#003561] font-body">
+                      {catName}
+                      <span className="text-[var(--color-on-surface-variant)]/85 font-normal normal-case tracking-normal ml-2">
+                        — {cat.services.length} {copy.servicesUnit}
+                      </span>
+                    </h2>
+                    {activeTab === cat.category_key && catDesc && (
+                      <p className="text-xs text-[#4a5b6d] mt-0.5 leading-snug">{catDesc}</p>
+                    )}
+                  </div>
                   <PriceTable
                     items={cat.services}
                     language={language}
@@ -570,26 +575,33 @@ export default function PricelistPage() {
                     onSelect={handleServiceSelect}
                     readMoreLabel={copy.readMore}
                   />
-                </div>
+                </section>
               );
             })}
           </div>
         )}
 
         {/* ── Dynamic Appointment CTA ───────────────────────────────── */}
-        <div className="mt-10 text-center print:hidden">
+        <div className="mt-8 text-center print:hidden">
           <Link
             href={ctaHref}
-            className={`inline-flex items-center gap-3 px-6 md:px-8 py-3.5 md:py-4 bg-[#00284a] hover:bg-[#003e6e] text-white font-semibold text-sm md:text-[15px] rounded-xl transition-all duration-300 shadow-atelier hover:shadow-atelier-hover no-underline group max-w-full ${
+            className={`inline-flex items-center gap-3 px-6 md:px-8 py-3.5 md:py-4 bg-[#003561] hover:bg-[#004980] text-white font-semibold text-sm md:text-[15px] rounded-xl transition-all duration-300 shadow-atelier hover:shadow-atelier-hover no-underline group max-w-full ${
               selectedName
-                ? 'ring-2 ring-[#00A3AD] ring-offset-2 ring-offset-background'
+                ? 'ring-2 ring-[#F2C94C] ring-offset-2 ring-offset-background'
                 : ''
             }`}
           >
             <span className="truncate">{ctaText}</span>
-            <LucideIcons.ArrowRight className="w-4 h-4 shrink-0 group-hover:translate-x-1 transition-transform" />
+            <ArrowRight className="w-4 h-4 shrink-0 group-hover:translate-x-1 transition-transform" />
           </Link>
         </div>
+
+        {/* ── Discreet 1-line cash footnote ONLY for non-verified users ── */}
+        {showCashFootnote && (
+          <p className="mt-6 text-xs text-slate-400 text-center max-w-lg mx-auto">
+            {copy.cashFootnote}
+          </p>
+        )}
       </div>
     </div>
   );

@@ -18,6 +18,14 @@ export interface ReminderSettings {
   };
 }
 
+export interface MedicalProfile {
+  bloodType?: string;
+  allergies?: string[];
+  allergyNotes?: string;
+  chronicTherapy?: string;
+  updatedAt?: string;
+}
+
 export interface UserProfile {
   uid: string;
   email: string | null;
@@ -43,6 +51,7 @@ export interface UserProfile {
   clinicChartId?: number | string | null;
   seenResults?: string[];
   prepChecklists?: Record<string, string[]>;
+  medicalProfile?: MedicalProfile | null;
 }
 
 export interface ResultNoteMedication {

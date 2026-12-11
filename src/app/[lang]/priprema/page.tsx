@@ -46,7 +46,7 @@ const PAGE_COPY: Record<
     resetBtn: 'Resetuj listu',
     bookBtn: 'Zakaži ovaj pregled',
     clinicNoteTitle: 'Korisna podsetnica pred dolazak',
-    clinicNoteBody: `Adresa: Palmotićeva 33 (dođite 10 min ranije). Plaćanje u ordinaciji je isključivo gotovinom (RSD). Za sva pitanja pozovite ${CLINIC_TRUTH.phones.primaryDisplay}.`,
+    clinicNoteBody: `Adresa: Palmotićeva 33 (dođite 10 min ranije). Za sva pitanja pozovite ${CLINIC_TRUTH.phones.primaryDisplay}.`,
   },
   se: {
     eyebrow: 'Водич за пацијенткиње · Palm +',
@@ -57,7 +57,7 @@ const PAGE_COPY: Record<
     resetBtn: 'Ресетуј листу',
     bookBtn: 'Закажи овај преглед',
     clinicNoteTitle: 'Корисна подсетница пред долазак',
-    clinicNoteBody: `Адреса: Палмотићева 33 (дођите 10 мин раније). Плаћање у ординацији је искључиво готовином (РСД). За сва питања позовите ${CLINIC_TRUTH.phones.primaryDisplay}.`,
+    clinicNoteBody: `Адреса: Палмотићева 33 (дођите 10 мин раније). За сва питања позовите ${CLINIC_TRUTH.phones.primaryDisplay}.`,
   },
   en: {
     eyebrow: 'Patient Guide · Palm +',
@@ -68,7 +68,7 @@ const PAGE_COPY: Record<
     resetBtn: 'Reset checklist',
     bookBtn: 'Book this exam',
     clinicNoteTitle: 'Helpful clinic reminder',
-    clinicNoteBody: `Address: Palmotićeva 33 (arrive 10 min early). Payment at the clinic is cash only (RSD). Questions? Call ${CLINIC_TRUTH.phones.primaryDisplay}.`,
+    clinicNoteBody: `Address: Palmotićeva 33 (arrive 10 min early). Questions? Call ${CLINIC_TRUTH.phones.primaryDisplay}.`,
   },
   ru: {
     eyebrow: 'Гид для пациенток · Palm +',
@@ -79,7 +79,7 @@ const PAGE_COPY: Record<
     resetBtn: 'Сбросить список',
     bookBtn: 'Записаться на прием',
     clinicNoteTitle: 'Напоминание перед визитом',
-    clinicNoteBody: `Адрес: Палмотичева 33 (приходите за 10 минут). Оплата в клинике только наличными (RSD). Вопросы по телефону ${CLINIC_TRUTH.phones.primaryDisplay}.`,
+    clinicNoteBody: `Адрес: Палмотичева 33 (приходите за 10 минут). Вопросы по телефону ${CLINIC_TRUTH.phones.primaryDisplay}.`,
   },
 };
 
