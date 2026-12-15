@@ -4,6 +4,7 @@ import {
   normalizeSerbianText,
   searchClinicPatientsReadOnly,
 } from '@/lib/firebase/clinic-patients-readonly';
+import { normalizeCanonicalPhone } from '@/lib/results/phone-normalize';
 import type { MedicalProfile } from '@/types/user';
 
 export interface CrossRefPatientMatch {
@@ -21,7 +22,7 @@ export interface CrossRefPatientMatch {
   source: 'both' | 'palm_plus' | 'clinic_chart';
 }
 
-interface IndexedPalmUser {
+export interface IndexedPalmUser {
   uid: string;
   displayName: string;
   email: string;
@@ -29,12 +30,22 @@ interface IndexedPalmUser {
   allEmails: string[];
   phone: string;
   phoneDigits: string;
+  canonicalPhone: string;
+  clinicChartId: number | string | null;
+  unreadResultsCount: number;
+  hasFcm: boolean;
   normName: string;
   nameTokens: string[];
   role: 'admin' | 'verified' | 'authenticated';
   preferredLanguage: string | null;
   medicalProfile: MedicalProfile | null;
 }
+
+const ROLE_PRIORITY: Record<'admin' | 'verified' | 'authenticated', number> = {
+  admin: 3,
+  verified: 2,
+  authenticated: 1,
+};
 
 function extractMedicalProfile(raw: unknown): MedicalProfile | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
@@ -96,6 +107,7 @@ interface PalmUsersCache {
   loadedAt: number;
   users: IndexedPalmUser[];
   byEmail: Map<string, IndexedPalmUser>;
+  byChartId: Map<string, IndexedPalmUser>;
 }
 
 const PALM_USERS_CACHE_TTL_MS = 2 * 60 * 1000; // 2 minutes
@@ -115,6 +127,7 @@ async function getPalmUsersIndex(bypassCache = false): Promise<PalmUsersCache> {
       const snap = await dbAdmin.collection('users').limit(5000).get();
       const users: IndexedPalmUser[] = [];
       const byEmail = new Map<string, IndexedPalmUser>();
+      const byChartId = new Map<string, IndexedPalmUser>();
 
       snap.forEach((docSnap) => {
         const d = (docSnap.data() || {}) as Record<string, unknown>;
@@ -133,6 +146,26 @@ async function getPalmUsersIndex(bypassCache = false): Promise<PalmUsersCache> {
         const displayName = String(d.displayName || '').trim();
         const phone = String(d.phone || '').trim();
         const phoneDigits = phone.replace(/[^0-9]/g, '');
+        const canonicalPhone = normalizeCanonicalPhone(phone);
+        const rawChartId = d.clinicChartId;
+        const clinicChartId: number | string | null =
+          rawChartId !== undefined && rawChartId !== null && String(rawChartId).trim() !== ''
+            ? typeof rawChartId === 'number'
+              ? rawChartId
+              : /^\d+$/.test(String(rawChartId).trim())
+              ? Number(String(rawChartId).trim())
+              : String(rawChartId).trim()
+            : null;
+        const unreadResultsCount =
+          typeof d.unreadResultsCount === 'number' && Number.isFinite(d.unreadResultsCount)
+            ? Math.max(0, d.unreadResultsCount)
+            : 0;
+        const hasFcm = Boolean(
+          (typeof d.fcmToken === 'string' && d.fcmToken.trim()) ||
+            (Array.isArray(d.fcmTokens) &&
+              d.fcmTokens.some((tok) => typeof tok === 'string' && tok.trim().length > 0))
+        );
+
         const normName = normalizeSerbianText(displayName);
         const nameTokens = normName.split(' ').filter((t) => t.length >= 2);
         const role = (
@@ -150,6 +183,10 @@ async function getPalmUsersIndex(bypassCache = false): Promise<PalmUsersCache> {
           allEmails,
           phone,
           phoneDigits,
+          canonicalPhone,
+          clinicChartId,
+          unreadResultsCount,
+          hasFcm,
           normName,
           nameTokens,
           role,
@@ -163,12 +200,22 @@ async function getPalmUsersIndex(bypassCache = false): Promise<PalmUsersCache> {
             byEmail.set(em, entry);
           }
         }
+        if (clinicChartId !== null) {
+          const chartKey = String(clinicChartId).trim().replace(/^#/, '');
+          if (chartKey) {
+            const prev = byChartId.get(chartKey);
+            if (!prev || ROLE_PRIORITY[entry.role] >= ROLE_PRIORITY[prev.role]) {
+              byChartId.set(chartKey, entry);
+            }
+          }
+        }
       });
 
       const cache: PalmUsersCache = {
         loadedAt: Date.now(),
         users,
         byEmail,
+        byChartId,
       };
       palmUsersCache = cache;
       return cache;
@@ -178,6 +225,52 @@ async function getPalmUsersIndex(bypassCache = false): Promise<PalmUsersCache> {
   })();
 
   return inflightPalmUsersLoad;
+}
+
+/**
+ * Resolves the linked `Palm +` user profile for a given clinic chart (`chartId` first, then `email`).
+ */
+export async function resolvePalmUserForChart(params: {
+  chartId?: string | number | null;
+  email?: string | null;
+  bypassCache?: boolean;
+}): Promise<IndexedPalmUser | null> {
+  const palmIndex = await getPalmUsersIndex(Boolean(params.bypassCache));
+
+  if (params.chartId !== undefined && params.chartId !== null) {
+    const chartKey = String(params.chartId).trim().replace(/^#/, '');
+    if (chartKey) {
+      const byChart = palmIndex.byChartId.get(chartKey);
+      if (byChart) return byChart;
+    }
+  }
+
+  if (params.email) {
+    const emailLower = String(params.email).trim().toLowerCase();
+    if (emailLower && emailLower.includes('@')) {
+      const byEmail = palmIndex.byEmail.get(emailLower);
+      if (byEmail) return byEmail;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Finds `Palm +` user accounts whose self-entered profile phone matches `canonicalPhone`
+ * (used as an unverified hint when no clinic chart in `(default)/patients` matches the phone).
+ */
+export async function findUnverifiedPalmUsersByPhone(
+  canonicalPhone: string,
+  bypassCache = false
+): Promise<IndexedPalmUser[]> {
+  const targetCanonical = normalizeCanonicalPhone(canonicalPhone || '');
+  if (!targetCanonical) return [];
+
+  const palmIndex = await getPalmUsersIndex(bypassCache);
+  return palmIndex.users
+    .filter((u) => u.canonicalPhone === targetCanonical)
+    .sort((a, b) => ROLE_PRIORITY[b.role] - ROLE_PRIORITY[a.role]);
 }
 
 /**
@@ -201,6 +294,7 @@ export async function searchCrossReferencedPatients(params: {
   const normQuery = normalizeSerbianText(rawQuery);
   const queryTokens = normQuery.split(' ').filter((t) => t.length >= 2);
   const queryDigits = rawQuery.replace(/[^0-9]/g, '');
+  const queryCanonicalPhone = normalizeCanonicalPhone(rawQuery);
 
   const [clinicMatches, palmIndex] = await Promise.all([
     searchClinicPatientsReadOnly({
@@ -250,7 +344,9 @@ export async function searchCrossReferencedPatients(params: {
       }
     }
 
-    if (queryDigits.length >= 5 && user.phoneDigits.includes(queryDigits)) {
+    if (queryCanonicalPhone && user.canonicalPhone && user.canonicalPhone === queryCanonicalPhone) {
+      score += 170;
+    } else if (queryDigits.length >= 5 && user.phoneDigits.includes(queryDigits)) {
       score += 120;
     }
 
@@ -264,7 +360,11 @@ export async function searchCrossReferencedPatients(params: {
 
   for (const { score, user: pm, matchedEmail } of matchedPalmUsers) {
     const primaryOrMatchedEmail = matchedEmail || pm.email;
-    const key = primaryOrMatchedEmail ? `email:${primaryOrMatchedEmail}` : `uid:${pm.uid}`;
+    const key = primaryOrMatchedEmail
+      ? `email:${primaryOrMatchedEmail}`
+      : pm.clinicChartId !== null
+      ? `chart:${pm.clinicChartId}`
+      : `uid:${pm.uid}`;
     merged.set(key, {
       score: score + 25, // prioritize active Palm+ users slightly on ties
       match: {
@@ -274,12 +374,12 @@ export async function searchCrossReferencedPatients(params: {
         linkedEmails: pm.linkedEmails.length > 0 ? pm.linkedEmails : undefined,
         phone: pm.phone,
         dob: '',
-        chartId: null,
+        chartId: pm.clinicChartId,
         palmUid: pm.uid,
         palmRole: pm.role,
         preferredLanguage: pm.preferredLanguage,
         medicalProfile: pm.medicalProfile,
-        source: 'palm_plus',
+        source: pm.clinicChartId !== null ? 'both' : 'palm_plus',
       },
     });
   }
@@ -288,7 +388,9 @@ export async function searchCrossReferencedPatients(params: {
     const cm = clinicMatches[i];
     const baseScore = 150 - i * 4 + (cm.email ? 20 : 0);
     const key = cm.email ? `email:${cm.email}` : `chart:${cm.chartId}`;
-    const linkedPalm = cm.email ? palmIndex.byEmail.get(cm.email) : undefined;
+    const linkedPalm =
+      palmIndex.byChartId.get(String(cm.chartId)) ||
+      (cm.email ? palmIndex.byEmail.get(cm.email) : undefined);
     const existing = merged.get(key);
 
     if (existing) {
@@ -306,7 +408,7 @@ export async function searchCrossReferencedPatients(params: {
         match: {
           key,
           fullName: cm.fullName || linkedPalm.displayName,
-          email: cm.email,
+          email: cm.email || linkedPalm.email,
           linkedEmails: linkedPalm.linkedEmails.length > 0 ? linkedPalm.linkedEmails : undefined,
           phone: linkedPalm.phone || cm.phone,
           dob: cm.dob,

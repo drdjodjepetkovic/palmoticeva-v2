@@ -9,6 +9,7 @@ import { defaultArticlesData } from './content/articles';
 import type { LanguageCode } from '@/types/content';
 import { fetchPalmLondonPricelist } from './palmlondon-pricelist';
 import { CLINIC_TRUTH } from './clinic-truth';
+import { PREP_CHECKLISTS } from './prep-checklists';
 
 export async function getAgentContextData(lang: LanguageCode) {
   let pricelistDataForAgent = '';
@@ -113,7 +114,19 @@ Biografija: ${bio}`;
     `- Verifikacija naloga i PDF nalazi: Pacijentkinje mogu poslati zahtev za verifikaciju direktno u Palm + aplikaciji (u sekciji Moj profil ili na početnoj strani), nakon čega im ordinacija otključava pristup PDF nalazima.`,
   ].join('\n');
 
-  faqDataForAgent = `${verifiedClinicFacts}\n\n${curatedFaq}`;
+  const prepChecklistsForAgent = [
+    '### PRIPREMA ZA PREGLEDE I INTERVENCIJE',
+    ...PREP_CHECKLISTS.map((checklist) => {
+      const title = checklist.title[lang] ?? checklist.title['se-lat'];
+      const subtitle = checklist.subtitle[lang] ?? checklist.subtitle['se-lat'];
+      const steps = checklist.items
+        .map((item) => `- ${item.text[lang] ?? item.text['se-lat']}`)
+        .join('\n');
+      return `#### ${title} (${subtitle})\n${steps}`;
+    }),
+  ].join('\n\n');
+
+  faqDataForAgent = `${verifiedClinicFacts}\n\n${curatedFaq}\n\n${prepChecklistsForAgent}`;
 
   /* ---------- PROMOTIONS (Static for now) ---------- */
   const promotions = [

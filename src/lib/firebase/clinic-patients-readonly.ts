@@ -1,6 +1,11 @@
 import 'server-only';
 import { getFirestore as getAdminFirestore, Timestamp } from 'firebase-admin/firestore';
 import { storageAdmin } from '@/lib/firebase/admin';
+import {
+  normalizeCanonicalPhone,
+  parseClinicPhoneField,
+  type ParsedClinicPhone,
+} from '@/lib/results/phone-normalize';
 
 /**
  * STRICTLY READ-ONLY access to the clinic desk's live patient registry
@@ -25,8 +30,14 @@ export interface ClinicPatientRecord {
   maidenName: string;
   fullName: string;
   dob: string;
+  firstVisit: string;
+  city: string;
+  notes: string;
   email: string;
   phone: string;
+  phone1: string;
+  phone2: string;
+  parsedPhones: ParsedClinicPhone[];
   // Normalized fields for fast Serbian diacritic-insensitive matching
   normName: string;
   normTokens: string[];
@@ -43,6 +54,18 @@ export interface ClinicPatientPublicMatch {
   dob: string;
   email: string;
   phone: string;
+  firstVisit?: string;
+  city?: string;
+  notes?: string;
+  phone1?: string;
+  phone2?: string;
+}
+
+export interface CanonicalPhoneMatchEntry {
+  rec: ClinicPatientRecord;
+  annotation: string | null;
+  hasRelativeNote: boolean;
+  rawPhone: string;
 }
 
 const SERBIAN_FOLD: Record<string, string> = {
@@ -74,14 +97,57 @@ function normalizePhoneDigits(phone: string): string {
   return (phone || '').replace(/[^0-9]/g, '');
 }
 
+function stringifyClinicField(rawVal: unknown): string {
+  if (rawVal === null || rawVal === undefined) return '';
+  if (typeof rawVal === 'string') return rawVal.trim();
+  if (typeof rawVal === 'number' || typeof rawVal === 'boolean') return String(rawVal);
+  if (
+    typeof rawVal === 'object' &&
+    typeof (rawVal as { toDate?: unknown }).toDate === 'function'
+  ) {
+    try {
+      const d = (rawVal as { toDate: () => Date }).toDate();
+      if (!Number.isNaN(d.getTime())) return d.toISOString().slice(0, 10);
+    } catch {
+      return '';
+    }
+  }
+  return '';
+}
+
+function mergeParsedPhones(phone1: string, phone2: string): ParsedClinicPhone[] {
+  const combined = [...parseClinicPhoneField(phone1), ...parseClinicPhoneField(phone2)];
+  if (combined.length <= 1) return combined;
+
+  const byCanonical = new Map<string, ParsedClinicPhone>();
+  for (const item of combined) {
+    const existing = byCanonical.get(item.canonical);
+    if (!existing) {
+      byCanonical.set(item.canonical, { ...item });
+    } else {
+      if (item.hasRelativeNote && !existing.hasRelativeNote) {
+        existing.hasRelativeNote = true;
+        existing.annotation = item.annotation || existing.annotation;
+      } else if (!existing.annotation && item.annotation) {
+        existing.annotation = item.annotation;
+      }
+    }
+  }
+  return Array.from(byCanonical.values());
+}
+
 function toIndexedRecord(raw: Record<string, unknown>, fallbackId?: string): ClinicPatientRecord | null {
-  const firstName = String(raw.firstName || '').trim();
-  const lastName = String(raw.lastName || '').trim();
-  const maidenName = String(raw.maidenName || '').trim();
-  const email = String(raw.email || '').trim().toLowerCase();
-  const phone1 = String(raw.phone1 || '').trim();
-  const phone2 = String(raw.phone2 || '').trim();
-  const dob = String(raw.dob || '').trim();
+  const firstName = stringifyClinicField(raw.firstName);
+  const lastName = stringifyClinicField(raw.lastName);
+  const maidenName = stringifyClinicField(raw.maidenName);
+  const email = stringifyClinicField(raw.email).toLowerCase();
+  const phone1 = stringifyClinicField(raw.phone1);
+  const phone2 = stringifyClinicField(raw.phone2);
+  const dob = stringifyClinicField(raw.dob);
+  const firstVisit = stringifyClinicField(raw.firstVisit ?? raw.firstVisitDate);
+  const city = stringifyClinicField(raw.city ?? raw.place);
+  const notes = stringifyClinicField(raw.notes ?? raw.note);
+  const adresarText = stringifyClinicField(raw.adresarText);
   const chartIdRaw = raw.chartId ?? raw._docId ?? fallbackId ?? '';
   const chartId =
     typeof chartIdRaw === 'number'
@@ -90,7 +156,7 @@ function toIndexedRecord(raw: Record<string, unknown>, fallbackId?: string): Cli
       ? Number(chartIdRaw)
       : String(chartIdRaw);
 
-  if (!firstName && !lastName && !email) return null;
+  if (!firstName && !lastName && !email && !phone1 && !phone2 && !adresarText) return null;
 
   const fullName = [firstName, lastName, maidenName ? `(${maidenName})` : '']
     .filter(Boolean)
@@ -98,7 +164,7 @@ function toIndexedRecord(raw: Record<string, unknown>, fallbackId?: string): Cli
     .trim();
 
   const normName = normalizeSerbianText(
-    [firstName, lastName, maidenName, String(raw.adresarText || '')].filter(Boolean).join(' ')
+    [firstName, lastName, maidenName, adresarText].filter(Boolean).join(' ')
   );
   const normTokens = Array.from(
     new Set(
@@ -110,16 +176,23 @@ function toIndexedRecord(raw: Record<string, unknown>, fallbackId?: string): Cli
   const normPhones = [normalizePhoneDigits(phone1), normalizePhoneDigits(phone2)].filter(
     (p) => p.length >= 6
   );
+  const parsedPhones = mergeParsedPhones(phone1, phone2);
 
   return {
     chartId,
     firstName,
     lastName,
     maidenName,
-    fullName: fullName || String(raw.adresarText || `Karton #${chartId}`),
+    fullName: fullName || adresarText || `Karton #${chartId}`,
     dob,
+    firstVisit,
+    city,
+    notes,
     email,
     phone: phone1 || phone2 || '',
+    phone1,
+    phone2,
+    parsedPhones,
     normName,
     normTokens,
     normEmail: email,
@@ -138,13 +211,16 @@ interface ClinicIndexCache {
   deltaSyncedAt: number;
   recordsByChartId: Map<string, ClinicPatientRecord>;
   byEmail: Map<string, ClinicPatientRecord[]>;
+  byCanonicalPhone: Map<string, CanonicalPhoneMatchEntry[]>;
 }
 
 let indexCache: ClinicIndexCache | null = null;
 let inflightLoad: Promise<ClinicIndexCache | null> | null = null;
 let inflightDelta: Promise<void> | null = null;
 
-function rebuildEmailMap(recordsByChartId: Map<string, ClinicPatientRecord>): Map<string, ClinicPatientRecord[]> {
+function rebuildEmailMap(
+  recordsByChartId: Map<string, ClinicPatientRecord>
+): Map<string, ClinicPatientRecord[]> {
   const byEmail = new Map<string, ClinicPatientRecord[]>();
   for (const rec of recordsByChartId.values()) {
     if (!rec.normEmail) continue;
@@ -153,6 +229,26 @@ function rebuildEmailMap(recordsByChartId: Map<string, ClinicPatientRecord>): Ma
     byEmail.set(rec.normEmail, list);
   }
   return byEmail;
+}
+
+function rebuildCanonicalPhoneMap(
+  recordsByChartId: Map<string, ClinicPatientRecord>
+): Map<string, CanonicalPhoneMatchEntry[]> {
+  const byCanonicalPhone = new Map<string, CanonicalPhoneMatchEntry[]>();
+  for (const rec of recordsByChartId.values()) {
+    for (const pp of rec.parsedPhones) {
+      if (!pp.canonical) continue;
+      const list = byCanonicalPhone.get(pp.canonical) || [];
+      list.push({
+        rec,
+        annotation: pp.annotation,
+        hasRelativeNote: pp.hasRelativeNote,
+        rawPhone: pp.raw,
+      });
+      byCanonicalPhone.set(pp.canonical, list);
+    }
+  }
+  return byCanonicalPhone;
 }
 
 async function fetchLatestBackupPatientsJson(): Promise<Map<string, ClinicPatientRecord> | null> {
@@ -228,8 +324,10 @@ async function getClinicIndex(): Promise<ClinicIndexCache | null> {
             const nextRecords = new Map(snapshotCache.recordsByChartId);
             await overlayRecentLiveUpdates(nextRecords);
             const nextByEmail = rebuildEmailMap(nextRecords);
+            const nextByCanonicalPhone = rebuildCanonicalPhoneMap(nextRecords);
             snapshotCache.recordsByChartId = nextRecords;
             snapshotCache.byEmail = nextByEmail;
+            snapshotCache.byCanonicalPhone = nextByCanonicalPhone;
             snapshotCache.deltaSyncedAt = Date.now();
           } finally {
             inflightDelta = null;
@@ -253,6 +351,7 @@ async function getClinicIndex(): Promise<ClinicIndexCache | null> {
         deltaSyncedAt: Date.now(),
         recordsByChartId: map,
         byEmail: rebuildEmailMap(map),
+        byCanonicalPhone: rebuildCanonicalPhoneMap(map),
       };
       indexCache = cache;
       return cache;
@@ -272,9 +371,159 @@ function toPublicMatch(rec: ClinicPatientRecord): ClinicPatientPublicMatch {
     lastName: rec.lastName,
     maidenName: rec.maidenName,
     dob: rec.dob,
+    firstVisit: rec.firstVisit,
+    city: rec.city,
+    notes: rec.notes,
     email: rec.email,
     phone: rec.phone,
+    phone1: rec.phone1,
+    phone2: rec.phone2,
   };
+}
+
+/**
+ * Strictly READ-ONLY lookup of a single patient chart by chartId.
+ * Checks live `(default)/patients/{chartId}` first (1 doc read, instant for brand-new patients),
+ * falling back to `cache.recordsByChartId`.
+ */
+export async function getClinicPatientByChartIdReadOnly(
+  chartId: string | number
+): Promise<ClinicPatientPublicMatch | null> {
+  const cleanId = String(chartId ?? '').trim().replace(/^#/, '');
+  if (!cleanId) return null;
+
+  // 1. Live direct document read on `(default)/patients/{chartId}` (1 read, instant)
+  try {
+    const defaultDb = getDefaultClinicDbReadOnly();
+    const docSnap = await defaultDb.collection('patients').doc(cleanId).get();
+    if (docSnap.exists) {
+      const rec = toIndexedRecord((docSnap.data() || {}) as Record<string, unknown>, docSnap.id);
+      if (rec) return toPublicMatch(rec);
+    }
+  } catch (err) {
+    console.warn('[clinic-patients-readonly] Direct chartId doc read fallback:', err);
+  }
+
+  // 2. Fallback to cached 19.976+ chart index
+  const cache = await getClinicIndex();
+  if (cache) {
+    const hit = cache.recordsByChartId.get(cleanId);
+    if (hit) return toPublicMatch(hit);
+  }
+
+  // 3. Secondary live query by numeric `chartId` field if doc ID differs
+  if (/^\d+$/.test(cleanId)) {
+    try {
+      const defaultDb = getDefaultClinicDbReadOnly();
+      const snap = await defaultDb
+        .collection('patients')
+        .where('chartId', '==', Number(cleanId))
+        .limit(1)
+        .get();
+      if (!snap.empty) {
+        const docSnap = snap.docs[0];
+        const rec = toIndexedRecord((docSnap.data() || {}) as Record<string, unknown>, docSnap.id);
+        if (rec) return toPublicMatch(rec);
+      }
+    } catch (err) {
+      console.warn('[clinic-patients-readonly] Numeric chartId query fallback:', err);
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Strictly READ-ONLY lookup of patient charts by canonicalized phone number.
+ * Searches the in-memory canonical phone index across `phone1` & `phone2` (handling multi-number
+ * fields and relative annotations), with a live `(default)/patients` query fallback for brand-new
+ * Serbian mobile numbers registered moments ago on Pult V2.
+ */
+export async function findClinicPatientsByPhoneReadOnly(phoneRaw: string): Promise<{
+  canonicalPhone: string;
+  matches: Array<{
+    chart: ClinicPatientPublicMatch;
+    annotation: string | null;
+    hasRelativeNote: boolean;
+    matchedRawPhone: string;
+  }>;
+}> {
+  const canonicalPhone = normalizeCanonicalPhone(phoneRaw || '');
+  if (!canonicalPhone) {
+    return { canonicalPhone: '', matches: [] };
+  }
+
+  const hitsByChartId = new Map<
+    string,
+    {
+      chart: ClinicPatientPublicMatch;
+      annotation: string | null;
+      hasRelativeNote: boolean;
+      matchedRawPhone: string;
+    }
+  >();
+
+  const cache = await getClinicIndex();
+  if (cache) {
+    const cachedEntries = cache.byCanonicalPhone.get(canonicalPhone) || [];
+    for (const entry of cachedEntries) {
+      const key = String(entry.rec.chartId);
+      const existing = hitsByChartId.get(key);
+      if (!existing) {
+        hitsByChartId.set(key, {
+          chart: toPublicMatch(entry.rec),
+          annotation: entry.annotation,
+          hasRelativeNote: entry.hasRelativeNote,
+          matchedRawPhone: entry.rawPhone,
+        });
+      } else if (entry.hasRelativeNote && !existing.hasRelativeNote) {
+        existing.hasRelativeNote = true;
+        existing.annotation = entry.annotation || existing.annotation;
+      }
+    }
+  }
+
+  // Fast read-only live fallback on `(default)/patients` if 0 cached hits for a Serbian mobile number
+  if (hitsByChartId.size === 0 && canonicalPhone.startsWith('3816')) {
+    try {
+      const defaultDb = getDefaultClinicDbReadOnly();
+      const domesticZero = '0' + canonicalPhone.slice(3);
+      const plusIntl = '+' + canonicalPhone;
+
+      const [domesticSnap, plusSnap] = await Promise.all([
+        defaultDb.collection('patients').where('phone1', '==', domesticZero).limit(5).get(),
+        defaultDb.collection('patients').where('phone1', '==', plusIntl).limit(5).get(),
+      ]);
+
+      for (const snap of [domesticSnap, plusSnap]) {
+        for (const docSnap of snap.docs) {
+          const rec = toIndexedRecord(
+            (docSnap.data() || {}) as Record<string, unknown>,
+            docSnap.id
+          );
+          if (!rec) continue;
+          const key = String(rec.chartId);
+          if (hitsByChartId.has(key)) continue;
+
+          const matchedParsed = rec.parsedPhones.find((pp) => pp.canonical === canonicalPhone);
+          hitsByChartId.set(key, {
+            chart: toPublicMatch(rec),
+            annotation: matchedParsed?.annotation ?? null,
+            hasRelativeNote: matchedParsed?.hasRelativeNote ?? false,
+            matchedRawPhone: matchedParsed?.raw || rec.phone1 || rec.phone,
+          });
+        }
+      }
+    } catch (err) {
+      console.warn('[clinic-patients-readonly] Live phone1 query fallback warning:', err);
+    }
+  }
+
+  const matches = Array.from(hitsByChartId.values()).sort(
+    (a, b) => Number(b.chart.chartId || 0) - Number(a.chart.chartId || 0)
+  );
+
+  return { canonicalPhone, matches };
 }
 
 /**
@@ -322,7 +571,7 @@ export async function findClinicPatientByEmailReadOnly(
 /**
  * Strictly READ-ONLY fuzzy cross-reference search across all 19.976 clinic charts.
  * Handles Serbian diacritics (č/ć/š/ž/đ), reversed name order ("Lovre Smiljana" vs "Smiljana Lovre"),
- * maiden names, email substrings, phone digits, and chart numbers.
+ * maiden names, email substrings, canonical & raw phone digits, and chart numbers.
  */
 export async function searchClinicPatientsReadOnly(params: {
   q?: string;
@@ -350,6 +599,7 @@ export async function searchClinicPatientsReadOnly(params: {
   const normQuery = normalizeSerbianText(combined);
   const queryTokens = normQuery.split(' ').filter((t) => t.length >= 2);
   const queryDigits = normalizePhoneDigits(combined);
+  const queryCanonicalPhone = normalizeCanonicalPhone(combined);
   const isChartLookup = /^#?\d{1,6}$/.test(combined.trim());
   const chartTarget = isChartLookup ? combined.trim().replace(/^#/, '') : '';
 
@@ -372,8 +622,13 @@ export async function searchClinicPatientsReadOnly(params: {
       score += 80;
     }
 
-    // Phone match
-    if (queryDigits.length >= 6 && rec.normPhones.some((p) => p.includes(queryDigits))) {
+    // Phone match (canonical E.164/domestic equivalence first, raw digit substring fallback)
+    if (
+      queryCanonicalPhone &&
+      rec.parsedPhones.some((pp) => pp.canonical === queryCanonicalPhone)
+    ) {
+      score += 170;
+    } else if (queryDigits.length >= 6 && rec.normPhones.some((p) => p.includes(queryDigits))) {
       score += 120;
     }
 

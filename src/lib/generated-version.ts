@@ -1,4 +1,4 @@
 // Auto-generated at build time by scripts/generate-version.mjs — do not edit manually.
-export const APP_VERSION = "2.8.1";
-export const APP_BUILD_ID = "20261211-0755-36981c8";
-export const APP_BUILT_AT = "2026-12-11T07:55:37.611Z";
+export const APP_VERSION = "2.9.0";
+export const APP_BUILD_ID = "20261215-1020-e0e9729";
+export const APP_BUILT_AT = "2026-12-15T10:20:21.868Z";
