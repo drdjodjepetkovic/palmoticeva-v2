@@ -25,8 +25,10 @@ import {
   buildCanonicalSharePayload,
   DEFAULT_CANONICAL_APP_URL,
   DEFAULT_GOOGLE_PLAY_URL,
+  DEFAULT_SHARE_IMAGE_PATH,
   isGooglePlayStoreLive,
   resolveCanonicalShareUrl,
+  shouldShareWithImageFile,
 } from '../src/lib/pwa/share-config.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -457,5 +459,35 @@ describe('share-config ("Preporuči prijateljici" & Google Play live flag)', () 
     assert.equal(postLaunch.text.includes(DEFAULT_GOOGLE_PLAY_URL), true);
     assert.equal(postLaunch.clipboardText.includes(DEFAULT_GOOGLE_PLAY_URL), true);
     assert.equal(postLaunch.clipboardText.includes('https://ginekologija.palmoticeva.com'), true);
+
+    // First URL in smartLinkShareText & clipboardText must be /preuzmi so WhatsApp renders our 1200x630 Google Play card
+    const firstUrlMatch = postLaunch.smartLinkShareText.match(/https?:\/\/\S+/);
+    assert.equal(firstUrlMatch?.[0], 'https://ginekologija.palmoticeva.com/preuzmi');
+    assert.equal(postLaunch.fileCaptionText.includes(DEFAULT_GOOGLE_PLAY_URL), true);
+    assert.equal(postLaunch.fileCaptionText.includes('https://ginekologija.palmoticeva.com'), true);
+  });
+
+  it('enables photo file+caption sharing strictly on Android and keeps share/OG images well under WhatsApp 600KB limit', () => {
+    assert.equal(
+      shouldShareWithImageFile(
+        'Mozilla/5.0 (Linux; Android 15; SM-S928B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36'
+      ),
+      true
+    );
+    assert.equal(
+      shouldShareWithImageFile(
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1'
+      ),
+      false
+    );
+    assert.equal(shouldShareWithImageFile('Mozilla/5.0 (Windows NT 10.0; Win64; x64)'), false);
+    assert.equal(shouldShareWithImageFile(''), false);
+
+    const sqImgPath = path.join(ROOT_DIR, 'public', DEFAULT_SHARE_IMAGE_PATH.replace(/^\//, ''));
+    const ogImgPath = path.join(ROOT_DIR, 'public', 'images', 'palm-plus-og-1200x630.jpg');
+    assert.equal(fs.existsSync(sqImgPath), true);
+    assert.equal(fs.existsSync(ogImgPath), true);
+    assert.equal(fs.statSync(sqImgPath).size < 300 * 1024, true, 'Square share JPG must stay under 300 KB');
+    assert.equal(fs.statSync(ogImgPath).size < 300 * 1024, true, 'OG 1200x630 JPG must stay under 300 KB');
   });
 });

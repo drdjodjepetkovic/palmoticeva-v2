@@ -1,6 +1,8 @@
 export const DEFAULT_CANONICAL_APP_URL = 'https://ginekologija.palmoticeva.com';
 export const DEFAULT_GOOGLE_PLAY_URL =
   'https://play.google.com/store/apps/details?id=com.palmoticeva.portal';
+export const DEFAULT_SHARE_IMAGE_PATH = '/images/palm-plus-share-1080x1080.jpg';
+export const DEFAULT_SHARE_IMAGE_FILENAME = 'palm-plus-ordinacija-palmoticeva.jpg';
 
 export function isGooglePlayStoreLive(
   envFlag: string | undefined = process.env.NEXT_PUBLIC_GOOGLE_PLAY_LIVE
@@ -8,6 +10,16 @@ export function isGooglePlayStoreLive(
   if (!envFlag) return false;
   const normalized = envFlag.trim().toLowerCase();
   return normalized === 'true' || normalized === '1' || normalized === 'yes';
+}
+
+/**
+ * Android Chrome & TWA reliably pass `{ files: [jpgFile], text: caption }` as Photo + Caption
+ * in WhatsApp, Viber, Telegram, and Messages. iOS Safari / iOS WhatsApp drops `text` whenever
+ * `files` is attached, so iOS devices use the smart `/preuzmi` Open Graph card share instead.
+ */
+export function shouldShareWithImageFile(userAgent: string | undefined | null): boolean {
+  if (!userAgent) return false;
+  return /Android/i.test(userAgent) && !/iPhone|iPad|iPod/i.test(userAgent);
 }
 
 export function resolveCanonicalShareUrl(
@@ -47,24 +59,31 @@ export interface CanonicalSharePayload {
   text: string;
   url: string;
   clipboardText: string;
+  /** Full caption (with direct Google Play & iPhone links) attached below the 1080x1080 photo on Android */
+  fileCaptionText: string;
+  /** Universal `/preuzmi` URL serving the 1200x630 Google Play OG card and redirecting Android -> Play Store */
+  smartLinkUrl: string;
+  /** Text payload for iOS / non-file share where `/preuzmi` is the FIRST URL so WhatsApp renders our OG card */
+  smartLinkShareText: string;
 }
 
 /**
  * Builds the "Preporuči prijateljici" Web Share & clipboard payload:
- * - Always shares the clean production URL (`https://ginekologija.palmoticeva.com`),
+ * - Always shares clean production URLs (`https://ginekologija.palmoticeva.com`),
  *   never leaking internal Cloud Run `.run.app`, `.hosted.app`, or `localhost` origins.
- * - Before Google Play launch (`googlePlayLive === false`), omits any Play Store URL
- *   so recipients never hit a 404 Play Store listing.
- * - Once Google Play is live (`googlePlayLive === true`), includes BOTH the Google Play
- *   link (for Android friends) and the canonical web/PWA URL (for iPhone & browser friends).
+ * - On Android (`shouldShareWithImageFile`), `fileCaptionText` pairs with the 1080x1080
+ *   square Google Play image attachment.
+ * - On iOS & clipboard fallback, `/preuzmi` appears as the FIRST URL so WhatsApp/Viber
+ *   always render our 1200x630 Google Play card (and tapping the card opens Play Store on Android).
  */
 export function buildCanonicalSharePayload(input: SharePayloadInput): CanonicalSharePayload {
   const url = resolveCanonicalShareUrl(input.canonicalUrl);
+  const smartLinkUrl = `${url}/preuzmi`;
   const playLive =
     typeof input.googlePlayLive === 'boolean'
       ? input.googlePlayLive
       : isGooglePlayStoreLive();
-  const playUrl = (input.googlePlayUrl?.trim() || DEFAULT_GOOGLE_PLAY_URL);
+  const playUrl = input.googlePlayUrl?.trim() || DEFAULT_GOOGLE_PLAY_URL;
 
   if (!playLive) {
     return {
@@ -72,17 +91,25 @@ export function buildCanonicalSharePayload(input: SharePayloadInput): CanonicalS
       text: input.baseText,
       url,
       clipboardText: `${input.baseText}\n${url}`,
+      fileCaptionText: `${input.baseText}\n\n${url}`,
+      smartLinkUrl: url,
+      smartLinkShareText: `${input.baseText}\n${url}`,
     };
   }
 
   const playPrefix = input.playStoreLabel?.trim() || 'Android (Google Play):';
   const webPrefix = input.webLabel?.trim() || 'iPhone / Web:';
   const enrichedText = `${input.baseText}\n\n${playPrefix} ${playUrl}\n${webPrefix}`;
+  const fileCaptionText = `${input.baseText}\n\n${playPrefix} ${playUrl}\n${webPrefix} ${url}`;
+  const smartLinkShareText = `${input.baseText}\n${smartLinkUrl}\n\n${playPrefix} ${playUrl}\n${webPrefix} ${url}`;
 
   return {
     title: input.title,
     text: enrichedText,
     url,
-    clipboardText: `${input.baseText}\n${playPrefix} ${playUrl}\n${webPrefix} ${url}`,
+    clipboardText: smartLinkShareText,
+    fileCaptionText,
+    smartLinkUrl,
+    smartLinkShareText,
   };
 }

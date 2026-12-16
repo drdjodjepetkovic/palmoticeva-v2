@@ -25,7 +25,13 @@ import {
 import { PapaReminderCard } from "@/components/profile/papa-reminder-card";
 import { EmailLinkSignIn } from "@/components/auth/email-link-signin";
 import { SmartAppInstallBanner } from "@/components/pwa/smart-app-install-banner";
-import { buildCanonicalSharePayload } from "@/lib/pwa/share-config";
+import {
+  buildCanonicalSharePayload,
+  DEFAULT_SHARE_IMAGE_FILENAME,
+  DEFAULT_SHARE_IMAGE_PATH,
+  isGooglePlayStoreLive,
+  shouldShareWithImageFile,
+} from "@/lib/pwa/share-config";
 import { useLanguage } from "@/context/language-context";
 import { useAuth } from "@/context/auth-context";
 import { db, isConfigured, logAnalyticsEvent, signInWithGoogle } from "@/lib/firebase/client";
@@ -449,6 +455,35 @@ const COPY: Record<LanguageCode, HomeCopy> = {
   },
 };
 
+let cachedShareImageFile: File | null = null;
+let shareImagePreloadPromise: Promise<File | null> | null = null;
+
+function preloadShareImageFile(): Promise<File | null> {
+  if (cachedShareImageFile) return Promise.resolve(cachedShareImageFile);
+  if (shareImagePreloadPromise) return shareImagePreloadPromise;
+  if (typeof window === "undefined" || typeof fetch !== "function" || typeof File === "undefined") {
+    return Promise.resolve(null);
+  }
+  shareImagePreloadPromise = fetch(DEFAULT_SHARE_IMAGE_PATH, { cache: "force-cache" })
+    .then(async (res) => {
+      if (!res.ok) return null;
+      const blob = await res.blob();
+      if (!blob || blob.size === 0) return null;
+      const file = new File([blob], DEFAULT_SHARE_IMAGE_FILENAME, {
+        type: blob.type || "image/jpeg",
+      });
+      cachedShareImageFile = file;
+      return file;
+    })
+    .catch(() => null)
+    .finally(() => {
+      if (!cachedShareImageFile) {
+        shareImagePreloadPromise = null;
+      }
+    });
+  return shareImagePreloadPromise;
+}
+
 function getBelgradeTimeInfo(): { hour: number; dayOfWeek: number } {
   try {
     const now = new Date();
@@ -630,6 +665,16 @@ function HomePageInternal() {
     }
   };
 
+  useEffect(() => {
+    if (typeof navigator === "undefined" || !shouldShareWithImageFile(navigator.userAgent)) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void preloadShareImageFile();
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   const handleShareApp = async () => {
     emit(UserEventType.BadgeUnlocked, { badgeKey: "ambassador" });
     const payload = buildCanonicalSharePayload({
@@ -639,13 +684,55 @@ function HomePageInternal() {
       webLabel: copy.shareWebLabel,
     });
     logAnalyticsEvent("app_shared", { language: lang });
-    if (navigator.share) {
+
+    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+      // Hybrid Android share: attach the 1080x1080 square Google Play card + caption with links
+      if (shouldShareWithImageFile(navigator.userAgent) && typeof navigator.canShare === "function") {
+        let imageFile = cachedShareImageFile;
+        if (!imageFile) {
+          imageFile = await Promise.race<File | null>([
+            preloadShareImageFile(),
+            new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 1200)),
+          ]);
+        }
+        if (imageFile) {
+          const fileShareData: ShareData = {
+            files: [imageFile],
+            title: payload.title,
+            text: payload.fileCaptionText,
+          };
+          let canShareWithFile = false;
+          try {
+            canShareWithFile = navigator.canShare(fileShareData);
+          } catch {
+            canShareWithFile = false;
+          }
+          if (canShareWithFile) {
+            try {
+              await navigator.share(fileShareData);
+              return;
+            } catch (err: any) {
+              if (err?.name === "AbortError") return;
+              // Fall through to smart link share if file+text share was rejected
+            }
+          }
+        }
+      }
+
+      // iPhone / non-file fallback: /preuzmi is the first URL so WhatsApp renders our 1200x630 Google Play OG card
       try {
-        await navigator.share({
-          title: payload.title,
-          text: payload.text,
-          url: payload.url,
-        });
+        if (isGooglePlayStoreLive()) {
+          await navigator.share({
+            title: payload.title,
+            text: payload.smartLinkShareText,
+          });
+        } else {
+          await navigator.share({
+            title: payload.title,
+            text: payload.text,
+            url: payload.url,
+          });
+        }
         return;
       } catch (err: any) {
         if (err?.name === "AbortError") return;

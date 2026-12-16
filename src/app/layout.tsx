@@ -36,10 +36,10 @@ const headlineFont = Roboto_Slab({
 
 const YEARS_OF_EXPERIENCE = getYearsOfExperience();
 const APP_NAME = "Palm +";
-const APP_TITLE = `Palm + | Portal i menstrualni kalendar — Ginekologija Palmotićeva`;
-const APP_DESCRIPTION = `Mobilna web aplikacija (PWA) za pacijentkinje Ginekološke ordinacije Palmotićeva u Beogradu (${YEARS_OF_EXPERIENCE} godina poverenja): menstrualni kalendar, PDF nalazi i brzo zakazivanje.`;
+const APP_TITLE = `Palm + · Ordinacija Palmotićeva — Kalendar ciklusa i nalazi`;
+const APP_DESCRIPTION = `Besplatna aplikacija Ginekološke ordinacije Palmotićeva u Beogradu (${YEARS_OF_EXPERIENCE} godina poverenja): pametni kalendar ciklusa bez reklama, PDF nalazi i brzo zakazivanje.`;
 const APP_URL = CLINIC_TRUTH.siteUrl;
-const OG_IMAGE_URL = "https://firebasestorage.googleapis.com/v0/b/palmoticeva-portal.firebasestorage.app/o/images%2Fpalmoticeva-cekaonica-mural.png?alt=media";
+const OG_IMAGE_URL = `${APP_URL}/images/palm-plus-og-1200x630.jpg`;
 
 // SEO Option 1: Declare this subdomain as the clinic's WebApplication (PWA),
 // attributing the MedicalClinic entity to the canonical main website https://www.palmoticeva.com.
@@ -155,6 +155,10 @@ function RootLayoutContent({ children }: { children: React.ReactNode }) {
         <meta property="og:title" content={APP_TITLE} />
         <meta property="og:description" content={APP_DESCRIPTION} />
         <meta property="og:image" content={OG_IMAGE_URL} />
+        <meta property="og:image:secure_url" content={OG_IMAGE_URL} />
+        <meta property="og:image:type" content="image/jpeg" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
 
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content={APP_TITLE} />
