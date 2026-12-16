@@ -43,6 +43,8 @@ env:
   # `(default)` baza je rezervisana isključivo za V2 prijemni pult (palmoticeva-evidencija.web.app).
   - variable: NEXT_PUBLIC_FIRESTORE_DB
     value: palm-plus
+  - variable: NEXT_PUBLIC_GOOGLE_PLAY_LIVE
+    value: 'true'
 run:
   # The command to build the application.
   # This is an optional field.
