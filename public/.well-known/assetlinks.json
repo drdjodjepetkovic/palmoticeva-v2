@@ -1,11 +1,27 @@
 [
   {
-    "relation": ["delegate_permission/common.handle_all_urls"],
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.palmoticeva.portal.preview",
+      "sha256_cert_fingerprints": [
+        "FC:A1:46:6D:95:0A:DA:4E:2A:5C:EF:87:29:91:89:C5:5C:BC:F5:F2:6D:F2:C1:20:F5:15:62:45:C7:87:5C:64"
+      ]
+    }
+  },
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
     "target": {
       "namespace": "android_app",
       "package_name": "com.palmoticeva.portal",
-      "sha256_cert_fingerprints":
-      ["YOUR_SHA256_CERT_FINGERPRINT_HERE"]
+      "sha256_cert_fingerprints": [
+        "8D:D0:06:E1:40:21:64:C0:F4:79:8B:6B:19:76:01:91:51:18:7A:A6:32:FC:88:81:80:69:A3:A2:3D:B9:9E:45",
+        "FC:A1:46:6D:95:0A:DA:4E:2A:5C:EF:87:29:91:89:C5:5C:BC:F5:F2:6D:F2:C1:20:F5:15:62:45:C7:87:5C:64"
+      ]
     }
   }
 ]

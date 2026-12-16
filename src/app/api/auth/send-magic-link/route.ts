@@ -7,6 +7,7 @@ import {
 } from '@/lib/email/results-mailer';
 import { normalizeEmail } from '@/lib/results/result-utils';
 import { checkRateLimit, extractClientIp } from '@/lib/auth/rate-limit';
+import { resolveAllowedMagicLinkOrigin } from '@/lib/auth/magic-link-origin';
 
 export const runtime = 'nodejs';
 
@@ -24,29 +25,13 @@ const DEFAULT_ORIGIN = (
   .replace(/\/+$/, '');
 
 function resolveAllowedOrigin(request: Request): string {
-  const candidateHeader = request.headers.get('origin') || '';
-  const candidates = [candidateHeader, request.url].filter(Boolean);
-
-  for (const raw of candidates) {
-    try {
-      const parsed = new URL(raw);
-      const host = parsed.hostname.toLowerCase();
-      const isAllowed =
-        host === 'ginekologija.palmoticeva.com' ||
-        host === 'palmoticeva-portal.web.app' ||
-        host === 'palmoticeva-portal.firebaseapp.com' ||
-        host.endsWith('.hosted.app') ||
-        host === 'localhost' ||
-        host === '127.0.0.1';
-      if (isAllowed && (parsed.protocol === 'https:' || host === 'localhost' || host === '127.0.0.1')) {
-        return parsed.origin.replace(/\/+$/, '');
-      }
-    } catch {
-      // ignore invalid URL
-    }
-  }
-
-  return DEFAULT_ORIGIN;
+  return resolveAllowedMagicLinkOrigin({
+    originHeader: request.headers.get('origin'),
+    forwardedHost: request.headers.get('x-forwarded-host') || request.headers.get('host'),
+    forwardedProto: request.headers.get('x-forwarded-proto'),
+    requestUrl: request.url,
+    defaultOrigin: DEFAULT_ORIGIN,
+  });
 }
 
 function sanitizeReturnTo(raw: unknown, lang: ResultsEmailLanguage): string {

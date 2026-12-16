@@ -40,6 +40,7 @@ import {
   BookOpenCheck,
   Check,
   CheckCircle2,
+  Flag,
   GraduationCap,
   HelpCircle,
   Lightbulb,
@@ -89,6 +90,10 @@ const REASON_META: Record<
   medical_limit: {
     label: 'Medicinsko ograničenje',
     className: 'bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-50',
+  },
+  user_reported: {
+    label: 'Prijava korisnice',
+    className: 'bg-purple-50 text-purple-800 border-purple-200 hover:bg-purple-50',
   },
 };
 
@@ -776,6 +781,8 @@ export default function AiFeedbackPage() {
                                     <ShieldAlert className="h-3 w-3 mr-1" />
                                   ) : item.reason === 'not_understood' ? (
                                     <HelpCircle className="h-3 w-3 mr-1" />
+                                  ) : item.reason === 'user_reported' ? (
+                                    <Flag className="h-3 w-3 mr-1" />
                                   ) : (
                                     <MessageSquareWarning className="h-3 w-3 mr-1" />
                                   )}
@@ -824,6 +831,19 @@ export default function AiFeedbackPage() {
                                 </p>
                               </div>
                             </div>
+
+                            {item.userComment && (
+                              <div className="mt-3 rounded-lg bg-purple-50/70 border border-purple-200/70 p-3">
+                                <div className="flex items-center gap-1.5 text-xs font-semibold text-purple-800 mb-1">
+                                  <Flag className="h-3.5 w-3.5" />
+                                  Komentar korisnice uz prijavu
+                                  {item.reportCategory ? ` (${item.reportCategory})` : ''}
+                                </div>
+                                <p className="text-sm text-slate-800 whitespace-pre-wrap">
+                                  {item.userComment}
+                                </p>
+                              </div>
+                            )}
 
                             {/* Saved doctor instruction preview (when resolved via instruction) */}
                             {item.adminInstruction && (

@@ -80,9 +80,10 @@ const jsonLd = {
 };
 
 function isIndexableAppPath(pathname: string | null): boolean {
+  if (process.env.NEXT_PUBLIC_IS_PREVIEW === 'true') return false;
   if (!pathname || pathname === '/') return true;
   const normalized = pathname.replace(/\/+$/, '') || '/';
-  return /^\/(se-lat|se|en|ru)(\/menstrual-calendar)?$/.test(normalized);
+  return /^\/(se-lat|se|en|ru)(\/(menstrual-calendar|privacy|delete-account))?$/.test(normalized);
 }
 
 function RootLayoutContent({ children }: { children: React.ReactNode }) {

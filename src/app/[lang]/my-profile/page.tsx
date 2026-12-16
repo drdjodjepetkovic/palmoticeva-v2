@@ -25,14 +25,19 @@ import {
   Droplets,
   Pill,
   Check,
+  RotateCcw,
+  Sparkles,
+  ExternalLink,
 } from 'lucide-react';
 import Link from 'next/link';
-import { isConfigured, db, signInWithGoogle } from '@/lib/firebase/client';
+import { isConfigured, db, signInWithGoogle, logAnalyticsEvent } from '@/lib/firebase/client';
 import { EmailLinkSignIn } from '@/components/auth/email-link-signin';
 import { LinkClinicEmailCard } from '@/components/auth/link-clinic-email-card';
+import { AccountDeletionCard } from '@/components/profile/account-deletion-card';
 import { useEventBus } from '@/context/event-bus-context';
 import { UserEventType } from '@/lib/events';
 import { usePwaInstall } from '@/hooks/use-pwa-install';
+import { SmartAppInstallBanner } from '@/components/pwa/smart-app-install-banner';
 import { useLanguage } from '@/context/language-context';
 import type { LanguageCode } from '@/types/content';
 import type { MedicalProfile } from '@/types/user';
@@ -87,6 +92,10 @@ const PROFILE_COPY: Record<
     primaryEmailBadge: string;
     primaryEmailHint: string;
     subtitle: string;
+    resetCalTitle: string;
+    resetCalBtn: string;
+    resetCalConfirmTitle: string;
+    resetCalConfirmDesc: string;
     dangerNote: string;
     errorTitle: string;
     verifyErrorFallback: string;
@@ -95,7 +104,11 @@ const PROFILE_COPY: Record<
     about: string;
     faq: string;
     articles: string;
+    privacy: string;
+    guide: string;
     installBtn: string;
+    playStoreBtn: string;
+    iosGuideBtn: string;
     guestTitle: string;
     guestDesc: string;
     guestBtn: string;
@@ -107,15 +120,23 @@ const PROFILE_COPY: Record<
     primaryEmailBadge: 'Verifikovan',
     primaryEmailHint: 'Primarni email za prijavu je zaštićen i ne može se menjati. Ako u ordinaciji koristite drugi email, povežite ga ispod.',
     subtitle: 'Upravljajte osnovnim podacima svog naloga.',
-    dangerNote: 'Ova akcija trajno briše sve unete menstrualne cikluse i simptome iz kalendara. Vaš korisnički nalog ostaje aktivan.',
+    resetCalTitle: 'Resetovanje menstrualnog kalendara',
+    resetCalBtn: 'Resetuj kalendar',
+    resetCalConfirmTitle: 'Resetovati samo menstrualni kalendar?',
+    resetCalConfirmDesc: 'Ovim se brišu svi uneti ciklusi i dnevni simptomi iz kalendara. Vaš Palm + nalog i svi PDF nalazi u sekciji Moji nalazi ostaju potpuno sačuvani.',
+    dangerNote: 'Ova opcija briše isključivo unete menstrualne cikluse i simptome iz kalendara. Vaš Palm + nalog i PDF nalazi ostaju sačuvani.',
     errorTitle: 'Greška',
     verifyErrorFallback: 'Došlo je do greške prilikom slanja zahteva.',
-    moreTitle: 'Više o ordinaciji',
+    moreTitle: 'Više o ordinaciji i aplikaciji',
     prep: 'Priprema za pregled (ček-liste)',
     about: 'O ordinaciji i lekarima',
     faq: 'Često postavljana pitanja (FAQ)',
     articles: 'Edukativni članci',
+    privacy: 'Politika privatnosti',
+    guide: 'Vizuelni vodič kroz Palm +',
     installBtn: 'Instaliraj Palm +',
+    playStoreBtn: 'Preuzmi sa Google Play-a',
+    iosGuideBtn: 'Dodaj Palm + na iPhone (vodič)',
     guestTitle: 'Prijavite se na svoj profil',
     guestDesc: 'Sačuvajte podatke za brže zakazivanje, pratite menstrualni kalendar i pristupite PDF nalazima.',
     guestBtn: 'Prijavi se Google nalogom',
@@ -126,15 +147,23 @@ const PROFILE_COPY: Record<
     primaryEmailBadge: 'Верификован',
     primaryEmailHint: 'Примарни емаил за пријаву је заштићен и не може се мењати. Ако у ординацији користите други емаил, повежите га испод.',
     subtitle: 'Управљајте основним подацима свог налога.',
-    dangerNote: 'Ова акција трајно брише све унете менструалне циклусе и симптоме из календара. Ваш кориснички налог остаје активан.',
+    resetCalTitle: 'Ресетовање менструалног календара',
+    resetCalBtn: 'Ресетуј календар',
+    resetCalConfirmTitle: 'Ресетовати само менструални календар?',
+    resetCalConfirmDesc: 'Овим се бришу сви унети циклуси и симптоми из календара. Ваш Palm + налог и ПДФ налази остају сачувани.',
+    dangerNote: 'Ова опција брише искључиво унете менструалне циклусе и симптоме из календара. Ваш Palm + налог и ПДФ налази остају сачувани.',
     errorTitle: 'Грешка',
     verifyErrorFallback: 'Дошло је до грешке приликом слања захтева.',
-    moreTitle: 'Више о ординацији',
+    moreTitle: 'Више о ординацији и апликацији',
     prep: 'Припрема за преглед (чек-листе)',
     about: 'О ординацији и лекарима',
     faq: 'Често постављана питања (FAQ)',
     articles: 'Едукативни чланци',
+    privacy: 'Политика приватности',
+    guide: 'Визуелни водич кроз Palm +',
     installBtn: 'Инсталирај Palm +',
+    playStoreBtn: 'Преузми са Google Play-а',
+    iosGuideBtn: 'Додај Palm + на iPhone (водич)',
     guestTitle: 'Пријавите се на свој профил',
     guestDesc: 'Сачувајте податке за брже заказивање, пратите менструални календар и приступите ПДФ налазима.',
     guestBtn: 'Пријави се Google налогом',
@@ -145,15 +174,23 @@ const PROFILE_COPY: Record<
     primaryEmailBadge: 'Verified',
     primaryEmailHint: 'Your primary sign-in email is protected and read-only. If you use a different email at the clinic, link it below.',
     subtitle: 'Manage your account details.',
-    dangerNote: 'This permanently deletes all logged menstrual cycles and calendar symptoms. Your account remains active.',
+    resetCalTitle: 'Reset Menstrual Calendar',
+    resetCalBtn: 'Reset calendar',
+    resetCalConfirmTitle: 'Reset your menstrual calendar only?',
+    resetCalConfirmDesc: 'This deletes logged menstrual cycles and daily symptoms from your calendar. Your Palm + account and PDF medical reports remain intact.',
+    dangerNote: 'This resets only your logged menstrual cycles and calendar symptoms. Your Palm + account and PDF reports remain preserved.',
     errorTitle: 'Error',
     verifyErrorFallback: 'Unable to send verification request.',
-    moreTitle: 'More about the clinic',
+    moreTitle: 'More about the clinic & app',
     prep: 'Exam preparation checklists',
     about: 'About our clinic & doctors',
     faq: 'Frequently Asked Questions',
     articles: 'Health Articles',
+    privacy: 'Privacy Policy',
+    guide: 'Palm + Visual Guide',
     installBtn: 'Install Palm +',
+    playStoreBtn: 'Get it on Google Play',
+    iosGuideBtn: 'Add Palm + to iPhone (guide)',
     guestTitle: 'Sign in to your profile',
     guestDesc: 'Save your details for faster booking, track your cycle calendar, and access PDF results.',
     guestBtn: 'Sign in with Google',
@@ -164,15 +201,23 @@ const PROFILE_COPY: Record<
     primaryEmailBadge: 'Подтвержден',
     primaryEmailHint: 'Основной email для входа защищен и доступен только для чтения. Если в клинике указан другой адрес, привяжите его ниже.',
     subtitle: 'Управляйте основными данными вашей учётной записи.',
-    dangerNote: 'Это действие навсегда удалит все записи цикла и симптомы из календаря. Ваш аккаунт останется активным.',
+    resetCalTitle: 'Сброс календаря цикла',
+    resetCalBtn: 'Сбросить календарь',
+    resetCalConfirmTitle: 'Сбросить только календарь цикла?',
+    resetCalConfirmDesc: 'Все записи цикла и симптомы будут удалены из календаря. Ваш аккаунт Palm + и PDF-анализы сохранятся.',
+    dangerNote: 'Это действие удаляет только записи цикла и симптомы из календаря. Ваш аккаунт Palm + и PDF-анализы остаются сохранными.',
     errorTitle: 'Ошибка',
     verifyErrorFallback: 'Не удалось отправить запрос на верификацию.',
-    moreTitle: 'Подробнее о клинике',
+    moreTitle: 'О клинике и приложении',
     prep: 'Подготовка к приему (чек-листы)',
     about: 'О клинике и врачах',
     faq: 'Частые вопросы (FAQ)',
     articles: 'Статьи о здоровье',
+    privacy: 'Политика конфиденциальности',
+    guide: 'Визуальный гид по Palm +',
     installBtn: 'Установить Palm +',
+    playStoreBtn: 'Скачать из Google Play',
+    iosGuideBtn: 'Добавить Palm + на iPhone',
     guestTitle: 'Войдите в свой профиль',
     guestDesc: 'Сохраните данные для быстрой записи, ведите календарь цикла и просматривайте PDF-анализы.',
     guestBtn: 'Войти через Google',
@@ -690,13 +735,17 @@ function MedicalProfileCard() {
 function MoreClinicCard({
   language,
   copy,
-  showInstall,
+  installMode,
+  playStoreUrl,
   onInstallClick,
+  onOpenGuide,
 }: {
   language: LanguageCode;
   copy: (typeof PROFILE_COPY)['se-lat'];
-  showInstall: boolean;
+  installMode: 'none' | 'play_store' | 'ios_guide' | 'pwa';
+  playStoreUrl: string;
   onInstallClick: () => void;
+  onOpenGuide: () => void;
 }) {
   return (
     <Card className="atelier-card border-0">
@@ -706,6 +755,17 @@ function MoreClinicCard({
         </CardTitle>
       </CardHeader>
       <CardContent className="divide-y divide-[#003561]/[0.07] pt-0">
+        <button
+          type="button"
+          onClick={onOpenGuide}
+          className="w-full py-3.5 flex items-center justify-between text-left text-sm font-medium text-[#003561] hover:text-[#007A82]"
+        >
+          <span className="flex items-center gap-3">
+            <Sparkles className="h-4 w-4 text-[#00A3AD]" />
+            {copy.guide}
+          </span>
+          <ChevronRight className="h-4 w-4 opacity-50" />
+        </button>
         <Link href={`/${language}/priprema`} className="py-3.5 flex items-center justify-between text-sm font-medium text-[#003561] hover:text-[#007A82] no-underline">
           <span className="flex items-center gap-3"><ClipboardCheck className="h-4 w-4 text-[#00A3AD]" />{copy.prep}</span>
           <ChevronRight className="h-4 w-4 opacity-50" />
@@ -722,11 +782,33 @@ function MoreClinicCard({
           <span className="flex items-center gap-3"><Newspaper className="h-4 w-4 text-[#00A3AD]" />{copy.articles}</span>
           <ChevronRight className="h-4 w-4 opacity-50" />
         </Link>
-        {showInstall && (
+        <Link href={`/${language}/privacy`} className="py-3.5 flex items-center justify-between text-sm font-medium text-[#003561] hover:text-[#007A82] no-underline">
+          <span className="flex items-center gap-3"><ShieldCheck className="h-4 w-4 text-[#00A3AD]" />{copy.privacy}</span>
+          <ChevronRight className="h-4 w-4 opacity-50" />
+        </Link>
+        {installMode === 'play_store' && (
           <div className="pt-4">
-            <Button type="button" variant="secondary" className="w-full" onClick={onInstallClick}>
+            <Button asChild variant="secondary" className="w-full font-semibold">
+              <a
+                href={playStoreUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() =>
+                  logAnalyticsEvent('google_play_download_clicked', { source: 'my_profile' })
+                }
+                className="no-underline"
+              >
+                <ExternalLink className="h-4 w-4 mr-2" />
+                {copy.playStoreBtn}
+              </a>
+            </Button>
+          </div>
+        )}
+        {(installMode === 'ios_guide' || installMode === 'pwa') && (
+          <div className="pt-4">
+            <Button type="button" variant="secondary" className="w-full font-semibold" onClick={onInstallClick}>
               <Download className="h-4 w-4 mr-2" />
-              {copy.installBtn}
+              {installMode === 'ios_guide' ? copy.iosGuideBtn : copy.installBtn}
             </Button>
           </div>
         )}
@@ -916,7 +998,7 @@ export default function MyProfilePage() {
   const { language } = useLanguage();
   const { toast } = useToast();
   const { emit } = useEventBus();
-  const { canInstall, isIOS, isStandalone } = usePwaInstall();
+  const { canInstall, isIOS, isAndroid, isStandalone, isInstalled, playStoreUrl } = usePwaInstall();
 
   const langKey: LanguageCode = language in PROFILE_COPY ? language : 'se-lat';
   const copy = PROFILE_COPY[langKey];
@@ -935,7 +1017,16 @@ export default function MyProfilePage() {
     }
   };
 
-  const showInstall = !isStandalone && (canInstall || isIOS);
+  const installMode: 'none' | 'play_store' | 'ios_guide' | 'pwa' =
+    isStandalone || isInstalled
+      ? 'none'
+      : isAndroid
+      ? 'none'
+      : isIOS
+      ? 'none'
+      : canInstall && Boolean(user)
+      ? 'pwa'
+      : 'none';
 
   const handleRequestVerification = async () => {
     if (!user) return;
@@ -1035,11 +1126,14 @@ export default function MyProfilePage() {
               <EmailLinkSignIn returnTo={`/${langKey}/my-profile`} />
             </CardContent>
           </Card>
+          <SmartAppInstallBanner mode="persistent" />
           <MoreClinicCard
             language={langKey}
             copy={copy}
-            showInstall={showInstall}
+            installMode={installMode}
+            playStoreUrl={playStoreUrl}
             onInstallClick={() => emit(UserEventType.PwaInstallPrompt)}
+            onOpenGuide={() => emit(UserEventType.WalkthroughStart)}
           />
           <AppVersionFooter />
         </div>
@@ -1097,45 +1191,57 @@ export default function MyProfilePage() {
               </Card>
             )}
 
+            <SmartAppInstallBanner mode="persistent" />
+
             <MoreClinicCard
               language={langKey}
               copy={copy}
-              showInstall={showInstall}
+              installMode={installMode}
+              playStoreUrl={playStoreUrl}
               onInstallClick={() => emit(UserEventType.PwaInstallPrompt)}
+              onOpenGuide={() => emit(UserEventType.WalkthroughStart)}
             />
 
-            <Card className="bg-destructive/5">
-              <CardHeader>
-                <CardTitle className="text-destructive text-lg">
-                  {T('data_management', 'Upravljanje podacima')}
+            <Card className="border border-amber-200/80 bg-amber-50/40 rounded-2xl">
+              <CardHeader className="pb-2">
+                <CardTitle className="font-headline text-base sm:text-lg font-bold text-[#003561] flex items-center gap-2">
+                  <RotateCcw className="h-4 w-4 text-amber-700 shrink-0" />
+                  <span>{copy.resetCalTitle}</span>
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
-                <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+                <p className="text-xs sm:text-sm text-[#42474f] leading-relaxed">
                   {copy.dangerNote}
                 </p>
                 <AlertDialog open={isDeleteAlertOpen} onOpenChange={setIsDeleteAlertOpen}>
                   <AlertDialogTrigger asChild>
-                    <Button className="w-full bg-destructive text-destructive-foreground hover:bg-destructive/90">
-                      {T('deleteAllData', 'Obriši sve moje podatke')}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="w-full rounded-xl border-amber-300 bg-white text-[#003561] hover:bg-amber-50 font-semibold min-h-[42px]"
+                    >
+                      <RotateCcw className="h-4 w-4 mr-2 text-amber-700" />
+                      {copy.resetCalBtn}
                     </Button>
                   </AlertDialogTrigger>
-                  <AlertDialogContent>
+                  <AlertDialogContent className="rounded-2xl">
                     <AlertDialogHeader>
-                      <AlertDialogTitle>{T('deleteAllDataConfirmTitle', 'Are you sure?')}</AlertDialogTitle>
-                      <AlertDialogDescription>{T('deleteAllDataConfirmDesc', 'This will permanently delete all your data.')}</AlertDialogDescription>
+                      <AlertDialogTitle>{copy.resetCalConfirmTitle}</AlertDialogTitle>
+                      <AlertDialogDescription>{copy.resetCalConfirmDesc}</AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>
-                      <AlertDialogCancel>{T('cancel', 'Cancel')}</AlertDialogCancel>
+                      <AlertDialogCancel autoFocus>{T('cancel', 'Otkaži')}</AlertDialogCancel>
                       <AlertDialogAction onClick={handleDeleteAllData} disabled={isDeleting}>
                         {isDeleting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                        {T('continue', 'Continue')}
+                        {copy.resetCalBtn}
                       </AlertDialogAction>
                     </AlertDialogFooter>
                   </AlertDialogContent>
                 </AlertDialog>
               </CardContent>
             </Card>
+
+            <AccountDeletionCard />
 
             <AppVersionFooter />
           </div>

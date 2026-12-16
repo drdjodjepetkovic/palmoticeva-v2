@@ -24,6 +24,8 @@ import {
 } from "lucide-react";
 import { PapaReminderCard } from "@/components/profile/papa-reminder-card";
 import { EmailLinkSignIn } from "@/components/auth/email-link-signin";
+import { SmartAppInstallBanner } from "@/components/pwa/smart-app-install-banner";
+import { buildCanonicalSharePayload } from "@/lib/pwa/share-config";
 import { useLanguage } from "@/context/language-context";
 import { useAuth } from "@/context/auth-context";
 import { db, isConfigured, logAnalyticsEvent, signInWithGoogle } from "@/lib/firebase/client";
@@ -57,6 +59,8 @@ type HomeCopy = {
   guestCardTitle: string;
   guestCardDesc: string;
   guestSignInBtn: string;
+  guestGuideBtn: string;
+  guestPrivacyNote: string;
   cardBecomePatient: string;
   cardBecomePatientDesc: string;
   cardCalendar: string;
@@ -105,6 +109,8 @@ type HomeCopy = {
   privilegesTitle: string;
   shareBtn: string;
   shareText: string;
+  sharePlayLabel: string;
+  shareWebLabel: string;
   shareCopied: string;
   errorTitle: string;
   tryAgainDesc: string;
@@ -131,6 +137,8 @@ const COPY: Record<LanguageCode, HomeCopy> = {
     guestCardDesc:
       "Prijavite se Google nalogom da biste pratili ciklus bez reklama, brže zakazivali preglede i pristupali PDF nalazima ordinacije.",
     guestSignInBtn: "Prijavi se Google nalogom",
+    guestGuideBtn: "Šta dobijam prijavom? (Vizuelni vodič)",
+    guestPrivacyNote: "Politika privatnosti i zaštita podataka",
     cardBecomePatient: "Postanite naš pacijent",
     cardBecomePatientDesc: "Zakažite prvi pregled",
     cardCalendar: "Pametni kalendar",
@@ -185,7 +193,9 @@ const COPY: Record<LanguageCode, HomeCopy> = {
     verifySentToast: "Zahtev za verifikaciju je uspešno poslat!",
     privilegesTitle: "Privilegije korisnica",
     shareBtn: "Preporuči prijateljici",
-    shareText: "Preporučujem ti aplikaciju Ginekološke ordinacije Palmotićeva (pametni kalendar, cenovnik i brzo zakazivanje).",
+    shareText: "Preporučujem ti Palm + aplikaciju Ginekološke ordinacije Palmotićeva — besplatan pametni kalendar ciklusa bez reklama, cenovnik i brzo zakazivanje.",
+    sharePlayLabel: "Android (Google Play):",
+    shareWebLabel: "iPhone i web:",
     shareCopied: "Link za Palm + aplikaciju je kopiran!",
     errorTitle: "Greška",
     tryAgainDesc: "Pokušajte ponovo.",
@@ -211,6 +221,8 @@ const COPY: Record<LanguageCode, HomeCopy> = {
     guestCardDesc:
       "Пријавите се Google налогом да бисте пратили циклус без реклама, брже заказивали прегледе и приступали ПДФ налазима.",
     guestSignInBtn: "Пријави се Google налогом",
+    guestGuideBtn: "Шта добијам пријавом? (Визуелни водич)",
+    guestPrivacyNote: "Политика приватности и заштита података",
     cardBecomePatient: "Постаните наш пацијент",
     cardBecomePatientDesc: "Закажите први преглед",
     cardCalendar: "Паметни календар",
@@ -265,7 +277,9 @@ const COPY: Record<LanguageCode, HomeCopy> = {
     verifySentToast: "Захтев за верификацију је успешно послат!",
     privilegesTitle: "Привилегије корисница",
     shareBtn: "Препоручи пријатељици",
-    shareText: "Препоручујем ти апликацију Гинеколошке ординације Палмотићева (паметни календар, ценовник и брзо заказивање).",
+    shareText: "Препоручујем ти Palm + апликацију Гинеколошке ординације Палмотићева — бесплатан паметни календар циклуса без реклама, ценовник и брзо заказивање.",
+    sharePlayLabel: "Android (Google Play):",
+    shareWebLabel: "iPhone и веб:",
     shareCopied: "Линк за Palm + апликацију је копиран!",
     errorTitle: "Грешка",
     tryAgainDesc: "Покушајте поново.",
@@ -291,6 +305,8 @@ const COPY: Record<LanguageCode, HomeCopy> = {
     guestCardDesc:
       "Sign in with Google to track your cycle ad-free, book visits faster, and view your clinic PDF reports.",
     guestSignInBtn: "Sign in with Google",
+    guestGuideBtn: "What signing in unlocks (Visual guide)",
+    guestPrivacyNote: "Privacy Policy & Data Protection",
     cardBecomePatient: "Become Our Patient",
     cardBecomePatientDesc: "Schedule your first visit",
     cardCalendar: "Smart Calendar",
@@ -339,7 +355,9 @@ const COPY: Record<LanguageCode, HomeCopy> = {
     verifySentToast: "Verification request sent!",
     privilegesTitle: "Patient Privileges",
     shareBtn: "Share with a Friend",
-    shareText: "I recommend the Palm + app from Palmotićeva Gynecology Clinic (smart cycle calendar, pricing, and quick booking).",
+    shareText: "I recommend the Palm + app from Palmotićeva Gynecology Clinic — 100% free ad-free cycle calendar, transparent pricing, and quick booking.",
+    sharePlayLabel: "Android (Google Play):",
+    shareWebLabel: "iPhone & Web:",
     shareCopied: "Palm + link copied to clipboard!",
     errorTitle: "Error",
     tryAgainDesc: "Please try again.",
@@ -365,6 +383,8 @@ const COPY: Record<LanguageCode, HomeCopy> = {
     guestCardDesc:
       "Войдите через Google, чтобы отслеживать цикл без рекламы, быстрее записываться и получать PDF-результаты.",
     guestSignInBtn: "Войти через Google",
+    guestGuideBtn: "Что открывает вход? (Визуальный гид)",
+    guestPrivacyNote: "Политика конфиденциальности",
     cardBecomePatient: "Стать пациентом",
     cardBecomePatientDesc: "Запишитесь на первый прием",
     cardCalendar: "Умный календарь",
@@ -413,7 +433,9 @@ const COPY: Record<LanguageCode, HomeCopy> = {
     verifySentToast: "Запрос на верификацию отправлен!",
     privilegesTitle: "Привилегии приложения",
     shareBtn: "Поделиться с подругой",
-    shareText: "Рекомендую приложение Palm + гинекологической клиники «Палмотичева» (умный календарь, цены и быстрая запись).",
+    shareText: "Рекомендую приложение Palm + гинекологической клиники «Палмотичева» — бесплатный календарь цикла без рекламы, прайс-лист и быстрая запись.",
+    sharePlayLabel: "Android (Google Play):",
+    shareWebLabel: "iPhone и веб:",
     shareCopied: "Ссылка на Palm + скопирована!",
     errorTitle: "Ошибка",
     tryAgainDesc: "Попробуйте снова.",
@@ -610,12 +632,19 @@ function HomePageInternal() {
 
   const handleShareApp = async () => {
     emit(UserEventType.BadgeUnlocked, { badgeKey: "ambassador" });
+    const payload = buildCanonicalSharePayload({
+      title: "Palm +: Ordinacija Palmotićeva",
+      baseText: copy.shareText,
+      playStoreLabel: copy.sharePlayLabel,
+      webLabel: copy.shareWebLabel,
+    });
+    logAnalyticsEvent("app_shared", { language: lang });
     if (navigator.share) {
       try {
         await navigator.share({
-          title: "Palm + · Ginekologija Palmotićeva",
-          text: copy.shareText,
-          url: window.location.origin,
+          title: payload.title,
+          text: payload.text,
+          url: payload.url,
         });
         return;
       } catch (err: any) {
@@ -623,7 +652,7 @@ function HomePageInternal() {
       }
     }
     try {
-      await navigator.clipboard.writeText(window.location.origin);
+      await navigator.clipboard.writeText(payload.clipboardText);
     } catch {
       // ignore clipboard errors
     }
@@ -687,7 +716,24 @@ function HomePageInternal() {
                   {copy.guestSignInBtn}
                   <ArrowRight className="h-4 w-4 ml-2" />
                 </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => emit(UserEventType.WalkthroughStart)}
+                  className="w-full h-10 bg-white/80 border-[#003561]/20 text-[#003561] hover:bg-white text-xs sm:text-sm font-semibold"
+                >
+                  <Sparkles className="h-4 w-4 mr-1.5 text-[#00A3AD]" />
+                  {copy.guestGuideBtn}
+                </Button>
                 <EmailLinkSignIn returnTo={`/${lang}/my-profile/results`} />
+                <div className="pt-1 text-center">
+                  <Link
+                    href={`/${language}/privacy`}
+                    className="text-[11px] font-medium text-[#4a5b6d] underline underline-offset-2 hover:text-[#003561]"
+                  >
+                    {copy.guestPrivacyNote}
+                  </Link>
+                </div>
               </CardContent>
             </Card>
 
@@ -1048,6 +1094,9 @@ function HomePageInternal() {
             {/* Tier 3: Annual PAPA Reminder Card */}
             {isVerified && <PapaReminderCard />}
 
+            {/* One-time dismissible install benefits card (clicking X hides it forever) */}
+            <SmartAppInstallBanner mode="once" />
+
             {/* Privileges (Share & Rate) */}
             <Card className="atelier-card border-0 bg-white">
               <CardContent className="p-4 sm:p-5 space-y-3">
@@ -1081,6 +1130,9 @@ function HomePageInternal() {
 
         {/* Clinic Quick Navigation & Call Card (All 3 Tiers, NO WhatsApp) */}
         <ClinicQuickCard copy={copy} />
+
+        {/* Permanent quiet install card below Navigation/Open card (disappears automatically once installed) */}
+        <SmartAppInstallBanner mode="home_footer" />
       </div>
     </div>
   );

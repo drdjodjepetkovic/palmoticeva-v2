@@ -24,7 +24,12 @@ import type { LanguageCode } from '@/types/content';
 import type { Notification } from '@/types/user';
 import { cn } from '@/lib/utils';
 import Link from 'next/link';
-import { db, isIosStandalonePwa, setupNotifications } from '@/lib/firebase/client';
+import {
+  db,
+  isIosStandalonePwa,
+  setupNotifications,
+  syncExistingGrantedNotifications,
+} from '@/lib/firebase/client';
 import {
   collection,
   doc,
@@ -433,10 +438,38 @@ export default function MyNotificationsPage() {
       (userProfile?.fcmToken === localDeviceToken ||
         (Array.isArray(userProfile?.fcmTokens) && userProfile.fcmTokens.includes(localDeviceToken)))
   );
+
+  // Auto-sync active FCM token when browser/OS permission is already 'granted'
+  useEffect(() => {
+    if (loading || !user || !userProfile || isIosNonStandalone) return;
+    if (notificationPermission !== 'granted' || hasLocalTokenRegistered) return;
+    let cancelled = false;
+    void syncExistingGrantedNotifications(
+      user,
+      userProfile.fcmTokens,
+      userProfile.fcmToken
+    ).then((token) => {
+      if (!cancelled && token) {
+        setLocalDeviceToken(token);
+        window.dispatchEvent(new Event(PUSH_TOKEN_UPDATED_EVENT));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    loading,
+    user,
+    userProfile,
+    isIosNonStandalone,
+    notificationPermission,
+    hasLocalTokenRegistered,
+  ]);
+
   const isActiveOnThisDevice =
     !isIosNonStandalone &&
     notificationPermission === 'granted' &&
-    hasLocalTokenRegistered;
+    (hasLocalTokenRegistered || Boolean(localDeviceToken));
   const hasTokenOnAnotherDevice =
     !isActiveOnThisDevice &&
     (Boolean(userProfile?.fcmToken) ||

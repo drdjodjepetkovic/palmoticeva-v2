@@ -1,36 +1,54 @@
 "use client";
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import { Check, RefreshCw } from 'lucide-react';
 import { APP_BUILD_ID, APP_VERSION } from '@/lib/generated-version';
 import { useLanguage } from '@/context/language-context';
 
-const COPY: Record<string, { upToDate: string; updating: string; checkTitle: string }> = {
+const COPY: Record<
+  string,
+  {
+    upToDate: string;
+    updating: string;
+    checkTitle: string;
+    privacy: string;
+    deleteAccount: string;
+  }
+> = {
   'se-lat': {
     upToDate: 'Najnovija verzija',
     updating: 'Ažuriranje...',
     checkTitle: 'Dodirnite za proveru nove verzije',
+    privacy: 'Politika privatnosti',
+    deleteAccount: 'Brisanje naloga',
   },
   se: {
     upToDate: 'Најновија верзија',
     updating: 'Ажурирање...',
     checkTitle: 'Додирните за проверу нове верзије',
+    privacy: 'Политика приватности',
+    deleteAccount: 'Брисање налога',
   },
   en: {
     upToDate: 'Up to date',
     updating: 'Updating...',
     checkTitle: 'Tap to check for updates',
+    privacy: 'Privacy Policy',
+    deleteAccount: 'Delete Account',
   },
   ru: {
     upToDate: 'Актуальная версия',
     updating: 'Обновление...',
     checkTitle: 'Нажмите, чтобы проверить обновления',
+    privacy: 'Конфиденциальность',
+    deleteAccount: 'Удаление аккаунта',
   },
 };
 
 /**
- * Subtle, unobtrusive app version stamp placed at the bottom of My Profile.
- * Tapping it manually checks `/api/version` and refreshes immediately if a newer deploy is live.
+ * Subtle, unobtrusive app version stamp & legal links placed at the bottom of My Profile.
+ * Tapping the version stamp manually checks `/api/version` and refreshes immediately if a newer deploy is live.
  */
 export function AppVersionFooter() {
   const { language } = useLanguage();
@@ -61,7 +79,22 @@ export function AppVersionFooter() {
   };
 
   return (
-    <div className="pt-3 pb-1 flex justify-center">
+    <div className="pt-3 pb-1 flex flex-col items-center gap-1.5">
+      <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-[#4a5b6d]/80">
+        <Link
+          href={`/${language}/privacy`}
+          className="hover:text-[#003561] underline underline-offset-2 transition-colors"
+        >
+          {copy.privacy}
+        </Link>
+        <span aria-hidden="true">·</span>
+        <Link
+          href={`/${language}/delete-account`}
+          className="hover:text-[#003561] underline underline-offset-2 transition-colors"
+        >
+          {copy.deleteAccount}
+        </Link>
+      </div>
       <button
         type="button"
         onClick={handleCheck}

@@ -7,7 +7,7 @@ import { FloatingMascotButton } from '@/components/ai/floating-mascot-button';
 import { VerifiedPushPrompt } from '@/components/notifications/verified-push-prompt';
 import { useAuth } from '@/hooks/use-auth';
 import { useEffect, useState } from 'react';
-import AppWalkthrough from '@/components/onboarding/app-walkthrough';
+import AppWalkthrough, { GuestOnboardingAutoTrigger } from '@/components/onboarding/app-walkthrough';
 
 export default function AppLayoutContent({ children }: { children: React.ReactNode }) {
   const { showWalkthrough } = useAuth();
@@ -19,6 +19,7 @@ export default function AppLayoutContent({ children }: { children: React.ReactNo
 
   return (
     <div className="relative flex min-h-[100dvh] flex-col bg-background">
+      {isClient && <GuestOnboardingAutoTrigger />}
       {isClient && showWalkthrough && <AppWalkthrough />}
       <Header />
       <MobileSubpageBackBar />

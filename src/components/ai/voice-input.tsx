@@ -60,55 +60,65 @@ const VOICE_COPY: Record<
 export function VoiceInput({ onTranscript, disabled }: VoiceInputProps) {
   const { language } = useLanguage();
   const { toast } = useToast();
+  const [isSupported, setIsSupported] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const recognitionRef = useRef<any>(null);
   const copy = VOICE_COPY[language] || VOICE_COPY['se-lat'];
 
   useEffect(() => {
     const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (SpeechRecognition) {
-      const recognition = new SpeechRecognition();
-      recognition.continuous = false;
-      recognition.lang =
-        language === 'se-lat' || language === 'se'
-          ? 'sr-RS'
-          : language === 'ru'
-          ? 'ru-RU'
-          : 'en-US';
-      recognition.interimResults = false;
-
-      recognition.onresult = (event: any) => {
-        const transcript = event.results[0][0].transcript;
-        onTranscript(transcript);
-        setIsListening(false);
-      };
-
-      recognition.onerror = (event: any) => {
-        if (event.error !== 'no-speech' && event.error !== 'aborted') {
-          console.error('Speech recognition error', event.error);
-          toast({
-            variant: 'destructive',
-            title: copy.errorTitle,
-            description: `${copy.errorPrefix} ${event.error}`,
-          });
-        }
-        setIsListening(false);
-      };
-
-      recognition.onend = () => {
-        setIsListening(false);
-      };
-
-      recognitionRef.current = recognition;
-      return () => {
-        try {
-          recognition.abort();
-        } catch {
-          // ignore
-        }
-      };
+    if (!SpeechRecognition) {
+      setIsSupported(false);
+      recognitionRef.current = null;
+      return;
     }
+
+    setIsSupported(true);
+    const recognition = new SpeechRecognition();
+    recognition.continuous = false;
+    recognition.lang =
+      language === 'se-lat' || language === 'se'
+        ? 'sr-RS'
+        : language === 'ru'
+        ? 'ru-RU'
+        : 'en-US';
+    recognition.interimResults = false;
+
+    recognition.onresult = (event: any) => {
+      const transcript = event.results[0][0].transcript;
+      onTranscript(transcript);
+      setIsListening(false);
+    };
+
+    recognition.onerror = (event: any) => {
+      if (event.error !== 'no-speech' && event.error !== 'aborted') {
+        console.error('Speech recognition error', event.error);
+        toast({
+          variant: 'destructive',
+          title: copy.errorTitle,
+          description: `${copy.errorPrefix} ${event.error}`,
+        });
+      }
+      setIsListening(false);
+    };
+
+    recognition.onend = () => {
+      setIsListening(false);
+    };
+
+    recognitionRef.current = recognition;
+    return () => {
+      try {
+        recognition.abort();
+      } catch {
+        // ignore
+      }
+    };
   }, [language, onTranscript, toast, copy.errorTitle, copy.errorPrefix]);
+
+  if (!isSupported) {
+    return null;
+  }
 
   const handleToggleListening = () => {
     if (!recognitionRef.current) return;

@@ -1,11 +1,12 @@
 "use client";
 
 import { usePwaInstall } from "@/hooks/use-pwa-install";
-import { Download } from "lucide-react";
+import { Download, ExternalLink } from "lucide-react";
 import { useEventBus } from "@/context/event-bus-context";
 import { UserEventType } from "@/lib/events";
 import { useEffect, useState, useRef, useCallback } from "react";
 import { useLanguage } from "@/context/language-context";
+import { useAuth } from "@/context/auth-context";
 import { logAnalyticsEvent } from "@/lib/firebase/client";
 import {
   AlertDialog,
@@ -18,8 +19,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 
-const DISMISS_KEY = 'pwa_install_dismissed_at';
-const DISMISS_DURATION = 14 * 24 * 60 * 60 * 1000; // 14 days — never pushy
+const DISMISS_KEY = "pwa_install_dismissed_at";
 const MIN_GRACE_MS = 60 * 1000; // Never pop up during the first 60s of a visit
 
 const COPY: Record<
@@ -28,6 +28,9 @@ const COPY: Record<
     title: string;
     desc: string;
     installBtn: string;
+    playTitle: string;
+    playDesc: string;
+    playBtn: string;
     laterBtn: string;
     closeBtn: string;
     iosTitle: string;
@@ -37,58 +40,89 @@ const COPY: Record<
     iosInAppHint: string;
   }
 > = {
-  'se-lat': {
-    title: 'Dodajte Palm + na početni ekran',
-    desc: 'Brži pristup kalendaru, nalazima i zakazivanju jednim dodirom — bez zauzimanja memorije telefona.',
-    installBtn: 'Instaliraj Palm +',
-    laterBtn: 'Možda kasnije',
-    closeBtn: 'Zatvori',
-    iosTitle: 'Instalirajte Palm + na iPhone',
-    iosDesc: 'Dodajte aplikaciju na početni ekran u dva brza koraka:',
-    iosStep1: 'Dodirnite ikonicu za deljenje (Share) na dnu Safari pregledača',
-    iosStep2: 'Izaberite opciju „Add to Home Screen“ (Dodaj na početni ekran)',
-    iosInAppHint: 'Napomena: ako ste otvorili link iz Vibera, Instagrama ili WhatsAppa, prvo dodirnite „Otvori u Safariju“ (Open in Safari), pa zatim Share → Add to Home Screen.',
+  "se-lat": {
+    title: "Dodajte Palm + na početni ekran",
+    desc: "Brži pristup kalendaru, nalazima i zakazivanju jednim dodirom — bez zauzimanja memorije telefona.",
+    installBtn: "Instaliraj Palm +",
+    playTitle: "Preuzmite Palm + aplikaciju sa Google Play-a",
+    playDesc:
+      "Kao prijavljena korisnica možete preuzeti zvaničnu Android aplikaciju „Palm +: Ordinacija Palmotićeva“ za puni ekran i push obaveštenja o nalazima i ciklusu.",
+    playBtn: "Preuzmi sa Google Play-a",
+    laterBtn: "Možda kasnije",
+    closeBtn: "Zatvori",
+    iosTitle: "Instalirajte Palm + na iPhone",
+    iosDesc: "Dodajte aplikaciju na početni ekran u dva brza koraka:",
+    iosStep1: "Dodirnite ikonicu za deljenje (Share) na dnu Safari pregledača",
+    iosStep2: "Izaberite opciju „Add to Home Screen“ (Dodaj na početni ekran)",
+    iosInAppHint:
+      "Napomena: ako ste otvorili link iz Vibera, Instagrama ili WhatsAppa, prvo dodirnite „Otvori u Safariju“ (Open in Safari), pa zatim Share → Add to Home Screen.",
   },
   se: {
-    title: 'Додајте Palm + на почетни екран',
-    desc: 'Бржи приступ календару, налазима и заказивању једним додиром — без заузимања меморије телефона.',
-    installBtn: 'Инсталирај Palm +',
-    laterBtn: 'Можда касније',
-    closeBtn: 'Затвори',
-    iosTitle: 'Инсталирајте Palm + на iPhone',
-    iosDesc: 'Додајте апликацију на почетни екран у два брза корака:',
-    iosStep1: 'Додирните иконицу за дељење (Share) на дну Safari прегледача',
-    iosStep2: 'Изаберите опцију „Add to Home Screen“ (Додај на почетни екран)',
-    iosInAppHint: 'Напомена: ако сте отворили линк из Вибера, Инстаграма или WhatsApp-а, прво изаберите „Open in Safari“, па затим Share → Add to Home Screen.',
+    title: "Додајте Palm + на почетни екран",
+    desc: "Бржи приступ календару, налазима и заказивању једним додиром — без заузимања меморије телефона.",
+    installBtn: "Инсталирај Palm +",
+    playTitle: "Преузмите Palm + апликацију са Google Play-а",
+    playDesc:
+      "Као пријављена корисница можете преузети званичну Android апликацију „Palm +: Ординација Палмотићева“ за рад преко целог екрана и обавештења о налазима.",
+    playBtn: "Преузми са Google Play-а",
+    laterBtn: "Можда касније",
+    closeBtn: "Затвори",
+    iosTitle: "Инсталирајте Palm + на iPhone",
+    iosDesc: "Додајте апликацију на почетни екран у два брза корака:",
+    iosStep1: "Додирните иконицу за дељење (Share) на дну Safari прегледача",
+    iosStep2: "Изаберите опцију „Add to Home Screen“ (Додај на почетни екран)",
+    iosInAppHint:
+      "Напомена: ако сте отворили линк из Вибера, Инстаграма или WhatsApp-а, прво изаберите „Open in Safari“, па затим Share → Add to Home Screen.",
   },
   en: {
-    title: 'Add Palm + to your Home Screen',
-    desc: 'One-tap access to your cycle calendar, results, and fast booking — lightweight and ad-free.',
-    installBtn: 'Install Palm +',
-    laterBtn: 'Maybe later',
-    closeBtn: 'Close',
-    iosTitle: 'Install Palm + on iPhone',
-    iosDesc: 'Add the app to your home screen in two quick steps:',
-    iosStep1: 'Tap the Share icon at the bottom of Safari',
+    title: "Add Palm + to your Home Screen",
+    desc: "One-tap access to your cycle calendar, results, and fast booking — lightweight and ad-free.",
+    installBtn: "Install Palm +",
+    playTitle: "Get Palm + on Google Play",
+    playDesc:
+      "Download the official 'Palm +: Ordinacija Palmotićeva' Android app for a full-screen experience and instant result & cycle notifications.",
+    playBtn: "Get it on Google Play",
+    laterBtn: "Maybe later",
+    closeBtn: "Close",
+    iosTitle: "Install Palm + on iPhone",
+    iosDesc: "Add the app to your home screen in two quick steps:",
+    iosStep1: "Tap the Share icon at the bottom of Safari",
     iosStep2: 'Scroll down and tap "Add to Home Screen"',
-    iosInAppHint: 'Note: if you opened this link inside Viber, Instagram, or WhatsApp, tap "Open in Safari" first, then Share → Add to Home Screen.',
+    iosInAppHint:
+      'Note: if you opened this link inside Viber, Instagram, or WhatsApp, tap "Open in Safari" first, then Share → Add to Home Screen.',
   },
   ru: {
-    title: 'Добавьте Palm + на главный экран',
-    desc: 'Быстрый доступ к календарю цикла, анализам и записи в одно касание.',
-    installBtn: 'Установить Palm +',
-    laterBtn: 'Позже',
-    closeBtn: 'Закрыть',
-    iosTitle: 'Установите Palm + на iPhone',
-    iosDesc: 'Добавьте приложение на главный экран за два шага:',
-    iosStep1: 'Нажмите значок «Поделиться» (Share) внизу Safari',
-    iosStep2: 'Выберите «На экран „Домой“» (Add to Home Screen)',
-    iosInAppHint: 'Примечание: если ссылка открыта внутри Viber, Instagram или WhatsApp, сначала выберите «Открыть в Safari», а затем Поделиться → На экран «Домой».',
+    title: "Добавьте Palm + на главный экран",
+    desc: "Быстрый доступ к календарю цикла, анализам и записи в одно касание.",
+    installBtn: "Установить Palm +",
+    playTitle: "Скачайте Palm + в Google Play",
+    playDesc:
+      "Установите официальное Android-приложение «Palm +: Ordinacija Palmotićeva» для полноэкранного режима и уведомлений об анализах и цикле.",
+    playBtn: "Скачать из Google Play",
+    laterBtn: "Позже",
+    closeBtn: "Закрыть",
+    iosTitle: "Установите Palm + на iPhone",
+    iosDesc: "Добавьте приложение на главный экран за два шага:",
+    iosStep1: "Нажмите значок «Поделиться» (Share) внизу Safari",
+    iosStep2: "Выберите «На экран „Домой“» (Add to Home Screen)",
+    iosInAppHint:
+      "Примечание: если ссылка открыта внутри Viber, Instagram или WhatsApp, сначала выберите «Открыть в Safari», а затем Поделиться → На экран «Домой».",
   },
 };
 
 export function PwaInstallToast() {
-  const { install, canInstall, isIOS, isIosInAppBrowser, isStandalone } = usePwaInstall();
+  const {
+    install,
+    canInstall,
+    isIOS,
+    isAndroid,
+    isIosInAppBrowser,
+    isStandalone,
+    isInstalled,
+    isGooglePlayLive,
+    playStoreUrl,
+  } = usePwaInstall();
+  const { user } = useAuth();
   const { on } = useEventBus();
   const { language } = useLanguage();
   const [isOpen, setIsOpen] = useState(false);
@@ -98,24 +132,25 @@ export function PwaInstallToast() {
   const cyclesLoggedCount = useRef(0);
   const promptedThisSessionRef = useRef(false);
 
-  const c = COPY[language] || COPY['se-lat'];
+  const c = COPY[language] || COPY["se-lat"];
+  const isLoggedIn = Boolean(user);
 
   const shouldShowAutomatically = useCallback(() => {
-    if (isStandalone) return false;
-    if (!canInstall && !isIOS) return false;
+    if (isStandalone || isInstalled || !isLoggedIn) return false;
+    if (!canInstall && !isIOS && !(isAndroid && isGooglePlayLive)) return false;
     if (promptedThisSessionRef.current) return false;
     if (Date.now() - openedAtRef.current < MIN_GRACE_MS) return false;
 
+    // One-time-only rule: once dismissed, NEVER auto-pop again (no 14-day recurring popup!)
     try {
-      const dismissedAt = localStorage.getItem(DISMISS_KEY);
-      if (dismissedAt && Date.now() - parseInt(dismissedAt, 10) < DISMISS_DURATION) {
+      if (localStorage.getItem(DISMISS_KEY)) {
         return false;
       }
     } catch {
       // ignore storage errors
     }
     return true;
-  }, [canInstall, isIOS, isStandalone]);
+  }, [canInstall, isAndroid, isGooglePlayLive, isIOS, isInstalled, isLoggedIn, isStandalone]);
 
   const triggerAutoPrompt = useCallback(() => {
     if (shouldShowAutomatically()) {
@@ -125,7 +160,6 @@ export function PwaInstallToast() {
   }, [shouldShowAutomatically]);
 
   useEffect(() => {
-    // Gentle engagement triggers ONLY (removed immediate 2s post-login popup)
     const unsubAi = on(UserEventType.AiQuestionAsked, () => {
       aiQuestionsCount.current += 1;
       if (aiQuestionsCount.current === 3) {
@@ -144,9 +178,13 @@ export function PwaInstallToast() {
       triggerAutoPrompt();
     });
 
-    // Explicit manual trigger (e.g. from "Instaliraj Palm +" button in Profile)
+    // Explicit manual trigger (e.g. from iOS guide or Profile button)
     const unsubManual = on(UserEventType.PwaInstallPrompt, () => {
-      if (!isStandalone && (canInstall || isIOS)) {
+      if (
+        !isStandalone &&
+        !isInstalled &&
+        (canInstall || isIOS || (isAndroid && isGooglePlayLive && isLoggedIn))
+      ) {
         setIsOpen(true);
       }
     });
@@ -157,12 +195,12 @@ export function PwaInstallToast() {
       unsubBooking();
       unsubManual();
     };
-  }, [on, canInstall, isIOS, isStandalone, triggerAutoPrompt]);
+  }, [on, canInstall, isAndroid, isGooglePlayLive, isIOS, isInstalled, isLoggedIn, isStandalone, triggerAutoPrompt]);
 
   const handleClose = () => {
     setIsOpen(false);
     try {
-      localStorage.setItem(DISMISS_KEY, Date.now().toString());
+      localStorage.setItem(DISMISS_KEY, "forever");
     } catch {
       // ignore
     }
@@ -171,8 +209,8 @@ export function PwaInstallToast() {
   const handleInstall = async () => {
     setIsOpen(false);
     const outcome = await install();
-    if (outcome === 'accepted') {
-      logAnalyticsEvent('pwa_install_accepted', { platform: 'android_or_desktop' });
+    if (outcome === "accepted") {
+      logAnalyticsEvent("pwa_install_accepted", { platform: "desktop" });
     } else {
       try {
         localStorage.setItem(DISMISS_KEY, Date.now().toString());
@@ -180,6 +218,12 @@ export function PwaInstallToast() {
         // ignore
       }
     }
+  };
+
+  const handleOpenPlayStore = () => {
+    setIsOpen(false);
+    logAnalyticsEvent("google_play_download_clicked", { source: "install_dialog" });
+    window.open(playStoreUrl, "_blank", "noopener,noreferrer");
   };
 
   const handleOpenChange = (nextOpen: boolean) => {
@@ -190,9 +234,9 @@ export function PwaInstallToast() {
     }
   };
 
-  if (!isOpen) return null;
+  if (!isOpen || isStandalone || isInstalled) return null;
 
-  if (isIOS && !isStandalone) {
+  if (isIOS) {
     return (
       <AlertDialog open={isOpen} onOpenChange={handleOpenChange}>
         <AlertDialogContent className="w-[calc(100vw-2rem)] max-w-md rounded-2xl">
@@ -224,7 +268,35 @@ export function PwaInstallToast() {
     );
   }
 
-  if (canInstall) {
+  if (isAndroid && isGooglePlayLive && isLoggedIn) {
+    return (
+      <AlertDialog open={isOpen} onOpenChange={handleOpenChange}>
+        <AlertDialogContent className="w-[calc(100vw-2rem)] max-w-md rounded-2xl">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2.5 font-headline text-[#003561]">
+              <img src="/images/mascot-idle.webp" alt="Palm +" className="h-8 w-8 rounded-full" />
+              <span>{c.playTitle}</span>
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-sm text-[#42474f]">
+              {c.playDesc}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={handleClose}>{c.laterBtn}</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleOpenPlayStore}
+              className="bg-[#003561] text-white hover:bg-[#004980]"
+            >
+              <ExternalLink className="h-4 w-4 mr-1.5" />
+              {c.playBtn}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    );
+  }
+
+  if (canInstall && isLoggedIn) {
     return (
       <AlertDialog open={isOpen} onOpenChange={handleOpenChange}>
         <AlertDialogContent className="w-[calc(100vw-2rem)] max-w-md rounded-2xl">
@@ -239,7 +311,10 @@ export function PwaInstallToast() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel onClick={handleClose}>{c.laterBtn}</AlertDialogCancel>
-            <AlertDialogAction onClick={handleInstall} className="bg-[#003561] text-white hover:bg-[#004980]">
+            <AlertDialogAction
+              onClick={handleInstall}
+              className="bg-[#003561] text-white hover:bg-[#004980]"
+            >
               <Download className="h-4 w-4 mr-1.5" />
               {c.installBtn}
             </AlertDialogAction>

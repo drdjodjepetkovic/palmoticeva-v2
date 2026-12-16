@@ -13,6 +13,7 @@ import { getFirestore, type Firestore, doc, getDoc, updateDoc } from "firebase/f
 import { getStorage, type FirebaseStorage } from "firebase/storage";
 import { getAnalytics, logEvent, type Analytics } from "firebase/analytics";
 import type { Messaging } from "firebase/messaging";
+import { ANDROID_TWA_SESSION_KEY, isAndroidTwa } from "@/lib/auth/twa-detect";
 
 // HARDCODED FIREBASE CONFIG - With env override for custom authDomain (iOS PWA first-party proxy)
 const firebaseConfig = {
@@ -98,6 +99,25 @@ async function initializeClientTelemetry() {
 }
 
 initializeClientTelemetry();
+// Eagerly lock Android TWA session (`android-app://` referrer or `?source=twa`) into sessionStorage on initial boot
+if (typeof window !== 'undefined') {
+  isAndroidTwa();
+}
+
+export { ANDROID_TWA_SESSION_KEY, isAndroidTwa };
+
+/**
+ * Detects whether the app is running inside any Standalone PWA or Android TWA container.
+ */
+export function isStandaloneApp(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (isAndroidTwa()) return true;
+  return (
+    window.matchMedia('(display-mode: standalone)').matches ||
+    window.matchMedia('(display-mode: fullscreen)').matches ||
+    Boolean((window.navigator as unknown as { standalone?: boolean }).standalone)
+  );
+}
 
 /**
  * Detects whether the app is running inside an iOS/iPadOS Home Screen (Standalone) PWA.
@@ -108,10 +128,7 @@ export function isIosStandalonePwa(): boolean {
   const isIos =
     /iphone|ipad|ipod/.test(ua) ||
     (ua.includes('macintosh') && (window.navigator.maxTouchPoints || 0) > 1);
-  const isStandalone =
-    window.matchMedia('(display-mode: standalone)').matches ||
-    Boolean((window.navigator as unknown as { standalone?: boolean }).standalone);
-  return isIos && isStandalone;
+  return isIos && isStandaloneApp();
 }
 
 export const AUTH_REDIRECT_PENDING_KEY = 'palm_auth_redirect_pending';
@@ -171,18 +188,19 @@ export function clearPendingAuthRedirect() {
 }
 
 /**
- * Unified Google Sign-In helper resilient to iOS Safari & iOS Standalone PWA.
+ * Unified Google Sign-In helper resilient to iOS Safari, iOS Standalone PWA, and Android TWA.
  * - When first-party auth proxy is active (`authDomain === window.location.hostname`),
- *   iOS Standalone PWA uses native same-origin `signInWithRedirect` (immune to Safari ITP).
- * - Before custom `authDomain` is enabled, uses `signInWithPopup` first (avoiding cross-origin
- *   ITP storage partitioning) and automatically falls back to redirect if popups are blocked.
+ *   Standalone PWA & Android TWA use native same-origin `signInWithRedirect` (immune to ITP & popup blocks).
+ * - When `authDomain` differs from current hostname (e.g. isolated preview Cloud Run service),
+ *   uses `signInWithPopup` first (avoiding cross-origin storage partitioning) and automatically
+ *   falls back to redirect if popups are blocked or unsupported.
  */
 export async function signInWithGoogle() {
   const isFirstPartyAuthDomain =
     typeof window !== 'undefined' &&
     firebaseConfig.authDomain.toLowerCase() === window.location.hostname.toLowerCase();
 
-  if (isIosStandalonePwa() && isFirstPartyAuthDomain) {
+  if ((isIosStandalonePwa() || isStandaloneApp()) && isFirstPartyAuthDomain) {
     markRedirectPending();
     await signInWithRedirect(auth, googleProvider);
     return null;
@@ -358,6 +376,54 @@ export const setupNotifications = async (user: User): Promise<NotificationSetupR
   } catch (error: any) {
     console.error('Error during notification setup:', error);
     return { success: false, reason: 'error', error: error?.message || 'Unknown error' };
+  }
+};
+
+/**
+ * Silently syncs the active FCM token into Firestore `users/{uid}` and `localStorage`
+ * when browser/OS notification permission is ALREADY `'granted'`, without prompting the user
+ * or tearing down existing PushSubscriptions.
+ */
+export const syncExistingGrantedNotifications = async (
+  user: User,
+  existingProfileTokens?: string[] | null,
+  existingPrimaryToken?: string | null
+): Promise<string | null> => {
+  if (typeof window === 'undefined' || !('Notification' in window)) return null;
+  if (Notification.permission !== 'granted') return null;
+  if (!isSupported() || !isConfigured()) return null;
+
+  try {
+    const { token } = await getFCMTokenDetailed(false);
+    if (!token) return null;
+
+    try {
+      localStorage.setItem('palm_last_fcm_token', token);
+    } catch {
+      // ignore storage errors
+    }
+
+    const alreadyInProfile =
+      existingPrimaryToken === token &&
+      Array.isArray(existingProfileTokens) &&
+      existingProfileTokens.includes(token);
+
+    if (!alreadyInProfile) {
+      const userDocRef = doc(db, 'users', user.uid);
+      const baseList = Array.isArray(existingProfileTokens)
+        ? existingProfileTokens.filter((t): t is string => typeof t === 'string' && t.length > 0 && t !== token)
+        : [];
+      const nextTokens = [...baseList, token].slice(-10);
+      await updateDoc(userDocRef, {
+        fcmToken: token,
+        fcmTokens: nextTokens,
+      });
+    }
+
+    return token;
+  } catch (err) {
+    console.warn('Silent FCM token sync skipped:', err);
+    return null;
   }
 };
 

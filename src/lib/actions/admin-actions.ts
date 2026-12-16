@@ -17,6 +17,12 @@ import {
   type ResultCategoryKey,
 } from '@/lib/results/result-utils';
 import { claimPendingResultsForEmails } from '@/lib/results/claim-pending';
+import {
+  collectVerifiedDeletionEmails,
+  evaluatePreverifiedCleanup,
+  isPlayReviewerDemoAccount,
+  isProtectedStaffAccount,
+} from '@/lib/auth/account-deletion-guard';
 import type { UserProfile, Cycle, DailyEvent, Notification } from '@/types/user';
 import type { LanguageCode } from '@/types/content';
 import { type Article, type ArticlesContent } from '@/lib/data/content/articles';
@@ -502,6 +508,31 @@ export async function deleteUser(
     }
 
     const userDocRef = dbAdmin.collection('users').doc(userId);
+    const [targetSnap, targetAuth] = await Promise.all([
+      userDocRef.get(),
+      authAdmin.getUser(userId).catch(() => null),
+    ]);
+    const targetData = targetSnap.exists ? (targetSnap.data() as Record<string, unknown>) : {};
+    const targetEmails: string[] = [
+      typeof targetAuth?.email === 'string' ? targetAuth.email : '',
+      typeof targetData.email === 'string' ? targetData.email : '',
+      ...(Array.isArray(targetData.linkedEmails)
+        ? targetData.linkedEmails.filter((e): e is string => typeof e === 'string')
+        : []),
+    ];
+    if (
+      isProtectedStaffAccount({
+        role: typeof targetData.role === 'string' ? targetData.role : null,
+        emails: targetEmails,
+      }) ||
+      isPlayReviewerDemoAccount(targetEmails)
+    ) {
+      return {
+        success: false,
+        error: 'Službeni, administratorski i Google Play demo nalozi su zaštićeni od brisanja u admin panelu.',
+      };
+    }
+
     const refsToDelete: FirebaseFirestore.DocumentReference[] = [];
 
     const collectionsToDelete = ['cycleData', 'dailyEvents', 'notifications', 'resultNotes'];
@@ -512,12 +543,38 @@ export async function deleteUser(
       });
     }
     refsToDelete.push(dbAdmin.collection('email_link_challenges').doc(userId));
-    // Also purge user-linked AI logs so deleted users' health questions do not linger
-    try {
-      const aiLogsSnap = await dbAdmin.collection('ai_logs').where('userId', '==', userId).get();
-      aiLogsSnap.docs.forEach((docSnap) => refsToDelete.push(docSnap.ref));
-    } catch (aiErr) {
-      console.warn('Could not query ai_logs for user deletion:', aiErr);
+    // Also purge user-linked AI logs, conversations, and feedback items
+    for (const aiCol of ['ai_logs', 'ai_conversations', 'ai_feedback'] as const) {
+      try {
+        const aiSnap = await dbAdmin.collection(aiCol).where('userId', '==', userId).get();
+        aiSnap.docs.forEach((docSnap) => refsToDelete.push(docSnap.ref));
+      } catch (aiErr) {
+        console.warn(`Could not query ${aiCol} for user deletion:`, aiErr);
+      }
+    }
+    const verifiedOwnedEmails = collectVerifiedDeletionEmails({
+      authEmail: targetAuth?.email,
+      authEmailVerified: targetAuth?.emailVerified,
+      providers: targetAuth?.providerData,
+      linkedEmails: targetData.linkedEmails,
+    });
+    const pendingStoragePathsToDelete = new Set<string>();
+    for (const em of verifiedOwnedEmails) {
+      try {
+        const preSnap = await dbAdmin.collection('preverified_emails').doc(em).get();
+        if (preSnap.exists) {
+          const cleanup = evaluatePreverifiedCleanup(
+            preSnap.data() as Record<string, unknown>,
+            userId
+          );
+          if (cleanup.shouldDeleteDoc) {
+            refsToDelete.push(preSnap.ref);
+            cleanup.pendingStoragePaths.forEach((sp) => pendingStoragePathsToDelete.add(sp));
+          }
+        }
+      } catch (preErr) {
+        console.warn(`Could not inspect preverified_emails/${em} during user deletion:`, preErr);
+      }
     }
     refsToDelete.push(userDocRef);
 
@@ -530,13 +587,19 @@ export async function deleteUser(
       await batch.commit();
     }
 
-    // Delete private medical PDFs in Firebase Storage under files/{userId}/
+    // Delete private medical PDFs in Firebase Storage under files/{userId}/ and staged pending_results/
+    const bucket = storageAdmin.bucket('palmoticeva-portal.firebasestorage.app');
     try {
-      await storageAdmin
-        .bucket('palmoticeva-portal.firebasestorage.app')
-        .deleteFiles({ prefix: `files/${userId}/`, force: true });
+      await bucket.deleteFiles({ prefix: `files/${userId}/`, force: true });
     } catch (storageErr) {
       console.warn(`Could not delete Storage files for user ${userId}:`, storageErr);
+    }
+    for (const pendingPath of pendingStoragePathsToDelete) {
+      try {
+        await bucket.file(pendingPath).delete({ ignoreNotFound: true });
+      } catch (pendingErr) {
+        console.warn(`Could not delete staged pending file ${pendingPath}:`, pendingErr);
+      }
     }
 
     // Delete Firebase Auth account so the user cannot silently re-authenticate into stale resources

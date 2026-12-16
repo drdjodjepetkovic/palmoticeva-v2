@@ -8,7 +8,9 @@ import { useLanguage } from '@/context/language-context';
 
 const RELOADED_BUILD_KEY = 'palm_reloaded_for_build';
 const CHUNK_RELOAD_TS_KEY = 'palm_chunk_reload_ts';
-const CHECK_THROTTLE_MS = 60_000; // At most once per 60s
+const CHECK_THROTTLE_MS = 20_000; // At most once per 20s for passive route checks
+const INITIAL_MOUNT_CHECK_DELAY_MS = 1_800; // Check right after launch so installed TWA/PWA updates immediately
+const RESUME_FORCE_THRESHOLD_MS = 5_000; // Force check when returning to app after >= 5s in background
 const POLL_INTERVAL_MS = 15 * 60_000; // Every 15 min while visible
 
 const COPY: Record<string, { message: string; button: string; close: string }> = {
@@ -38,7 +40,7 @@ function isUserActivelyEditingOrInDialog(): boolean {
   if (typeof document === 'undefined') return false;
 
   // Do not interrupt while a modal/dialog is open
-  if (document.querySelector('[role="dialog"], [role="alertdialog"]')) {
+  if (document.querySelector('dialog[open], [role="dialog"], [role="alertdialog"]')) {
     return true;
   }
 
@@ -98,7 +100,7 @@ export function AppVersionWatcher() {
   const [pendingBuildId, setPendingBuildId] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState(false);
 
-  const lastCheckedRef = useRef<number>(Date.now());
+  const lastCheckedRef = useRef<number>(0);
   const hiddenAtRef = useRef<number>(0);
   const inFlightRef = useRef<boolean>(false);
   const pendingBuildRef = useRef<string | null>(null);
@@ -154,14 +156,21 @@ export function AppVersionWatcher() {
     }
   }, []);
 
-  // Register self-cleaning /sw.js once on mount so legacy precaches stay cleared
+  // Register self-cleaning /sw.js once on mount and run an immediate post-mount version check
+  // so installed Android TWA / iOS Home Screen apps pull fresh deployments within ~2s of opening.
   useEffect(() => {
-    if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
-    navigator.serviceWorker
-      .register('/sw.js', { updateViaCache: 'none' })
-      .then((reg) => reg.update().catch(() => {}))
-      .catch(() => {});
-  }, []);
+    if (typeof window === 'undefined') return;
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker
+        .register('/sw.js', { updateViaCache: 'none' })
+        .then((reg) => reg.update().catch(() => {}))
+        .catch(() => {});
+    }
+    const initialTimer = window.setTimeout(() => {
+      void checkForUpdate(true);
+    }, INITIAL_MOUNT_CHECK_DELAY_MS);
+    return () => window.clearTimeout(initialTimer);
+  }, [checkForUpdate]);
 
   // Check on resume from background, iOS bfcache restore, and gentle 15-min interval
   useEffect(() => {
@@ -172,7 +181,8 @@ export function AppVersionWatcher() {
         hiddenAtRef.current = Date.now();
       } else if (document.visibilityState === 'visible') {
         const wasHiddenLongEnough =
-          hiddenAtRef.current > 0 && Date.now() - hiddenAtRef.current >= 15_000;
+          hiddenAtRef.current === 0 ||
+          Date.now() - hiddenAtRef.current >= RESUME_FORCE_THRESHOLD_MS;
         void checkForUpdate(wasHiddenLongEnough);
       }
     };

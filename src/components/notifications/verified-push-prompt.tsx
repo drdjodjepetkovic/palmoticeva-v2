@@ -17,6 +17,7 @@ import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
 import {
   setupNotifications,
+  syncExistingGrantedNotifications,
   isIosStandalonePwa,
   logAnalyticsEvent,
 } from '@/lib/firebase/client';
@@ -183,10 +184,12 @@ function readLocalFcmToken(): string | null {
   }
 }
 
-function isDismissedWithin(storageKey: string, durationMs: number): boolean {
+function isDismissedPermanentlyOrWithin(storageKey: string, durationMs?: number): boolean {
   try {
     const raw = localStorage.getItem(storageKey);
     if (!raw) return false;
+    if (raw === 'forever' || raw === '1') return true;
+    if (typeof durationMs !== 'number') return true;
     const ts = parseInt(raw, 10);
     return Number.isFinite(ts) && Date.now() - ts < durationMs;
   } catch {
@@ -207,7 +210,7 @@ function isPushActiveOnThisDevice(profile: UserProfile | null): boolean {
 
 function hasOpenModalDialog(): boolean {
   if (typeof document === 'undefined') return false;
-  return Boolean(document.querySelector('[role="dialog"], [role="alertdialog"]'));
+  return Boolean(document.querySelector('dialog[open], [role="dialog"], [role="alertdialog"]'));
 }
 
 export function VerifiedPushPrompt() {
@@ -234,6 +237,8 @@ export function VerifiedPushPrompt() {
   const laterStorageKey = user?.uid ? `palm_verified_push_later_${user.uid}` : '';
   const deniedStorageKey = user?.uid ? `palm_verified_push_denied_${user.uid}` : '';
 
+  const silentSyncAttemptedRef = useRef<string | null>(null);
+
   const evaluatePromptMode = useCallback((): PromptMode => {
     if (typeof window === 'undefined') return 'none';
     if (loading || !user || !userProfile || !isEligibleRole) return 'none';
@@ -241,7 +246,7 @@ export function VerifiedPushPrompt() {
 
     const isIos = detectIsIosDevice();
     if (isIos && !isIosStandalonePwa()) {
-      if (isDismissedWithin(laterStorageKey, LATER_DISMISS_MS)) return 'none';
+      if (isDismissedPermanentlyOrWithin(laterStorageKey)) return 'none';
       return 'ios-browser';
     }
 
@@ -249,8 +254,14 @@ export function VerifiedPushPrompt() {
       return 'none';
     }
 
+    // BUG FIX: When OS/browser permission is ALREADY 'granted', NEVER nag the user with
+    // "Uključite obaveštenja za nove nalaze" — silently ensure the FCM token is synced instead!
+    if (Notification.permission === 'granted') {
+      return 'none';
+    }
+
     if (Notification.permission === 'denied') {
-      if (isDismissedWithin(deniedStorageKey, DENIED_DISMISS_MS)) return 'none';
+      if (isDismissedPermanentlyOrWithin(deniedStorageKey, DENIED_DISMISS_MS)) return 'none';
       return 'denied';
     }
 
@@ -258,7 +269,7 @@ export function VerifiedPushPrompt() {
       return 'none';
     }
 
-    if (isDismissedWithin(laterStorageKey, LATER_DISMISS_MS)) {
+    if (isDismissedPermanentlyOrWithin(laterStorageKey)) {
       return 'none';
     }
 
@@ -274,6 +285,26 @@ export function VerifiedPushPrompt() {
     laterStorageKey,
     deniedStorageKey,
   ]);
+
+  // Silent background FCM token sync whenever permission is already 'granted'
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    if (loading || !user || !userProfile || !isEligibleRole) return;
+    if (Notification.permission !== 'granted') return;
+    if (isPushActiveOnThisDevice(userProfile)) return;
+    if (silentSyncAttemptedRef.current === user.uid) return;
+
+    silentSyncAttemptedRef.current = user.uid;
+    void syncExistingGrantedNotifications(
+      user,
+      userProfile.fcmTokens,
+      userProfile.fcmToken
+    ).then((token) => {
+      if (token) {
+        window.dispatchEvent(new Event(PUSH_TOKEN_UPDATED_EVENT));
+      }
+    });
+  }, [loading, user, userProfile, isEligibleRole, syncTick]);
 
   useEffect(() => {
     setJustEnabled(false);
@@ -342,7 +373,7 @@ export function VerifiedPushPrompt() {
     setMode('none');
     try {
       if (laterStorageKey) {
-        localStorage.setItem(laterStorageKey, Date.now().toString());
+        localStorage.setItem(laterStorageKey, 'forever');
       }
     } catch {
       // ignore storage errors

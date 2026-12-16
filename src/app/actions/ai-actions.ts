@@ -10,6 +10,10 @@ import { authAdmin, dbAdmin, FieldValue } from '@/lib/firebase/admin';
 import { verifyIdTokenOptional } from '@/lib/auth/server-auth';
 import { CLINIC_TRUTH } from '@/lib/data/clinic-truth';
 import { parseCyclesSafe, toBelgradeDateKey } from '@/lib/cycle-utils';
+import {
+    validateAiReportPayload,
+    type ReportAiResponseInput,
+} from '@/lib/ai/report-validation';
 
 const PRIMARY_MODEL = process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite';
 const MODEL_CANDIDATES = Array.from(
@@ -824,6 +828,80 @@ The JSON object must have the following structure:
         return {
             answer: fallbackErrors[safeLang] || fallbackErrors['se-lat'],
             followUpQuestions: undefined,
+        };
+    }
+}
+
+/**
+ * Records an in-app user report against an AI assistant response (`ai_feedback` with `reason: 'user_reported'`).
+ * Required by Google Play AI-Generated Content Policy so users can flag inaccurate or inappropriate AI output in-app.
+ */
+export async function reportAiResponse(
+    input: ReportAiResponseInput
+): Promise<{ success: boolean; error?: string }> {
+    const validated = validateAiReportPayload(input);
+    if (!validated.ok) {
+        return { success: false, error: validated.error };
+    }
+
+    const { question, aiResponse, language, category, comment, conversationId, idToken } =
+        validated.data;
+
+    try {
+        const verifiedUid = await verifyIdTokenOptional(idToken);
+        const rateKey = verifiedUid ? `report:uid:${verifiedUid}` : 'report:anon:global';
+        const rateMax = verifiedUid ? 15 : 40;
+
+        if (isAiRateLimited(rateKey, rateMax)) {
+            return {
+                success: false,
+                error: 'Previše prijava u kratkom roku. Pokušajte ponovo kasnije.',
+            };
+        }
+
+        let userEmail: string | null = null;
+        let userName: string | null = null;
+        if (verifiedUid) {
+            const [userSnap, authUser] = await Promise.all([
+                dbAdmin.collection('users').doc(verifiedUid).get().catch(() => null),
+                authAdmin.getUser(verifiedUid).catch(() => null),
+            ]);
+            const userData = userSnap?.exists
+                ? (userSnap.data() as Record<string, unknown>)
+                : undefined;
+            userEmail =
+                (typeof userData?.email === 'string' && userData.email.trim()) ||
+                (typeof authUser?.email === 'string' && authUser.email.trim()) ||
+                null;
+            userName =
+                (typeof userData?.displayName === 'string' && userData.displayName.trim()) ||
+                (typeof authUser?.displayName === 'string' && authUser.displayName.trim()) ||
+                null;
+        }
+
+        await dbAdmin.collection('ai_feedback').add({
+            status: 'open',
+            resolved: false,
+            reason: 'user_reported',
+            triggeredBy: 'user_report',
+            reportCategory: category,
+            userComment: comment && comment.length > 0 ? comment : null,
+            userMessage: question || '(Bez prethodnog pitanja)',
+            aiResponse: aiResponse.slice(0, 8000),
+            language,
+            userId: verifiedUid || 'anonymous',
+            userEmail,
+            userName,
+            conversationId: conversationId || null,
+            createdAt: FieldValue.serverTimestamp(),
+        });
+
+        return { success: true };
+    } catch (error: unknown) {
+        console.error('[reportAiResponse] Failed to store AI user report:', error);
+        return {
+            success: false,
+            error: 'Trenutno nije moguće poslati prijavu. Pokušajte ponovo.',
         };
     }
 }

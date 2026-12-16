@@ -1,12 +1,13 @@
 
 "use client";
 
-import { runConversationalAgentV2 } from '@/app/actions/ai-actions';
+import { reportAiResponse, runConversationalAgentV2 } from '@/app/actions/ai-actions';
 import type { ConversationalAgentInput, ConversationalAgentOutput, HistoryItem } from '@/types/ai-types';
+import type { AiReportCategory } from '@/lib/ai/report-validation';
 import { useAuth } from '@/hooks/use-auth';
 import { useLanguage } from '@/context/language-context';
 import { cn } from '@/lib/utils';
-import { Send, User } from 'lucide-react';
+import { Check, Flag, Loader2, Send, User } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '../ui/button';
@@ -193,6 +194,11 @@ export default function AiAssistant({
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [conversationId, setConversationId] = useState<string>('');
+  const [activeReportIndex, setActiveReportIndex] = useState<number | null>(null);
+  const [reportCategory, setReportCategory] = useState<AiReportCategory>('inaccurate');
+  const [reportComment, setReportComment] = useState<string>('');
+  const [isSubmittingReport, setIsSubmittingReport] = useState(false);
+  const [reportedIndices, setReportedIndices] = useState<Record<number, boolean>>({});
   const scrollAreaRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -433,6 +439,121 @@ export default function AiAssistant({
     ru: 'Отправить вопрос',
   };
 
+  const reportCopy: Record<
+    string,
+    {
+      flagBtn: string;
+      flaggedDone: string;
+      inaccurate: string;
+      inappropriate: string;
+      other: string;
+      commentPlaceholder: string;
+      submitBtn: string;
+      cancelBtn: string;
+      toastThanks: string;
+      toastError: string;
+    }
+  > = {
+    'se-lat': {
+      flagBtn: 'Prijavi odgovor',
+      flaggedDone: 'Prijavljeno · Hvala',
+      inaccurate: 'Netačna informacija',
+      inappropriate: 'Neprikladan sadržaj',
+      other: 'Drugo',
+      commentPlaceholder: 'Kratka napomena za lekare (opciono)...',
+      submitBtn: 'Pošalji prijavu',
+      cancelBtn: 'Otkaži',
+      toastThanks: 'Hvala! Odgovor je prosleđen timu ordinacije na proveru.',
+      toastError: 'Slanje prijave nije uspelo.',
+    },
+    se: {
+      flagBtn: 'Пријави одговор',
+      flaggedDone: 'Пријављено · Хвала',
+      inaccurate: 'Нетачна информација',
+      inappropriate: 'Неприкладан садржај',
+      other: 'Друго',
+      commentPlaceholder: 'Кратка напомена за лекаре (опционо)...',
+      submitBtn: 'Пошаљи пријаву',
+      cancelBtn: 'Откажи',
+      toastThanks: 'Хвала! Одговор је прослеђен тиму ординације на проверу.',
+      toastError: 'Слање пријаве није успело.',
+    },
+    en: {
+      flagBtn: 'Report response',
+      flaggedDone: 'Reported · Thank you',
+      inaccurate: 'Inaccurate info',
+      inappropriate: 'Inappropriate',
+      other: 'Other',
+      commentPlaceholder: 'Optional short note for clinic doctors...',
+      submitBtn: 'Submit report',
+      cancelBtn: 'Cancel',
+      toastThanks: 'Thank you! This response has been flagged for clinic review.',
+      toastError: 'Could not submit report.',
+    },
+    ru: {
+      flagBtn: 'Пожаловаться на ответ',
+      flaggedDone: 'Отправлено · Спасибо',
+      inaccurate: 'Неточная информация',
+      inappropriate: 'Неприемлемо',
+      other: 'Другое',
+      commentPlaceholder: 'Короткий комментарий (необязательно)...',
+      submitBtn: 'Отправить',
+      cancelBtn: 'Отмена',
+      toastThanks: 'Спасибо! Ответ отправлен врачам клиники на проверку.',
+      toastError: 'Не удалось отправить жалобу.',
+    },
+  };
+
+  const rCopy = reportCopy[language] || reportCopy['se-lat'];
+
+  const handleReportSubmit = async (messageIndex: number) => {
+    const targetMsg = messages[messageIndex];
+    if (!targetMsg || targetMsg.role !== 'model' || isSubmittingReport) return;
+
+    let precedingQuestion = '';
+    for (let i = messageIndex - 1; i >= 0; i--) {
+      if (messages[i]?.role === 'user') {
+        precedingQuestion = messages[i].text;
+        break;
+      }
+    }
+
+    setIsSubmittingReport(true);
+    try {
+      const idToken = user ? await user.getIdToken().catch(() => undefined) : undefined;
+      const res = await reportAiResponse({
+        question: precedingQuestion,
+        aiResponse: targetMsg.text,
+        language,
+        category: reportCategory,
+        comment: reportComment.trim() || undefined,
+        conversationId: conversationId || undefined,
+        idToken,
+      });
+
+      if (res.success) {
+        setReportedIndices((prev) => ({ ...prev, [messageIndex]: true }));
+        setActiveReportIndex(null);
+        setReportComment('');
+        setReportCategory('inaccurate');
+        logAnalyticsEvent('ai_response_reported', { language, category: reportCategory });
+        emit(UserEventType.ToastShow, { title: rCopy.toastThanks });
+      } else {
+        emit(UserEventType.ToastShow, {
+          title: res.error || rCopy.toastError,
+          variant: 'destructive',
+        });
+      }
+    } catch {
+      emit(UserEventType.ToastShow, {
+        title: rCopy.toastError,
+        variant: 'destructive',
+      });
+    } finally {
+      setIsSubmittingReport(false);
+    }
+  };
+
   const renderMascotAvatar = () => (
     <div className="w-8 h-8 rounded-full bg-[#003561] p-0.5 flex items-center justify-center flex-shrink-0 ring-1 ring-[#F2C94C]/70 overflow-hidden shadow-sm">
       <img
@@ -553,6 +674,93 @@ export default function AiAssistant({
                           </Badge>
                         )
                       ))}
+                    </div>
+                  )}
+                  {message.role === 'model' && (
+                    <div className="mt-2.5 pt-2 border-t border-[#003561]/[0.08]">
+                      {reportedIndices[index] ? (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#007A82]">
+                          <Check className="h-3 w-3" />
+                          {rCopy.flaggedDone}
+                        </span>
+                      ) : activeReportIndex === index ? (
+                        <div className="space-y-2 rounded-xl bg-white p-2.5 border border-[#003561]/12">
+                          <div className="flex flex-wrap gap-1.5">
+                            {(
+                              [
+                                ['inaccurate', rCopy.inaccurate],
+                                ['inappropriate', rCopy.inappropriate],
+                                ['other', rCopy.other],
+                              ] as Array<[AiReportCategory, string]>
+                            ).map(([catKey, catLabel]) => (
+                              <button
+                                key={catKey}
+                                type="button"
+                                onClick={() => setReportCategory(catKey)}
+                                className={cn(
+                                  'px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors',
+                                  reportCategory === catKey
+                                    ? 'bg-[#003561] text-white border-[#003561]'
+                                    : 'bg-[#F8FAFC] text-[#003561] border-[#003561]/15 hover:bg-[#EAF3F8]'
+                                )}
+                              >
+                                {catLabel}
+                              </button>
+                            ))}
+                          </div>
+                          <Input
+                            type="text"
+                            maxLength={500}
+                            value={reportComment}
+                            onChange={(e) => setReportComment(e.target.value)}
+                            placeholder={rCopy.commentPlaceholder}
+                            disabled={isSubmittingReport}
+                            className="h-8 text-xs bg-[#F8FAFC]"
+                          />
+                          <div className="flex items-center justify-end gap-1.5">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              disabled={isSubmittingReport}
+                              onClick={() => {
+                                setActiveReportIndex(null);
+                                setReportComment('');
+                              }}
+                              className="h-7 px-2.5 text-xs text-[#42474f]"
+                            >
+                              {rCopy.cancelBtn}
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={isSubmittingReport}
+                              onClick={() => handleReportSubmit(index)}
+                              className="h-7 px-3 text-xs bg-[#003561] text-white hover:bg-[#004980]"
+                            >
+                              {isSubmittingReport && (
+                                <Loader2 className="h-3 w-3 mr-1 animate-spin" />
+                              )}
+                              {rCopy.submitBtn}
+                            </Button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveReportIndex(index);
+                              setReportCategory('inaccurate');
+                              setReportComment('');
+                            }}
+                            className="inline-flex items-center gap-1 text-[11px] font-medium text-[#4a5b6d]/85 hover:text-rose-700 transition-colors py-0.5 px-1.5 rounded-md touch-manipulation"
+                          >
+                            <Flag className="h-3 w-3" />
+                            <span>{rCopy.flagBtn}</span>
+                          </button>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>

@@ -6,7 +6,10 @@ import { useLanguage } from '@/context/language-context';
 import { isConfigured, signInWithGoogle } from '@/lib/firebase/client';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Lock, BrainCircuit, HeartPulse, CheckCircle, Smartphone, UserPlus, ArrowRight, CalendarHeart } from 'lucide-react';
+import { Lock, BrainCircuit, HeartPulse, CheckCircle, Smartphone, UserPlus, ArrowRight, CalendarHeart, Sparkles } from 'lucide-react';
+import { useEventBus } from '@/context/event-bus-context';
+import { UserEventType } from '@/lib/events';
+import { EmailLinkSignIn } from '@/components/auth/email-link-signin';
 
 const unauthenticatedContentIds = [
   'unauth_calendar_cta_button',
@@ -29,6 +32,14 @@ const unauthenticatedContentIds = [
 export function UnauthenticatedCalendarPrompt() {
   const { language } = useLanguage();
   const { t } = useContent(unauthenticatedContentIds);
+  const { emit } = useEventBus();
+
+  const guideBtnLabel: Record<string, string> = {
+    'se-lat': 'Šta dobijam prijavom? (Vizuelni vodič)',
+    se: 'Шта добијам пријавом? (Визуелни водич)',
+    en: 'What signing in unlocks (Visual guide)',
+    ru: 'Что открывает вход? (Визуальный гид)',
+  };
 
   const handleSignIn = async () => {
     try {
@@ -98,20 +109,33 @@ export function UnauthenticatedCalendarPrompt() {
         </div>
 
         <Card className="atelier-card border-0">
-          <CardContent className="p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-            <p className="text-sm text-[#42474f]">
-              {signInHint[language] || signInHint['se-lat']}
-            </p>
-            <Button
-              size="lg"
-              variant="secondary"
-              className="w-full sm:w-auto shrink-0 font-semibold"
-              onClick={handleSignIn}
-              disabled={!isConfigured()}
-            >
-              {t('unauth_calendar_cta_button')}
-              <ArrowRight className="ml-2 h-4 w-4" />
-            </Button>
+          <CardContent className="p-6 sm:p-8 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+              <div className="space-y-2">
+                <p className="text-sm text-[#42474f]">
+                  {signInHint[language] || signInHint['se-lat']}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => emit(UserEventType.WalkthroughStart)}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#007A82] hover:text-[#003561] transition-colors"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>{guideBtnLabel[language] || guideBtnLabel['se-lat']}</span>
+                </button>
+              </div>
+              <Button
+                size="lg"
+                variant="secondary"
+                className="w-full sm:w-auto shrink-0 font-semibold"
+                onClick={handleSignIn}
+                disabled={!isConfigured()}
+              >
+                {t('unauth_calendar_cta_button')}
+                <ArrowRight className="ml-2 h-4 w-4" />
+              </Button>
+            </div>
+            <EmailLinkSignIn returnTo={`/${language}/menstrual-calendar`} />
           </CardContent>
         </Card>
       </div>

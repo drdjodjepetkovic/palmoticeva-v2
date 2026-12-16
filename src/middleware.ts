@@ -11,16 +11,12 @@ function detectPreferredLang(acceptLanguageHeader: string | null): string {
     .map((part) => part.split(';')[0]?.trim().toLowerCase() || '')
     .filter(Boolean);
 
-  for (const loc of locales) {
-    if (loc.startsWith('sr') || loc.startsWith('hr') || loc.startsWith('bs') || loc.startsWith('sh')) {
-      return 'se-lat';
-    }
-    if (loc.startsWith('ru')) {
-      return 'ru';
-    }
-    if (loc.startsWith('en')) {
-      return 'en';
-    }
+  // Default to Serbian Latin (`se-lat`) even on phones whose OS UI is set to English (`en-US`),
+  // since Palm + serves Belgrade patients first and offers a 1-tap Srpski | English | Русский
+  // switcher right on the onboarding header. Auto-select Russian only when `ru` is primary.
+  const primary = locales[0] || '';
+  if (primary.startsWith('ru')) {
+    return 'ru';
   }
 
   return defaultLang;
@@ -30,6 +26,8 @@ export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   const public_files = [
+    '/.well-known/',
+    '/offline.html',
     '/firebase-messaging-sw.js',
     '/sw.js',
     '/manifest.json',

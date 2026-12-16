@@ -8,7 +8,7 @@ import type { LanguageCode } from '@/types/content';
 
 const OVERRIDES_CACHE_SYMBOL = Symbol.for('palmplus.aiKnowledgeOverridesCache');
 
-export type AiFeedbackReason = 'uncertain' | 'not_understood' | 'medical_limit';
+export type AiFeedbackReason = 'uncertain' | 'not_understood' | 'medical_limit' | 'user_reported';
 export type AiKnowledgeLanguage = 'all' | LanguageCode;
 export type AiFeedbackSource = 'ai_feedback' | 'ai_logs' | 'ai_conversations';
 export type AiFeedbackFilter = 'open' | 'resolved' | 'all';
@@ -52,6 +52,8 @@ export interface AiFeedbackItem {
   resolvedAt: string | null;
   overrideId: string | null;
   adminInstruction: string | null;
+  userComment?: string | null;
+  reportCategory?: string | null;
 }
 
 const docIdSchema = z
@@ -207,7 +209,12 @@ function detectLegacyReason(answerText: string): AiFeedbackReason | null {
 }
 
 function normalizeReason(value: unknown, fallbackAnswer?: string): AiFeedbackReason {
-  if (value === 'uncertain' || value === 'not_understood' || value === 'medical_limit') {
+  if (
+    value === 'uncertain' ||
+    value === 'not_understood' ||
+    value === 'medical_limit' ||
+    value === 'user_reported'
+  ) {
     return value;
   }
   if (fallbackAnswer) {
@@ -583,6 +590,8 @@ export async function listAiFeedbackItems(
           resolvedAt: safeToIso(data.resolvedAt, null),
           overrideId: typeof data.overrideId === 'string' ? data.overrideId : null,
           adminInstruction: typeof data.adminInstruction === 'string' ? data.adminInstruction : null,
+          userComment: typeof data.userComment === 'string' && data.userComment.trim() ? data.userComment.trim() : null,
+          reportCategory: typeof data.reportCategory === 'string' ? data.reportCategory : null,
         };
       })
     );

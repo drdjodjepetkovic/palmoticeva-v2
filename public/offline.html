@@ -1,38 +1,322 @@
-
 <!DOCTYPE html>
-<html lang="en">
+<html lang="sr-Latn">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Offline</title>
-    <style>
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Open Sans', 'Helvetica Neue', sans-serif;
-            color: #333;
-            background-color: #f4f4f4;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            height: 100vh;
-            margin: 0;
-            text-align: center;
-        }
-        .container {
-            padding: 20px;
-        }
-        h1 {
-            font-size: 24px;
-            color: #555;
-        }
-        p {
-            font-size: 16px;
-        }
-    </style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#003561" />
+  <title>Palm + · Ordinacija Palmotićeva</title>
+  <style>
+    :root {
+      --navy: #003561;
+      --navy-deep: #002342;
+      --gold: #F2C94C;
+      --gold-soft: #FDF4D7;
+      --teal: #00A3AD;
+      --ink: #191c1f;
+      --muted: #4a5b6d;
+    }
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    body {
+      min-height: 100dvh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: radial-gradient(circle at top, #004780 0%, var(--navy) 55%, var(--navy-deep) 100%);
+      color: #ffffff;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: calc(1.5rem + env(safe-area-inset-top)) 1.25rem calc(1.5rem + env(safe-area-inset-bottom));
+      -webkit-font-smoothing: antialiased;
+    }
+    .shell {
+      width: 100%;
+      max-width: 26rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+    .lang-bar {
+      display: flex;
+      justify-content: center;
+      gap: 0.4rem;
+    }
+    .lang-btn {
+      background: rgba(255, 255, 255, 0.1);
+      color: rgba(255, 255, 255, 0.82);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 999px;
+      padding: 0.35rem 0.75rem;
+      font-size: 0.75rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .lang-btn.active {
+      background: var(--gold);
+      color: var(--navy);
+      border-color: var(--gold);
+    }
+    .card {
+      background: #ffffff;
+      color: var(--ink);
+      border-radius: 1.35rem;
+      padding: 1.75rem 1.5rem;
+      box-shadow: 0 22px 48px rgba(0, 18, 36, 0.42);
+      text-align: center;
+    }
+    .crest {
+      width: 4.25rem;
+      height: 4.25rem;
+      margin: 0 auto 1rem;
+      border-radius: 1.2rem;
+      background: var(--navy);
+      border: 2px solid var(--gold);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 8px 20px rgba(0, 53, 97, 0.22);
+    }
+    .eyebrow {
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #007A82;
+      margin-bottom: 0.4rem;
+    }
+    h1 {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 1.35rem;
+      font-weight: 700;
+      color: var(--navy);
+      line-height: 1.25;
+      margin-bottom: 0.65rem;
+    }
+    p.desc {
+      font-size: 0.9rem;
+      line-height: 1.55;
+      color: var(--muted);
+      margin-bottom: 1.35rem;
+    }
+    .btn-primary {
+      width: 100%;
+      min-height: 2.85rem;
+      border: 0;
+      border-radius: 0.85rem;
+      background: var(--navy);
+      color: #ffffff;
+      font-size: 0.92rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.5rem;
+      transition: background 0.15s ease;
+    }
+    .btn-primary:active {
+      background: #004980;
+    }
+    .clinic-box {
+      margin-top: 1.15rem;
+      padding-top: 1.1rem;
+      border-top: 1px solid rgba(0, 53, 97, 0.1);
+      text-align: left;
+      background: var(--gold-soft);
+      border-radius: 0.95rem;
+      padding: 0.95rem 1rem;
+    }
+    .clinic-title {
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--navy);
+      margin-bottom: 0.25rem;
+    }
+    .clinic-hours {
+      font-size: 0.76rem;
+      color: var(--muted);
+      margin-bottom: 0.65rem;
+    }
+    .call-link {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      min-height: 2.45rem;
+      border-radius: 0.7rem;
+      background: #ffffff;
+      color: var(--navy);
+      border: 1px solid rgba(0, 53, 97, 0.18);
+      text-decoration: none;
+      font-size: 0.84rem;
+      font-weight: 700;
+      gap: 0.4rem;
+    }
+    .footer-note {
+      text-align: center;
+      font-size: 0.75rem;
+      color: rgba(255, 255, 255, 0.72);
+    }
+  </style>
 </head>
 <body>
-    <div class="container">
-        <h1>You are offline</h1>
-        <p>This page cannot be displayed because you are not connected to the internet. Please check your connection and try again.</p>
+  <div class="shell">
+    <div class="lang-bar" role="group" aria-label="Language">
+      <button type="button" class="lang-btn" data-lang="se-lat">SR</button>
+      <button type="button" class="lang-btn" data-lang="se">СР</button>
+      <button type="button" class="lang-btn" data-lang="en">EN</button>
+      <button type="button" class="lang-btn" data-lang="ru">RU</button>
     </div>
+
+    <main class="card">
+      <div class="crest" aria-hidden="true">
+        <svg width="36" height="36" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <circle cx="24" cy="24" r="20" stroke="#F2C94C" stroke-width="2.2" opacity="0.9" />
+          <path d="M13 24C10 21 12 16 17 17C21 18 24 23 24 31C24 23 27 18 31 17C36 16 38 21 35 24" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="20.5" cy="14.5" r="1.6" fill="#FFFFFF"/>
+          <circle cx="27.5" cy="14.5" r="1.6" fill="#FFFFFF"/>
+        </svg>
+      </div>
+
+      <div id="eyebrow" class="eyebrow">Palm + · Ordinacija Palmotićeva</div>
+      <h1 id="title">Trenutno ste bez internet veze</h1>
+      <p id="desc" class="desc">
+        Za pristup menstrualnom kalendaru, PDF nalazima i zakazivanju potrebna je internet konekcija. Proverite Wi‑Fi ili mobilne podatke i pokušajte ponovo.
+      </p>
+
+      <button id="retryBtn" type="button" class="btn-primary">
+        <span id="retryLabel">Pokušaj ponovo</span>
+      </button>
+
+      <div class="clinic-box">
+        <div id="clinicTitle" class="clinic-title">Ginekološka ordinacija Palmotićeva · Palmotićeva 33</div>
+        <div id="clinicHours" class="clinic-hours">Pon–Pet 08:00–20:00 · Sub 08:00–15:00</div>
+        <a href="tel:+381113226040" class="call-link">
+          <span aria-hidden="true">📞</span>
+          <span id="callLabel">Pozovite ordinaciju: 011 322 60 40</span>
+        </a>
+      </div>
+    </main>
+
+    <div id="autoHint" class="footer-note">
+      Stranica će se automatski osvežiti čim se internet veza vrati.
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var COPY = {
+        "se-lat": {
+          htmlLang: "sr-Latn",
+          eyebrow: "Palm + · Ordinacija Palmotićeva",
+          title: "Trenutno ste bez internet veze",
+          desc: "Za pristup menstrualnom kalendaru, PDF nalazima i zakazivanju potrebna je internet konekcija. Proverite Wi‑Fi ili mobilne podatke i pokušajte ponovo.",
+          retry: "Pokušaj ponovo",
+          clinicTitle: "Ginekološka ordinacija Palmotićeva · Palmotićeva 33",
+          clinicHours: "Pon–Pet 08:00–20:00 · Sub 08:00–15:00",
+          callLabel: "Pozovite ordinaciju: 011 322 60 40",
+          autoHint: "Aplikacija će se automatski osvežiti čim se internet veza vrati."
+        },
+        "se": {
+          htmlLang: "sr-Cyrl",
+          eyebrow: "Palm + · Ординација Палмотићева",
+          title: "Тренутно сте без интернет везе",
+          desc: "За приступ менструалном календару, ПДФ налазима и заказивању потребна је интернет конекција. Проверите Wi‑Fi или мобилне податке и покушајте поново.",
+          retry: "Покушај поново",
+          clinicTitle: "Гинеколошка ординација Палмотићева · Палмотићева 33",
+          clinicHours: "Пон–Пет 08:00–20:00 · Суб 08:00–15:00",
+          callLabel: "Позовите ординацију: 011 322 60 40",
+          autoHint: "Апликација ће се аутоматски освежити чим се интернет веза врати."
+        },
+        "en": {
+          htmlLang: "en",
+          eyebrow: "Palm + · Palmotićeva Clinic",
+          title: "You are currently offline",
+          desc: "An internet connection is required to sync your cycle calendar, view PDF reports, and book appointments. Please check your Wi‑Fi or mobile data.",
+          retry: "Try again",
+          clinicTitle: "Palmotićeva Gynecology Clinic · Palmotićeva 33, Belgrade",
+          clinicHours: "Mon–Fri 08:00–20:00 · Sat 08:00–15:00",
+          callLabel: "Call the clinic: +381 11 322 60 40",
+          autoHint: "Palm + will reload automatically as soon as your connection returns."
+        },
+        "ru": {
+          htmlLang: "ru",
+          eyebrow: "Palm + · Клиника «Палмотичева»",
+          title: "Нет подключения к интернету",
+          desc: "Для доступа к календарю цикла, PDF‑результатам анализов и записи на прием требуется интернет. Проверьте Wi‑Fi или мобильные данные.",
+          retry: "Повторить попытку",
+          clinicTitle: "Гинекологическая клиника «Палмотичева» · Палмотичева 33",
+          clinicHours: "Пн–Пт 08:00–20:00 · Сб 08:00–15:00",
+          callLabel: "Позвонить в клинику: +381 11 322 60 40",
+          autoHint: "Приложение автоматически обновится при восстановлении связи."
+        }
+      };
+
+      function detectInitialLang() {
+        try {
+          var pathMatch = (window.location.pathname || "").match(/^\/(se-lat|se|en|ru)(?:\/|$)/);
+          if (pathMatch && pathMatch[1] && COPY[pathMatch[1]]) return pathMatch[1];
+        } catch (e) {}
+        try {
+          var stored = localStorage.getItem("language") || localStorage.getItem("palm_lang");
+          if (stored && COPY[stored]) return stored;
+        } catch (e) {}
+        try {
+          var m = document.cookie.match(/(?:^|;\s*)palm_lang=([^;]+)/);
+          if (m && m[1] && COPY[m[1]]) return m[1];
+        } catch (e) {}
+        var nav = (navigator.language || "").toLowerCase();
+        if (nav.indexOf("ru") === 0) return "ru";
+        if (nav.indexOf("en") === 0) return "en";
+        return "se-lat";
+      }
+
+      function applyLang(lang) {
+        var c = COPY[lang] || COPY["se-lat"];
+        document.documentElement.lang = c.htmlLang;
+        document.getElementById("eyebrow").textContent = c.eyebrow;
+        document.getElementById("title").textContent = c.title;
+        document.getElementById("desc").textContent = c.desc;
+        document.getElementById("retryLabel").textContent = c.retry;
+        document.getElementById("clinicTitle").textContent = c.clinicTitle;
+        document.getElementById("clinicHours").textContent = c.clinicHours;
+        document.getElementById("callLabel").textContent = c.callLabel;
+        document.getElementById("autoHint").textContent = c.autoHint;
+
+        var buttons = document.querySelectorAll(".lang-btn");
+        for (var i = 0; i < buttons.length; i++) {
+          var b = buttons[i];
+          if (b.getAttribute("data-lang") === lang) {
+            b.classList.add("active");
+          } else {
+            b.classList.remove("active");
+          }
+        }
+      }
+
+      var current = detectInitialLang();
+      applyLang(current);
+
+      var buttons = document.querySelectorAll(".lang-btn");
+      for (var i = 0; i < buttons.length; i++) {
+        buttons[i].addEventListener("click", function () {
+          var chosen = this.getAttribute("data-lang") || "se-lat";
+          applyLang(chosen);
+        });
+      }
+
+      document.getElementById("retryBtn").addEventListener("click", function () {
+        window.location.reload();
+      });
+
+      window.addEventListener("online", function () {
+        window.location.reload();
+      });
+    })();
+  </script>
 </body>
 </html>
