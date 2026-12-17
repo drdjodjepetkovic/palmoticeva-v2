@@ -26,14 +26,17 @@ import type {
 import type { LanguageCode } from '@/types/content';
 import {
   addCalendarDays,
+  addOneCalendarYearBelgrade,
   diffCalendarDays,
   getTodayBelgrade,
   parseCyclesSafe,
   parseDateKeyToLocalNoon,
+  resolveReminderOffsets,
   safeToDate,
   toBelgradeDateKey,
   toCalendarDate,
 } from '@/lib/cycle-utils';
+import { normalizeActiveLanguage } from '@/lib/i18n/normalize-lang';
 
 // Gentle clinical window: remind once between 5 and 21 days late (never harass long-paused users)
 const LATE_MIN_DAYS = 5;
@@ -88,6 +91,8 @@ type ExtendedUserProfile = UserProfile & {
 
 type LocalizedCopyBuilder = {
   title: string;
+  followUpService: string;
+  papaService: string;
   periodUpcoming: (daysBefore: number) => string;
   fertileWindow: (daysBefore: number) => string;
   ovulation: (daysBefore: number) => string;
@@ -107,6 +112,8 @@ function ruDaysPhrase(days: number): string {
 const PUSH_COPY: Record<LanguageCode, LocalizedCopyBuilder> = {
   'se-lat': {
     title: 'Podsetnik iz Palmotićeve',
+    followUpService: 'Kontrolni pregled',
+    papaService: 'Kompletan pregled',
     periodUpcoming: (daysBefore) =>
       daysBefore === 0
         ? 'Podsetnik iz kalendara: očekivani početak novog ciklusa je danas.'
@@ -137,7 +144,9 @@ const PUSH_COPY: Record<LanguageCode, LocalizedCopyBuilder> = {
         : `Vreme je za godišnji PAPA pregled u ordinaciji Palmotićeva — preporučeni termin je za ${daysUntil} dana.`,
   },
   se: {
-    title: 'Подсетник из Палмотићеве',
+    title: 'Podsetnik iz Palmotićeve',
+    followUpService: 'Kontrolni pregled',
+    papaService: 'Kompletan pregled',
     periodUpcoming: (daysBefore) =>
       daysBefore === 0
         ? 'Подсетник из календара: очекивани почетак новог циклуса је данас.'
@@ -169,6 +178,8 @@ const PUSH_COPY: Record<LanguageCode, LocalizedCopyBuilder> = {
   },
   en: {
     title: 'Palmotićeva Reminder',
+    followUpService: 'Follow-up visit',
+    papaService: 'Complete exam',
     periodUpcoming: (daysBefore) =>
       daysBefore === 0
         ? 'Calendar reminder: your next cycle is expected to start today.'
@@ -199,6 +210,8 @@ const PUSH_COPY: Record<LanguageCode, LocalizedCopyBuilder> = {
   },
   ru: {
     title: 'Напоминание «Палмотичева»',
+    followUpService: 'Контрольный прием',
+    papaService: 'Полный осмотр',
     periodUpcoming: (daysBefore) =>
       daysBefore === 0
         ? 'Напоминание календаря: ожидаемое начало нового цикла — сегодня.'
@@ -255,10 +268,7 @@ function getUserTokens(profile: UserProfile): string[] {
 }
 
 function resolveLang(raw?: unknown): LanguageCode {
-  if (typeof raw === 'string' && raw in PUSH_COPY) {
-    return raw as LanguageCode;
-  }
-  return 'se-lat';
+  return normalizeActiveLanguage(raw);
 }
 
 function clampInt(value: unknown, min: number, max: number, fallback: number): number {
@@ -309,19 +319,6 @@ function parseFollowUpDateKey(raw: unknown): string | null {
   }
 
   return null;
-}
-
-/**
- * Adds exactly 12 calendar months in Europe/Belgrade (clamping Feb 29 -> Feb 28 on non-leap years).
- */
-function addOneCalendarYearBelgrade(date: Date): Date {
-  const [y, m, d] = toBelgradeDateKey(date).split('-').map(Number);
-  const nextYear = y + 1;
-  const maxDay = new Date(Date.UTC(nextYear, m, 0)).getUTCDate();
-  const clampedDay = Math.min(d, maxDay);
-  return parseDateKeyToLocalNoon(
-    `${nextYear}-${String(m).padStart(2, '0')}-${String(clampedDay).padStart(2, '0')}`
-  );
 }
 
 function resolveLatestPapaDate(profileRaw: unknown, cycleDocRaw: unknown): Date | null {
@@ -601,20 +598,14 @@ export async function checkLateCyclesAndNotify(options?: {
           const expectedNextKey = toBelgradeDateKey(expectedNextPeriodStart);
 
           const rawRem = profile.reminderSettings ?? profile.cycleReminders;
-          const nextPeriodEnabled = rawRem?.nextPeriod?.enabled !== false;
-          const nextPeriodDaysBefore = clampInt(rawRem?.nextPeriod?.daysBefore, 0, 7, 3);
-
-          const fertileEnabled = rawRem?.fertileWindow?.enabled !== false;
-          const fertileDaysBefore =
-            typeof rawRem?.fertileWindow?.daysBefore === 'number'
-              ? clampInt(rawRem.fertileWindow.daysBefore, 0, 7, 0)
-              : 0;
-
-          const ovulationEnabled = rawRem?.ovulation?.enabled !== false;
-          const ovulationDaysBefore =
-            typeof rawRem?.ovulation?.daysBefore === 'number'
-              ? clampInt(rawRem.ovulation.daysBefore, 0, 7, 0)
-              : 0;
+          const {
+            nextPeriodEnabled,
+            nextPeriodDaysBefore,
+            fertileEnabled,
+            fertileDaysBefore,
+            ovulationEnabled,
+            ovulationDaysBefore,
+          } = resolveReminderOffsets(rawRem);
 
           // 1. Pre-period reminder (0..7 days before expected next period)
           if (nextPeriodEnabled) {
@@ -703,7 +694,7 @@ export async function checkLateCyclesAndNotify(options?: {
               targetDateKey: followUpKey,
               body: copy.followUp(daysUntil),
               notifType: 'appointment_reminder',
-              relativeLink: '/appointments?usluga=Kontrolni%20pregled',
+              relativeLink: `/appointments?usluga=${encodeURIComponent(copy.followUpService)}`,
             });
           }
         }
@@ -711,8 +702,7 @@ export async function checkLateCyclesAndNotify(options?: {
 
       // --- C. Annual PAPA reminder (30 days or 0 days before 12 months from lastPapaDate) ---
       if (lastPapaDate) {
-        const papaDueDate = addOneCalendarYearBelgrade(lastPapaDate);
-        const papaDueKey = toBelgradeDateKey(papaDueDate);
+        const { dueDate: papaDueDate, dueDateKey: papaDueKey } = addOneCalendarYearBelgrade(lastPapaDate);
         const daysUntilPapa = diffCalendarDays(papaDueDate, today);
         if (PAPA_OFFSETS.has(daysUntilPapa)) {
           queueItem({
@@ -722,7 +712,7 @@ export async function checkLateCyclesAndNotify(options?: {
             targetDateKey: papaDueKey,
             body: copy.papaAnnual(daysUntilPapa),
             notifType: 'appointment_reminder',
-            relativeLink: '/appointments?usluga=Kompletan%20pregled',
+            relativeLink: `/appointments?usluga=${encodeURIComponent(copy.papaService)}`,
           });
         }
       }

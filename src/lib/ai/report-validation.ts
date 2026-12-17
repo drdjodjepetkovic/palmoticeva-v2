@@ -6,7 +6,10 @@ export type AiReportCategory = (typeof AI_REPORT_CATEGORIES)[number];
 export const reportAiResponseSchema = z.object({
   question: z.string().trim().max(1500).default(''),
   aiResponse: z.string().trim().min(1, 'Nedostaje odgovor asistenta za prijavu.').max(8000),
-  language: z.enum(['se-lat', 'se', 'en', 'ru']).default('se-lat'),
+  language: z
+    .enum(['se-lat', 'se', 'en', 'ru'])
+    .default('se-lat')
+    .transform((val) => (val === 'se' ? 'se-lat' : val)),
   category: z.enum(AI_REPORT_CATEGORIES).default('inaccurate'),
   comment: z.string().trim().max(500).optional(),
   conversationId: z.string().trim().max(128).optional(),

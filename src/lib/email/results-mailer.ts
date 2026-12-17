@@ -1,5 +1,6 @@
 import 'server-only';
 import nodemailer from 'nodemailer';
+import { normalizeActiveLanguage } from '@/lib/i18n/normalize-lang';
 
 export type ResultsEmailLanguage = 'se-lat' | 'se' | 'en' | 'ru';
 
@@ -617,9 +618,7 @@ export function buildResultsEmailContent(params: {
   plainBody?: string;
   signatureDoctorName?: string;
 }): { subject: string; html: string; text: string; portalResultsUrl: string } {
-  const langSegment: ResultsEmailLanguage = ['se-lat', 'se', 'en', 'ru'].includes(params.language)
-    ? params.language
-    : 'se-lat';
+  const langSegment: ResultsEmailLanguage = normalizeActiveLanguage(params.language);
   const cleanName = params.patientName ? stripHeaderBreaks(params.patientName) : '';
   const firstName = cleanName ? cleanName.split(/\s+/)[0] : null;
   const portalResultsUrl = `${PORTAL_BASE_URL}/${langSegment}/my-profile/results`;
@@ -951,10 +950,7 @@ export async function sendResultsEmail(
 }
 
 function normalizeEmailLanguage(lang?: string | null): ResultsEmailLanguage {
-  if (lang === 'se' || lang === 'en' || lang === 'ru' || lang === 'se-lat') {
-    return lang;
-  }
-  return 'se-lat';
+  return normalizeActiveLanguage(lang);
 }
 
 function wrapLondonAuthEmailHtml(params: {

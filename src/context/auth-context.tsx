@@ -20,11 +20,17 @@ const WELCOME_NOTIFICATION_BY_LANG: Record<string, (suffix: string) => string> =
 function detectCurrentLanguage(): string {
   try {
     const pathMatch = window.location.pathname.match(/^\/(se-lat|se|en|ru)(?:\/|$)/);
-    if (pathMatch && pathMatch[1] in WELCOME_NOTIFICATION_BY_LANG) return pathMatch[1];
+    if (pathMatch && pathMatch[1] in WELCOME_NOTIFICATION_BY_LANG) {
+      return pathMatch[1] === 'se' ? 'se-lat' : pathMatch[1];
+    }
     const storedLang = localStorage.getItem('language') || localStorage.getItem('palm_lang');
-    if (storedLang && storedLang in WELCOME_NOTIFICATION_BY_LANG) return storedLang;
+    if (storedLang && storedLang in WELCOME_NOTIFICATION_BY_LANG) {
+      return storedLang === 'se' ? 'se-lat' : storedLang;
+    }
     const match = document.cookie.match(/(?:^|;\s*)palm_lang=([^;]+)/);
-    if (match && match[1] && match[1] in WELCOME_NOTIFICATION_BY_LANG) return match[1];
+    if (match && match[1] && match[1] in WELCOME_NOTIFICATION_BY_LANG) {
+      return match[1] === 'se' ? 'se-lat' : match[1];
+    }
   } catch {
     // ignore
   }

@@ -17,6 +17,7 @@ import { EventBusProvider } from '@/context/event-bus-context';
 import { UserInteractionHub } from '@/components/user-interaction-hub';
 import { PwaInstallToast } from '@/components/pwa-install-toast';
 import { CLINIC_TRUTH, getYearsOfExperience } from '@/lib/data/clinic-truth';
+import { buildLocalizedSeoMeta } from '@/lib/seo/app-metadata';
 
 
 // 2026-04-18 — fontovi usaglašeni sa palmoticeva.com (PalmLondon repo): Outfit za body, Roboto Slab za naslove.
@@ -36,7 +37,6 @@ const headlineFont = Roboto_Slab({
 
 const YEARS_OF_EXPERIENCE = getYearsOfExperience();
 const APP_NAME = "Palm +";
-const APP_TITLE = `Palm + · Ordinacija Palmotićeva — Kalendar ciklusa i nalazi`;
 const APP_DESCRIPTION = `Besplatna aplikacija Ginekološke ordinacije Palmotićeva u Beogradu (${YEARS_OF_EXPERIENCE} godina poverenja): pametni kalendar ciklusa bez reklama, PDF nalazi i brzo zakazivanje.`;
 const APP_URL = CLINIC_TRUTH.siteUrl;
 const OG_IMAGE_URL = `${APP_URL}/images/palm-plus-og-1200x630.jpg`;
@@ -79,40 +79,36 @@ const jsonLd = {
   },
 };
 
-function isIndexableAppPath(pathname: string | null): boolean {
-  if (process.env.NEXT_PUBLIC_IS_PREVIEW === 'true') return false;
-  if (!pathname || pathname === '/') return true;
-  const normalized = pathname.replace(/\/+$/, '') || '/';
-  return /^\/(se-lat|se|en|ru)(\/(menstrual-calendar|privacy|delete-account))?$/.test(normalized);
-}
-
 function RootLayoutContent({ children }: { children: React.ReactNode }) {
   const { language } = useLanguage();
   const pathname = usePathname();
-  const canonicalUrl = `${APP_URL}${!pathname || pathname === '/' ? '/se-lat' : pathname}`;
-  const shouldIndex = isIndexableAppPath(pathname);
+  const seo = buildLocalizedSeoMeta({
+    pathname,
+    language,
+    siteUrl: APP_URL,
+    isPreview: process.env.NEXT_PUBLIC_IS_PREVIEW === 'true',
+    yearsOfExperience: YEARS_OF_EXPERIENCE,
+  });
   // 2026-04-18 — favicon sada dolazi iz lokalnog `src/app/favicon.ico` (Next.js App Router auto-pickup), kopiran iz PalmLondon repo-a.
   // Stari Firebase Storage URL ostavljen u istoriji za rollback ako bude trebalo.
   const iconUrl = "/favicon.ico";
-  const htmlLang =
-    language === 'se-lat'
-      ? 'sr-Latn'
-      : language === 'se'
-      ? 'sr-Cyrl'
-      : language === 'en'
-      ? 'en'
-      : language === 'ru'
-      ? 'ru'
-      : 'sr-Latn';
 
   return (
-    <html lang={htmlLang} suppressHydrationWarning>
+    <html lang={seo.htmlLang} suppressHydrationWarning>
       <head>
         {/* --- CORE METADATA --- */}
-        <title>{APP_TITLE}</title>
-        <meta name="description" content={APP_DESCRIPTION} />
-        <meta name="robots" content={shouldIndex ? "index, follow" : "noindex, follow"} />
-        {shouldIndex && <link rel="canonical" href={canonicalUrl} />}
+        <title>{seo.title}</title>
+        <meta name="description" content={seo.description} />
+        <meta name="robots" content={seo.shouldIndex ? "index, follow" : "noindex, follow"} />
+        {seo.shouldIndex && (
+          <>
+            <link rel="canonical" href={seo.canonicalUrl} />
+            <link rel="alternate" hrefLang="sr-Latn" href={seo.alternates['sr-Latn']} />
+            <link rel="alternate" hrefLang="en" href={seo.alternates.en} />
+            <link rel="alternate" hrefLang="ru" href={seo.alternates.ru} />
+            <link rel="alternate" hrefLang="x-default" href={seo.alternates['x-default']} />
+          </>
+        )}
 
         {/* --- PWA & APP METADATA --- */}
         <meta name="application-name" content={APP_NAME} />
@@ -151,9 +147,10 @@ function RootLayoutContent({ children }: { children: React.ReactNode }) {
 
         {/* --- SOCIAL MEDIA & SEO (OPEN GRAPH / TWITTER CARDS) --- */}
         <meta property="og:type" content="website" />
-        <meta property="og:url" content={canonicalUrl} />
-        <meta property="og:title" content={APP_TITLE} />
-        <meta property="og:description" content={APP_DESCRIPTION} />
+        <meta property="og:locale" content={seo.ogLocale} />
+        <meta property="og:url" content={seo.canonicalUrl} />
+        <meta property="og:title" content={seo.title} />
+        <meta property="og:description" content={seo.description} />
         <meta property="og:image" content={OG_IMAGE_URL} />
         <meta property="og:image:secure_url" content={OG_IMAGE_URL} />
         <meta property="og:image:type" content="image/jpeg" />
@@ -161,8 +158,8 @@ function RootLayoutContent({ children }: { children: React.ReactNode }) {
         <meta property="og:image:height" content="630" />
 
         <meta name="twitter:card" content="summary_large_image" />
-        <meta name="twitter:title" content={APP_TITLE} />
-        <meta name="twitter:description" content={APP_DESCRIPTION} />
+        <meta name="twitter:title" content={seo.title} />
+        <meta name="twitter:description" content={seo.description} />
         <meta name="twitter:image" content={OG_IMAGE_URL} />
 
         {/* --- JSON-LD STRUCTURED DATA --- */}

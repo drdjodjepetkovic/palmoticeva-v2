@@ -64,10 +64,11 @@ function formatPriceWithCurrency(rawPrice: string): string {
 function inferArticleSlug(nameSr: string): string | undefined {
   const lower = nameSr.toLowerCase();
   if (lower.includes('histeroskop')) return 'histeroskopija';
+  if (lower.includes('endometrioz')) return 'endometrioza';
   if (lower.includes('papa')) return 'sta-je-papa-test';
   if (lower.includes('prekid trudno')) return 'bezbedan-prekid-trudnoce';
   if (lower.includes('labioplastik')) return 'labioplastika-smanjenje-malih-usana';
-  if (lower.includes('loop')) return 'loop';
+  if (lower.includes('loop') || lower.includes('konizacij')) return 'loop';
   return undefined;
 }
 

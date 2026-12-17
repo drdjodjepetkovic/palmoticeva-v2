@@ -430,9 +430,15 @@ export default function PricelistPage() {
                   typeof navigator.share === 'function'
                 ) {
                   try {
+                    const localizedMainPricelistUrl =
+                      language === 'en'
+                        ? 'https://www.palmoticeva.com/en/cenovnik'
+                        : language === 'ru'
+                        ? 'https://www.palmoticeva.com/ru/cenovnik'
+                        : 'https://www.palmoticeva.com/cenovnik';
                     await navigator.share({
                       title: titleText,
-                      url: 'https://www.palmoticeva.com/cenovnik',
+                      url: localizedMainPricelistUrl,
                     });
                     return;
                   } catch (err: unknown) {

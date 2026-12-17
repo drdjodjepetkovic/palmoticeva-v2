@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { addMonths, differenceInMonths, format } from 'date-fns';
+import { format } from 'date-fns';
 import { enUS, sr, srLatn, ru, type Locale } from 'date-fns/locale';
 import { doc, Timestamp, updateDoc } from 'firebase/firestore';
 import { CalendarCheck2, CalendarPlus, ShieldCheck, Pencil } from 'lucide-react';
@@ -14,14 +14,16 @@ import { useLanguage } from '@/context/language-context';
 import { useToast } from '@/hooks/use-toast';
 import { db, logAnalyticsEvent } from '@/lib/firebase/client';
 import {
-  addCalendarDays,
+  computePapaReminderMeta,
   diffCalendarDays,
+  formatDateKeyDdMmYyyy,
   fromPickerDate,
   getTodayBelgrade,
   safeToDate,
   toBelgradeDateKey,
   toCalendarDate,
 } from '@/lib/cycle-utils';
+import { normalizeActiveLanguage } from '@/lib/i18n/normalize-lang';
 import type { LanguageCode } from '@/types/content';
 
 const localeMap: Record<LanguageCode, Locale> = {
@@ -138,7 +140,7 @@ export function PapaReminderCard() {
   const [localDate, setLocalDate] = useState<Date | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const langKey: LanguageCode = language in PAPA_COPY ? language : 'se-lat';
+  const langKey: LanguageCode = normalizeActiveLanguage(language);
   const copy = PAPA_COPY[langKey];
   const locale = localeMap[langKey];
   const [today, setToday] = useState<Date>(() => getTodayBelgrade());
@@ -212,10 +214,9 @@ export function PapaReminderCard() {
     }
   };
 
-  const handleDownloadIcs = (targetDate: Date) => {
-    const startCompact = format(targetDate, 'yyyyMMdd');
-    const nextDay = addCalendarDays(targetDate, 1);
-    const endCompact = format(nextDay, 'yyyyMMdd');
+  const handleDownloadIcs = (dueDateKey: string, nextDayKey: string) => {
+    const startCompact = dueDateKey.replace(/-/g, '');
+    const endCompact = nextDayKey.replace(/-/g, '');
     const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
     const ics = [
       'BEGIN:VCALENDAR',
@@ -292,11 +293,14 @@ export function PapaReminderCard() {
     );
   }
 
-  const nextDueDate = toCalendarDate(addMonths(lastPapaDate, 12));
-  const daysUntilDue = diffCalendarDays(nextDueDate, today);
-  const monthsElapsed = Math.max(0, differenceInMonths(today, lastPapaDate));
-  const monthsRemaining = Math.max(1, 12 - monthsElapsed);
-  const isDueSoon = daysUntilDue <= 30;
+  const {
+    lastPapaKey,
+    dueDate: nextDueDate,
+    dueDateKey,
+    nextDayKey,
+    monthsRemaining,
+    isDueSoon,
+  } = computePapaReminderMeta(lastPapaDate, today);
 
   return (
     <Card
@@ -316,7 +320,7 @@ export function PapaReminderCard() {
             </div>
             <div className="min-w-0">
               <span className="text-[10.5px] font-bold uppercase tracking-wider text-[#007A82]">
-                {copy.eyebrow} · {copy.lastPapa}: {format(lastPapaDate, 'dd.MM.yyyy.')}
+                {copy.eyebrow} · {copy.lastPapa}: {formatDateKeyDdMmYyyy(lastPapaKey)}
               </span>
               <h3 className="font-headline text-sm sm:text-base font-bold text-[#003561] mt-0.5">
                 {isDueSoon ? copy.dueTitle : copy.okTitle(monthsRemaining)}
@@ -357,28 +361,30 @@ export function PapaReminderCard() {
         )}
 
         <div className="flex flex-wrap gap-2">
-          {isDueSoon ? (
-            <Button asChild size="sm" className="h-9 rounded-xl text-xs">
-              <Link
-                href={`/${langKey}/appointments?usluga=${encodeURIComponent(copy.bookServiceQuery)}`}
-                className="no-underline"
-              >
-                <CalendarPlus className="h-3.5 w-3.5 mr-1.5" />
-                {copy.bookBtn}
-              </Link>
-            </Button>
-          ) : (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => handleDownloadIcs(nextDueDate)}
-              className="h-9 rounded-xl text-xs"
+          <Button
+            asChild
+            size="sm"
+            variant={isDueSoon ? 'default' : 'outline'}
+            className="h-9 rounded-xl text-xs"
+          >
+            <Link
+              href={`/${langKey}/appointments?usluga=${encodeURIComponent(copy.bookServiceQuery)}`}
+              className="no-underline"
             >
-              <CalendarCheck2 className="h-3.5 w-3.5 mr-1.5 text-[#007A82]" />
-              {copy.addCalendarBtn}
-            </Button>
-          )}
+              <CalendarPlus className="h-3.5 w-3.5 mr-1.5" />
+              {copy.bookBtn}
+            </Link>
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => handleDownloadIcs(dueDateKey, nextDayKey)}
+            className="h-9 rounded-xl text-xs"
+          >
+            <CalendarCheck2 className="h-3.5 w-3.5 mr-1.5 text-[#007A82]" />
+            {copy.addCalendarBtn}
+          </Button>
         </div>
       </CardContent>
     </Card>

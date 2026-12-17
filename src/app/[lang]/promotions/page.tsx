@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowRight, BadgeCheck, Check, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useLanguage } from "@/context/language-context";
+import { normalizeActiveLanguage } from "@/lib/i18n/normalize-lang";
 import type { LanguageCode } from "@/types/content";
 
 type PromoItem = {
@@ -263,7 +264,7 @@ const PROMOTIONS: PromoItem[] = [
 
 export default function PromotionsPage() {
   const { language } = useLanguage();
-  const lang = (language in PAGE_COPY ? language : "se-lat") as LanguageCode;
+  const lang: LanguageCode = normalizeActiveLanguage(language);
   const copy = PAGE_COPY[lang];
 
   return (
@@ -401,8 +402,8 @@ export default function PromotionsPage() {
                   }`}
                 >
                   <Link
-                    href={`/${language}/appointments?usluga=${encodeURIComponent(
-                      promo.serviceQuery
+                    href={`/${lang}/appointments?usluga=${encodeURIComponent(
+                      promo.title[lang]
                     )}`}
                     className="no-underline"
                   >

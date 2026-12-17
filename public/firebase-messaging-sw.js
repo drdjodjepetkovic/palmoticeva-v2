@@ -25,7 +25,7 @@ self.addEventListener("push", (event) => {
 
       title = data.title || notif.title || title;
       body = data.body || notif.body || body;
-      link = data.link || fcmOptions.link || link;
+      link = String(data.link || fcmOptions.link || link).replace(/^\/se(?=\/|$)/, "/se-lat");
       if (data.tag) tag = data.tag;
     } catch {
       try {
@@ -52,9 +52,10 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const rawLink =
+  const rawLink = String(
     (event.notification.data && event.notification.data.link) ||
-    "/se-lat/my-profile/notifications";
+      "/se-lat/my-profile/notifications"
+  ).replace(/^\/se(?=\/|$)/, "/se-lat");
   const targetUrl = new URL(rawLink, self.location.origin).href;
 
   event.waitUntil(

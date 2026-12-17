@@ -100,3 +100,126 @@ export function hasPdfMagicBytes(buffer: Buffer): boolean {
   const headerSlice = buffer.subarray(0, Math.min(buffer.length, 1024)).toString('latin1');
   return headerSlice.includes('%PDF-');
 }
+
+/**
+ * Validates that an admin result deletion target (`files/{uid}/{fileName}`) cannot perform
+ * path traversal or escape the patient's dedicated Storage prefix.
+ */
+export function validateSafePatientResultTarget(
+  uidRaw: unknown,
+  fileNameRaw: unknown
+): { ok: true; uid: string; fileName: string; storagePath: string } | { ok: false; error: string } {
+  if (typeof uidRaw !== 'string' || typeof fileNameRaw !== 'string') {
+    return { ok: false, error: 'Nedostaju podaci o fajlu.' };
+  }
+  const uid = uidRaw.trim();
+  const fileName = fileNameRaw.trim();
+
+  if (
+    !uid ||
+    uid.length > 128 ||
+    uid.includes('/') ||
+    uid.includes('\\') ||
+    uid.includes('..') ||
+    /[\u0000-\u001F\u007F]/.test(uid)
+  ) {
+    return { ok: false, error: 'Neispravan ID korisnice.' };
+  }
+
+  if (
+    !fileName ||
+    fileName.length > 220 ||
+    fileName === '.' ||
+    fileName === '..' ||
+    fileName.includes('/') ||
+    fileName.includes('\\') ||
+    fileName.includes('..') ||
+    /[\u0000-\u001F\u007F]/.test(fileName)
+  ) {
+    return { ok: false, error: 'Neispravan naziv fajla.' };
+  }
+
+  return {
+    ok: true,
+    uid,
+    fileName,
+    storagePath: `files/${uid}/${fileName}`,
+  };
+}
+
+/**
+ * Reconciles `seenResults` and `unreadResultsCount` after deleting a patient's PDF file
+ * so no stale "Stigao je novi nalaz" badge ever remains on the patient's profile.
+ */
+export function reconcileResultBadgeAfterDelete(params: {
+  deletedFileName: string;
+  remainingStorageFileNames: string[];
+  existingSeenResults: unknown;
+}): { nextSeenResults: string[]; nextUnreadResultsCount: number } {
+  const remainingSet = new Set(
+    params.remainingStorageFileNames
+      .map((n) => n.trim())
+      .filter((n) => n.length > 0 && n !== params.deletedFileName)
+  );
+
+  const rawSeen = Array.isArray(params.existingSeenResults)
+    ? params.existingSeenResults.filter((s): s is string => typeof s === 'string')
+    : [];
+
+  const nextSeenResults = Array.from(
+    new Set(rawSeen.filter((name) => name !== params.deletedFileName && remainingSet.has(name)))
+  );
+  const seenSet = new Set(nextSeenResults);
+
+  let unseenCount = 0;
+  for (const fileName of remainingSet) {
+    if (!seenSet.has(fileName)) {
+      unseenCount += 1;
+    }
+  }
+
+  return {
+    nextSeenResults,
+    nextUnreadResultsCount: Math.max(0, Math.min(1000, unseenCount)),
+  };
+}
+
+/**
+ * Reconciles `users/{uid}/resultNotes` documents when an admin deletes a PDF report so no
+ * orphaned doctor summary, medication list, or follow-up cron reminder remains attached to a
+ * deleted single-PDF upload, and multi-PDF visit packages strip the deleted filename cleanly.
+ */
+export function reconcileResultNotesAfterDelete(
+  notes: ReadonlyArray<{ id: string; fileNames?: unknown }>,
+  deletedFileName: string
+): {
+  noteIdsToDelete: string[];
+  noteUpdates: Array<{ id: string; fileNames: string[] }>;
+} {
+  const target = deletedFileName.trim();
+  const noteIdsToDelete: string[] = [];
+  const noteUpdates: Array<{ id: string; fileNames: string[] }> = [];
+
+  if (!target) {
+    return { noteIdsToDelete, noteUpdates };
+  }
+
+  for (const note of notes) {
+    if (!Array.isArray(note.fileNames)) continue;
+    const rawNames = note.fileNames
+      .filter((fn): fn is string => typeof fn === 'string')
+      .map((fn) => fn.trim())
+      .filter(Boolean);
+
+    if (!rawNames.includes(target)) continue;
+
+    const nextFileNames = rawNames.filter((fn) => fn !== target);
+    if (nextFileNames.length === 0) {
+      noteIdsToDelete.push(note.id);
+    } else {
+      noteUpdates.push({ id: note.id, fileNames: nextFileNames });
+    }
+  }
+
+  return { noteIdsToDelete, noteUpdates };
+}

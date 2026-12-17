@@ -2,40 +2,75 @@
 
 import { notFound, useParams } from 'next/navigation';
 import Image from "next/image";
-import { Calendar, User, ArrowLeft } from "lucide-react";
+import { Calendar, User, ArrowLeft, CalendarPlus, ExternalLink } from "lucide-react";
 import Link from "next/link";
 import { useLanguage } from "@/context/language-context";
 import { useContent } from "@/hooks/use-content";
 import { type Article, defaultArticlesData } from '@/lib/data/content/articles';
+import { Button } from '@/components/ui/button';
 import { format, type Locale } from 'date-fns';
-import { sr, ru, srLatn, enUS } from 'date-fns/locale';
-import type { LanguageCode } from '@/types/content';
+import { ru, srLatn, enUS } from 'date-fns/locale';
+import { normalizeActiveLanguage, type ActiveLanguageCode } from '@/lib/i18n/normalize-lang';
 
-const localeMap: Record<LanguageCode, Locale> = {
-  "en": enUS,
-  "se": sr,
-  "ru": ru,
-  "se-lat": srLatn,
+const localeMap: Record<ActiveLanguageCode, Locale> = {
+  en: enUS,
+  ru: ru,
+  'se-lat': srLatn,
 };
 
-function FirestoreArticleView({
+const MAIN_SITE_GUIDE_SLUGS: Record<string, string> = {
+  histeroskopija: 'histeroskopija',
+  endometrioza: 'endometrioza',
+  'sta-je-papa-test': 'papa-test',
+  'labioplastika-smanjenje-malih-usana': 'labioplastika',
+  loop: 'konizacija',
+};
+
+const ACTION_COPY: Record<
+  ActiveLanguageCode,
+  { bookBtn: string; mainSiteBtn: string }
+> = {
+  'se-lat': {
+    bookBtn: 'Zakažite pregled u ordinaciji',
+    mainSiteBtn: 'Opširnije na palmoticeva.com',
+  },
+  en: {
+    bookBtn: 'Book a clinic appointment',
+    mainSiteBtn: 'Read full guide on palmoticeva.com',
+  },
+  ru: {
+    bookBtn: 'Записаться на прием в клинику',
+    mainSiteBtn: 'Подробнее на palmoticeva.com',
+  },
+};
+
+function buildMainSiteGuideUrl(slug: string, lang: ActiveLanguageCode): string | null {
+  const mappedSlug = MAIN_SITE_GUIDE_SLUGS[slug];
+  if (!mappedSlug) return null;
+  if (lang === 'en') return `https://www.palmoticeva.com/en/${mappedSlug}`;
+  if (lang === 'ru') return `https://www.palmoticeva.com/ru/${mappedSlug}`;
+  return `https://www.palmoticeva.com/${mappedSlug}`;
+}
+
+function ArticleDetailView({
   article,
   language,
   backLabel,
 }: {
   article: Article;
-  language: LanguageCode;
+  language: ActiveLanguageCode;
   backLabel: string;
 }) {
   const title = article.title[language] || article.title['se-lat'];
   const rawContent = article.content[language] || article.content['se-lat'];
   const content = rawContent
     .replace(/već 25 godina/g, 'već 28 godina (od 1998. godine)')
-    .replace(/већ 25 година/g, 'већ 28 година (од 1998. године)')
     .replace(/for 25 years/g, 'for 28 years (since 1998)')
     .replace(/уже 25 лет/g, 'уже 28 лет (с 1998 года)');
   const author = article.author[language] || article.author['se-lat'];
   const locale = localeMap[language] || srLatn;
+  const actions = ACTION_COPY[language];
+  const mainSiteUrl = buildMainSiteGuideUrl(article.slug, language);
 
   return (
     <div className="pb-24">
@@ -78,11 +113,36 @@ function FirestoreArticleView({
             />
           </div>
 
-          <div className="atelier-card p-6 md:p-10">
+          <div className="atelier-card p-6 md:p-10 space-y-8">
             <div
               className="services-prose prose prose-lg dark:prose-invert max-w-none mx-auto prose-p:leading-relaxed"
               dangerouslySetInnerHTML={{ __html: content }}
             />
+
+            <div className="pt-4 border-t border-[#003561]/10 flex flex-col sm:flex-row gap-3">
+              <Button asChild className="h-11 rounded-xl flex-1">
+                <Link
+                  href={`/${language}/appointments?usluga=${encodeURIComponent(title)}`}
+                  className="no-underline"
+                >
+                  <CalendarPlus className="h-4 w-4 mr-2" />
+                  {actions.bookBtn}
+                </Link>
+              </Button>
+              {mainSiteUrl && (
+                <Button asChild variant="outline" className="h-11 rounded-xl border-[#003561]/20">
+                  <a
+                    href={mainSiteUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="no-underline"
+                  >
+                    <ExternalLink className="h-4 w-4 mr-2 text-[#007A82]" />
+                    {actions.mainSiteBtn}
+                  </a>
+                </Button>
+              )}
+            </div>
           </div>
         </article>
       </div>
@@ -93,6 +153,7 @@ function FirestoreArticleView({
 export default function ArticlePage() {
   const params = useParams();
   const { language } = useLanguage();
+  const activeLang = normalizeActiveLanguage(language);
   const { content: t, loading: tLoading } = useContent(['article_back_button']);
 
   const slug = params.slug as string;
@@ -101,5 +162,5 @@ export default function ArticlePage() {
 
   if (!article) notFound();
 
-  return <FirestoreArticleView article={article} language={language} backLabel={backLabel} />;
+  return <ArticleDetailView article={article} language={activeLang} backLabel={backLabel} />;
 }

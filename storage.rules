@@ -23,7 +23,8 @@ service firebase.storage {
           request.auth.token.email in [
             'djordje007@gmail.com',
             'djordje@palmoticeva.com',
-            'danka@palmoticeva.com'
+            'danka@palmoticeva.com',
+            'ordinacija@palmoticeva.com'
           ]
         )
       );

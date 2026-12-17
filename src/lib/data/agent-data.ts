@@ -128,51 +128,134 @@ Biografija: ${bio}`;
 
   faqDataForAgent = `${verifiedClinicFacts}\n\n${curatedFaq}\n\n${prepChecklistsForAgent}`;
 
-  /* ---------- PROMOTIONS (Static for now) ---------- */
-  const promotions = [
-    {
-      title: 'Dijagnostička histeroskopija',
-      price: '39000',
-      subtitle: 'mogućnost biopsije endometrijuma',
-      features: [
-        'NK ćelije',
-        'Konsultacija',
-        'Priprema za VTO',
-        'Endometrial Scratching',
-      ],
-    },
-    {
-      title: 'Operativna histeroskopija',
-      price: '53000',
-      subtitle: '+ HP nalaz 5500',
-      features: [
-        'Ambulantno lečenje',
-        'HP u roku od 4 dana',
-        'Besplatna konsultacija',
-        'Postoperativno lečenje',
-      ],
-    },
-    {
-      title: 'Labioplastika',
-      price: '69000',
-      subtitle: 'Besplatna konsultacija',
-      features: [
-        'Postoperativna nega',
-        'Potpuna saradnja',
-        'Brz oporavak',
-        'Bez bola u analgosedaciji',
-        'Besplatne kontrole',
-        'Zadovoljne pacijentkinje',
-      ],
-    },
-  ];
+  /* ---------- PROMOTIONS (Localized across se-lat, en, ru) ---------- */
+  const effectiveLang: 'se-lat' | 'en' | 'ru' =
+    lang === 'en' ? 'en' : lang === 'ru' ? 'ru' : 'se-lat';
 
-  promotionsDataForAgent = promotions
+  const promotionsByLang: Record<
+    'se-lat' | 'en' | 'ru',
+    Array<{ title: string; price: string; subtitle: string; features: string[] }>
+  > = {
+    'se-lat': [
+      {
+        title: 'Dijagnostička histeroskopija',
+        price: '39.000 RSD',
+        subtitle: 'Mogućnost ciljane biopsije endometrijuma · besplatna preoperativna konsultacija (ušteda 2.500 RSD)',
+        features: [
+          'Besplatna preoperativna konsultacija ginekologa',
+          'Procena NK ćelija',
+          'Ciljana priprema za VTO',
+          'Endometrial Scratching po indikaciji',
+        ],
+      },
+      {
+        title: 'Operativna histeroskopija',
+        price: '53.000 RSD (+ HP nalaz 5.500 RSD)',
+        subtitle: 'Besplatna konsultacija + besplatne postoperativne kontrole',
+        features: [
+          'Ambulantna intervencija bez bolničkog zadržavanja',
+          'HP nalaz gotov u roku od 4 dana',
+          'Besplatna preoperativna konsultacija',
+          'Besplatno postoperativno praćenje i kontrole',
+        ],
+      },
+      {
+        title: 'Labioplastika',
+        price: '69.000 RSD',
+        subtitle: 'Sve uključeno · besplatna konsultacija + analgosedacija + besplatne kontrole',
+        features: [
+          'Besplatna preoperativna konsultacija',
+          'Bez bola u analgosedaciji uključeno u cenu',
+          'Besplatne postoperativne kontrole i nega',
+          'Brz oporavak uz diskretan, individualan pristup',
+        ],
+      },
+    ],
+    en: [
+      {
+        title: 'Diagnostic Hysteroscopy',
+        price: '39,000 RSD',
+        subtitle: 'Targeted endometrial biopsy option · complimentary preoperative consultation (2,500 RSD value)',
+        features: [
+          'Complimentary preoperative gynecologist consultation',
+          'NK cell assessment',
+          'Targeted IVF preparation',
+          'Endometrial scratching when indicated',
+        ],
+      },
+      {
+        title: 'Operative Hysteroscopy',
+        price: '53,000 RSD (+ Histopathology HP 5,500 RSD)',
+        subtitle: 'Complimentary consultation + postoperative follow-up check-ups',
+        features: [
+          'Outpatient procedure with same-day recovery',
+          'Histopathology (HP) report ready within 4 days',
+          'Complimentary pre-procedure consultation',
+          'Complimentary postoperative care and check-ups',
+        ],
+      },
+      {
+        title: 'Labiaplasty',
+        price: '69,000 RSD',
+        subtitle: 'All-inclusive package · consultation + analgosedation + follow-ups included',
+        features: [
+          'Complimentary preoperative consultation',
+          'Painless analgosedation included in package price',
+          'Complimentary postoperative care and check-ups',
+          'Fast recovery with discreet, personalized care',
+        ],
+      },
+    ],
+    ru: [
+      {
+        title: 'Диагностическая гистероскопия',
+        price: '39 000 RSD',
+        subtitle: 'Возможность прицельной биопсии эндометрия · бесплатная предоперационная консультация (экономия 2 500 RSD)',
+        features: [
+          'Бесплатная предоперационная консультация гинеколога',
+          'Оценка NK-клеток',
+          'Подготовка к ЭКО',
+          'Скретчинг эндометрия по показаниям',
+        ],
+      },
+      {
+        title: 'Оперативная гистероскопия',
+        price: '53 000 RSD (+ гистология HP 5 500 RSD)',
+        subtitle: 'Бесплатная консультация + бесплатный послеоперационный контроль',
+        features: [
+          'Амбулаторная процедура без госпитализации',
+          'Результат гистологии (HP) готов за 4 дня',
+          'Бесплатная консультация перед процедурой',
+          'Бесплатное послеоперационное наблюдение и контроль',
+        ],
+      },
+      {
+        title: 'Лабиопластика',
+        price: '69 000 RSD',
+        subtitle: 'Всё включено · консультация + анальгоседация + бесплатный контроль',
+        features: [
+          'Бесплатная предоперационная консультация',
+          'Безболезненная анальгоседация включена в стоимость',
+          'Бесплатный послеоперационный уход и контроль',
+          'Быстрое восстановление и деликатный подход',
+        ],
+      },
+    ],
+  };
+
+  const promoLabels =
+    effectiveLang === 'en'
+      ? { promo: 'Promotion', price: 'Price', details: 'Details', includes: 'Includes' }
+      : effectiveLang === 'ru'
+      ? { promo: 'Акция', price: 'Цена', details: 'Детали', includes: 'Включает' }
+      : { promo: 'Akcija', price: 'Cena', details: 'Detalji', includes: 'Uključuje' };
+
+  promotionsDataForAgent = promotionsByLang[effectiveLang]
     .map(
-      (p) => `Akcija: ${p.title}
-Cena: ${p.price} RSD
-Detalji: ${p.subtitle}
-Uključuje: ${p.features.join(', ')}`
+      (p) => `${promoLabels.promo}: ${p.title}
+${promoLabels.price}: ${p.price}
+${promoLabels.details}: ${p.subtitle}
+${promoLabels.includes}: ${p.features.join(', ')}`
     )
     .join('\n\n');
 

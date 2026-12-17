@@ -292,6 +292,7 @@ const NOTE_COPY: Record<
     standaloneNotesHeading: string;
     addToCalendarBtn: string;
     bookFollowUpBtn: string;
+    followUpServiceQuery: string;
     icsFollowUpTitle: string;
     icsTherapyTitle: string;
     icsFollowUpDesc: string;
@@ -311,6 +312,7 @@ const NOTE_COPY: Record<
     standaloneNotesHeading: 'Preporuke i terapije lekara',
     addToCalendarBtn: 'Dodaj u kalendar telefona (.ics)',
     bookFollowUpBtn: 'Zakaži kontrolu',
+    followUpServiceQuery: 'Kontrolni pregled',
     icsFollowUpTitle: 'Kontrolni pregled — Ordinacija Palmotićeva',
     icsTherapyTitle: 'Podsetnik za terapiju — Ordinacija Palmotićeva',
     icsFollowUpDesc:
@@ -331,6 +333,7 @@ const NOTE_COPY: Record<
     standaloneNotesHeading: 'Препоруке и терапије лекара',
     addToCalendarBtn: 'Додај у календар телефона (.ics)',
     bookFollowUpBtn: 'Закажи контролу',
+    followUpServiceQuery: 'Kontrolni pregled',
     icsFollowUpTitle: 'Контролни преглед — Ординација Палмотићева',
     icsTherapyTitle: 'Подсетник за терапију — Ординација Палмотићева',
     icsFollowUpDesc:
@@ -351,6 +354,7 @@ const NOTE_COPY: Record<
     standaloneNotesHeading: 'Physician Notes & Therapies',
     addToCalendarBtn: 'Add to phone calendar (.ics)',
     bookFollowUpBtn: 'Book follow-up',
+    followUpServiceQuery: 'Follow-up visit',
     icsFollowUpTitle: 'Follow-Up Visit — Palmotićeva Clinic',
     icsTherapyTitle: 'Therapy Reminder — Palmotićeva Clinic',
     icsFollowUpDesc:
@@ -371,6 +375,7 @@ const NOTE_COPY: Record<
     standaloneNotesHeading: 'Заключения и назначения врача',
     addToCalendarBtn: 'Добавить в календарь (.ics)',
     bookFollowUpBtn: 'Записаться на контроль',
+    followUpServiceQuery: 'Контрольный прием',
     icsFollowUpTitle: 'Контрольный прием — клиника «Палмотичева»',
     icsTherapyTitle: 'Напоминание о терапии — клиника «Палмотичева»',
     icsFollowUpDesc:
@@ -471,11 +476,12 @@ function DoctorNoteCard({
     }
   };
 
+  const encodedFollowUpService = encodeURIComponent(copy.followUpServiceQuery);
   const bookFollowUpHref = hasFollowUp
-    ? `/${langKey}/appointments?usluga=Kontrolni%20pregled&datum=${encodeURIComponent(
+    ? `/${langKey}/appointments?usluga=${encodedFollowUpService}&datum=${encodeURIComponent(
         followUpDateKey || (note.followUpDate || '').trim()
       )}${followUpDateKey ? `&date=${encodeURIComponent(followUpDateKey)}` : ''}`
-    : `/${langKey}/appointments?usluga=Kontrolni%20pregled`;
+    : `/${langKey}/appointments?usluga=${encodedFollowUpService}`;
 
   return (
     <div className="mt-3 rounded-xl border border-[#003561]/15 bg-white p-4 space-y-3 shadow-xs">
@@ -597,6 +603,7 @@ export default function MyResultsPage() {
   const [error, setError] = useState<string | null>(null);
   const [activeCategory, setActiveCategory] = useState<ResultCategory>('all');
   const [localSeen, setLocalSeen] = useState<string[]>([]);
+  const [downloadingFileName, setDownloadingFileName] = useState<string | null>(null);
   const [sharingFileName, setSharingFileName] = useState<string | null>(null);
   const [isRequestingVerify, setIsRequestingVerify] = useState(false);
   const [localVerifySent, setLocalVerifySent] = useState(false);
@@ -809,6 +816,22 @@ export default function MyResultsPage() {
       return rawBlob.type === 'application/pdf'
         ? rawBlob
         : new Blob([rawBlob], { type: 'application/pdf' });
+    }
+  };
+
+  const handleDownloadFile = async (file: UserFile) => {
+    if (downloadingFileName) return;
+    markFileSeen(file.name);
+    setDownloadingFileName(file.name);
+    try {
+      const pdfBlob = await fetchAuthenticatedPdfBlob(file);
+      triggerBlobDownload(pdfBlob, file.name);
+      logAnalyticsEvent('result_pdf_downloaded', { language: langKey });
+    } catch (err) {
+      console.error('Authenticated PDF blob download failed, falling back to direct open:', err);
+      window.open(file.url, '_blank', 'noopener,noreferrer');
+    } finally {
+      setDownloadingFileName(null);
     }
   };
 
@@ -1222,6 +1245,7 @@ export default function MyResultsPage() {
 
                           const renderFileRow = (file: UserFile) => {
                             const isNew = !seenSet.has(file.name);
+                            const isDownloadingThis = downloadingFileName === file.name;
                             const isSharingThis = sharingFileName === file.name;
                             return (
                               <div
@@ -1271,21 +1295,19 @@ export default function MyResultsPage() {
                                     </a>
                                   </Button>
                                   <Button
-                                    asChild
+                                    type="button"
                                     size="icon"
                                     variant="outline"
+                                    disabled={downloadingFileName !== null}
                                     className="rounded-xl h-9 w-9"
-                                    onClick={() => markFileSeen(file.name)}
+                                    onClick={() => handleDownloadFile(file)}
+                                    aria-label={lockCopy.downloadAria}
                                   >
-                                    <a
-                                      href={file.url}
-                                      download={file.name}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      aria-label={lockCopy.downloadAria}
-                                    >
+                                    {isDownloadingThis ? (
+                                      <Loader2 className="h-4 w-4 animate-spin" />
+                                    ) : (
                                       <Download className="h-4 w-4" />
-                                    </a>
+                                    )}
                                   </Button>
                                   <Button
                                     type="button"

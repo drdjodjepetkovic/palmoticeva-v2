@@ -14,6 +14,9 @@ import {
   RESULT_STORAGE_BUCKET,
   detectResultCategory,
   normalizeEmail,
+  reconcileResultBadgeAfterDelete,
+  reconcileResultNotesAfterDelete,
+  validateSafePatientResultTarget,
   type ResultCategoryKey,
 } from '@/lib/results/result-utils';
 import { claimPendingResultsForEmails } from '@/lib/results/claim-pending';
@@ -25,9 +28,6 @@ import {
 } from '@/lib/auth/account-deletion-guard';
 import type { UserProfile, Cycle, DailyEvent, Notification } from '@/types/user';
 import type { LanguageCode } from '@/types/content';
-import { type Article, type ArticlesContent } from '@/lib/data/content/articles';
-import { revalidatePath } from 'next/cache';
-import { processArticleContent } from '@/ai/flows/process-article-flow';
 
 function safeToDate(value: unknown): Date | null {
   if (!value) return null;
@@ -122,153 +122,6 @@ export async function sendNotificationToUser(
     return { success: true };
   } catch (error: any) {
     console.error('Error sending notification:', error);
-    return { success: false, error: `Greška na serveru: ${error.message}` };
-  }
-}
-
-// +--------------------------------+
-// |   ARTICLE MANAGEMENT           |
-// +--------------------------------+
-
-export async function addArticle(
-  idToken: string,
-  articleContent: { title: string; summary: string; content: string },
-  slug: string,
-  image: string,
-  date: string
-): Promise<{ success: boolean; error?: string }> {
-  try {
-    await requireAdmin(idToken);
-    const docRef = dbAdmin.collection('page_content').doc('articles');
-    const docSnap = await docRef.get();
-
-    if (docSnap.exists) {
-      const existingData = docSnap.data() as ArticlesContent | undefined;
-      if (existingData?.articles?.some((a) => a.slug === slug)) {
-        return { success: false, error: 'Članak sa ovim slug-om već postoji.' };
-      }
-    }
-
-    const processedData = await processArticleContent(articleContent);
-
-    const newArticle: Article = {
-      slug,
-      image,
-      date,
-      title: processedData.title,
-      summary: processedData.summary,
-      content: processedData.content,
-      author: {
-        'se-lat': 'Ginekološka ordinacija Palmotićeva',
-        en: 'Palmotićeva Gynecology Clinic',
-        se: 'Гинеколошка ординација Палмотићева',
-        ru: 'Гинекологическая клиника «Палмотичева»',
-      },
-    };
-
-    if (docSnap.exists) {
-      await docRef.update({
-        articles: FieldValue.arrayUnion(newArticle),
-      });
-    } else {
-      await docRef.set({ articles: [newArticle], version: 1 });
-    }
-
-    revalidatePath('/[lang]/articles', 'page');
-    revalidatePath(`/[lang]/articles/${slug}`, 'page');
-
-    return { success: true };
-  } catch (error: any) {
-    console.error('Error adding article:', error);
-    return { success: false, error: `Greška na serveru: ${error.message}` };
-  }
-}
-
-export async function updateArticle(
-  idToken: string,
-  originalSlug: string,
-  articleContent: { title: string; summary: string; content: string },
-  newSlug: string,
-  image: string,
-  date: string
-): Promise<{ success: boolean; error?: string }> {
-  try {
-    await requireAdmin(idToken);
-    const docRef = dbAdmin.collection('page_content').doc('articles');
-    const docSnap = await docRef.get();
-
-    if (!docSnap.exists) {
-      return { success: false, error: 'Dokument sa člancima nije pronađen.' };
-    }
-
-    const data = docSnap.data() as ArticlesContent;
-    const articles = [...(data.articles || [])];
-
-    const articleIndex = articles.findIndex((a) => a.slug === originalSlug);
-    if (articleIndex === -1) {
-      return { success: false, error: 'Članak za izmenu nije pronađen.' };
-    }
-
-    if (
-      originalSlug !== newSlug &&
-      articles.some((a, i) => i !== articleIndex && a.slug === newSlug)
-    ) {
-      return { success: false, error: 'Novi slug se već koristi za drugi članak.' };
-    }
-
-    const processedData = await processArticleContent(articleContent);
-
-    const updatedArticle: Article = {
-      ...articles[articleIndex],
-      slug: newSlug,
-      image,
-      date,
-      title: processedData.title,
-      summary: processedData.summary,
-      content: processedData.content,
-    };
-
-    articles[articleIndex] = updatedArticle;
-
-    await docRef.update({ articles });
-
-    revalidatePath('/[lang]/articles', 'page');
-    revalidatePath(`/[lang]/articles/${newSlug}`, 'page');
-    if (originalSlug !== newSlug) {
-      revalidatePath(`/[lang]/articles/${originalSlug}`, 'page');
-    }
-
-    return { success: true };
-  } catch (error: any) {
-    console.error('Error updating article:', error);
-    return { success: false, error: `Greška na serveru: ${error.message}` };
-  }
-}
-
-export async function deleteArticle(
-  idToken: string,
-  slug: string
-): Promise<{ success: boolean; error?: string }> {
-  try {
-    await requireAdmin(idToken);
-    const docRef = dbAdmin.collection('page_content').doc('articles');
-    const docSnap = await docRef.get();
-
-    if (docSnap.exists) {
-      const data = docSnap.data() as ArticlesContent;
-      const articles = data.articles || [];
-      const updatedArticles = articles.filter((a: Article) => a.slug !== slug);
-
-      if (articles.length !== updatedArticles.length) {
-        await docRef.update({ articles: updatedArticles });
-        revalidatePath('/[lang]/articles', 'page');
-        revalidatePath(`/[lang]/articles/${slug}`, 'page');
-        return { success: true };
-      }
-    }
-    return { success: false, error: 'Članak nije pronađen.' };
-  } catch (error: any) {
-    console.error('Error deleting article:', error);
     return { success: false, error: `Greška na serveru: ${error.message}` };
   }
 }
@@ -2252,5 +2105,87 @@ export async function getPatientResultsForAdmin(
   } catch (error: any) {
     console.error('Error fetching patient results for admin:', error);
     return { files: [], error: `Greška pri učitavanju nalaza: ${error?.message || 'Nepoznata greška'}` };
+  }
+}
+
+export async function deletePatientResultForAdmin(
+  idToken: string,
+  uid: string,
+  fileName: string
+): Promise<{ success: boolean; unreadResultsCount?: number; error?: string }> {
+  try {
+    await requireAdmin(idToken);
+    const validated = validateSafePatientResultTarget(uid, fileName);
+    if (!validated.ok) {
+      return { success: false, error: validated.error };
+    }
+
+    const bucket = storageAdmin.bucket(RESULT_STORAGE_BUCKET);
+    await bucket.file(validated.storagePath).delete({ ignoreNotFound: true });
+
+    // Reconcile remaining Storage files with users/{uid}.seenResults & unreadResultsCount
+    // so deleting an unread PDF never leaves a phantom "Stigao je novi nalaz" badge.
+    const [remainingFiles] = await bucket.getFiles({ prefix: `files/${validated.uid}/` });
+    const remainingNames = remainingFiles
+      .filter((f) => !f.name.endsWith('/'))
+      .map((f) => f.name.split('/').pop() || '')
+      .filter(Boolean);
+
+    const userRef = dbAdmin.collection('users').doc(validated.uid);
+    const [userSnap, notesSnap] = await Promise.all([
+      userRef.get(),
+      userRef.collection('resultNotes').get(),
+    ]);
+
+    const { noteIdsToDelete, noteUpdates } = reconcileResultNotesAfterDelete(
+      notesSnap.docs.map((docSnap) => ({
+        id: docSnap.id,
+        fileNames: docSnap.data()?.fileNames,
+      })),
+      validated.fileName
+    );
+
+    const batch = dbAdmin.batch();
+    let hasBatchOps = false;
+    let resolvedUnreadCount = 0;
+
+    if (userSnap.exists) {
+      const userData = userSnap.data() || {};
+      const { nextSeenResults, nextUnreadResultsCount } = reconcileResultBadgeAfterDelete({
+        deletedFileName: validated.fileName,
+        remainingStorageFileNames: remainingNames,
+        existingSeenResults: userData.seenResults,
+      });
+
+      batch.update(userRef, {
+        seenResults: nextSeenResults,
+        unreadResultsCount: nextUnreadResultsCount,
+      });
+      hasBatchOps = true;
+      resolvedUnreadCount = nextUnreadResultsCount;
+    }
+
+    for (const noteId of noteIdsToDelete) {
+      batch.delete(userRef.collection('resultNotes').doc(noteId));
+      hasBatchOps = true;
+    }
+    for (const upd of noteUpdates) {
+      batch.update(userRef.collection('resultNotes').doc(upd.id), {
+        fileNames: upd.fileNames,
+      });
+      hasBatchOps = true;
+    }
+
+    if (hasBatchOps) {
+      await batch.commit();
+    }
+
+    return { success: true, unreadResultsCount: resolvedUnreadCount };
+  } catch (error: any) {
+    console.error('[deletePatientResultForAdmin] Error deleting patient PDF:', error);
+    return {
+      success: false,
+      error: `Greška pri brisanju nalaza: ${error?.message || 'Nepoznata greška'}`,
+    };
   }
 }

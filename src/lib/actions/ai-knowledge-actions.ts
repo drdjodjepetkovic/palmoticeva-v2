@@ -186,15 +186,18 @@ function safeToIso(value: unknown, fallback: string | null): string | null {
 }
 
 function normalizeLanguageCode(value: unknown): LanguageCode {
-  if (value === 'en' || value === 'ru' || value === 'se' || value === 'se-lat') {
+  if (value === 'en' || value === 'ru') {
     return value;
   }
   return 'se-lat';
 }
 
 function normalizeKnowledgeLanguage(value: unknown): AiKnowledgeLanguage {
-  if (value === 'all' || value === 'en' || value === 'ru' || value === 'se' || value === 'se-lat') {
+  if (value === 'all' || value === 'en' || value === 'ru') {
     return value;
+  }
+  if (value === 'se' || value === 'se-lat') {
+    return 'se-lat';
   }
   return 'all';
 }
@@ -318,7 +321,13 @@ export async function saveAiKnowledgeOverride(
       return { success: false, error: firstIssue };
     }
 
-    const parsed = parsedResult.data;
+    const parsed = {
+      ...parsedResult.data,
+      language:
+        parsedResult.data.language === 'se'
+          ? ('se-lat' as const)
+          : parsedResult.data.language,
+    };
     const nowIso = new Date().toISOString();
     const overridesCol = dbAdmin.collection('ai_knowledge_overrides');
     const overrideRef = parsed.id ? overridesCol.doc(parsed.id) : overridesCol.doc();

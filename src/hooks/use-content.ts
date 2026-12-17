@@ -6,6 +6,7 @@ import { db } from '@/lib/firebase/client';
 import type { ContentMap, LanguageCode } from '@/types/content';
 import { useLanguage } from '@/context/language-context';
 import { defaultContent } from '@/lib/data/default-content';
+import { normalizeActiveLanguage } from '@/lib/i18n/normalize-lang';
 
 const contentCache = new Map<string, Record<string, any>>();
 
@@ -77,7 +78,8 @@ function buildInitialContent(
  * only for keys not bundled in defaultContent.
  */
 export const useContent = (ids: string[]) => {
-  const { language } = useLanguage();
+  const { language: rawLanguage } = useLanguage();
+  const language: LanguageCode = normalizeActiveLanguage(rawLanguage);
   const idsKey = ids.join('|');
 
   const [content, setContent] = useState<ContentMap>(

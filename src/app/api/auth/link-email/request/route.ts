@@ -101,12 +101,13 @@ export async function POST(request: Request) {
       typeof userData.preferredLanguage === 'string'
         ? (userData.preferredLanguage as ResultsEmailLanguage)
         : undefined;
-    const lang: ResultsEmailLanguage =
+    const rawLang: ResultsEmailLanguage =
       langFromBody && ALLOWED_LANGUAGES.has(langFromBody)
         ? langFromBody
         : langFromProfile && ALLOWED_LANGUAGES.has(langFromProfile)
         ? langFromProfile
         : 'se-lat';
+    const lang: ResultsEmailLanguage = rawLang === 'se' ? 'se-lat' : rawLang;
 
     // Cryptographically secure 6-digit OTP
     const code = String(randomInt(100000, 1000000));

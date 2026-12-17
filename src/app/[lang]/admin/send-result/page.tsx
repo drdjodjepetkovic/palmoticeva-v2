@@ -89,7 +89,6 @@ const CATEGORY_BADGE_LABELS: Record<string, string> = {
 
 const LANG_OPTIONS: Array<{ value: EmailLang; label: string }> = [
   { value: 'se-lat', label: 'Srpski' },
-  { value: 'se', label: 'Српски (ћир.)' },
   { value: 'en', label: 'English' },
   { value: 'ru', label: 'Русский' },
 ];
@@ -166,8 +165,10 @@ function SendResultInner() {
       prefilledRef.current = true;
       if (qpEmail) setRecipientEmail(qpEmail);
       if (qpName) setRecipientName(qpName);
-      if (qpLang === 'en' || qpLang === 'ru' || qpLang === 'se' || qpLang === 'se-lat') {
+      if (qpLang === 'en' || qpLang === 'ru') {
         setEmailLang(qpLang);
+      } else if (qpLang === 'se' || qpLang === 'se-lat') {
+        setEmailLang('se-lat');
       }
       if (qpUid) {
         setSelectedMatch({
@@ -237,11 +238,7 @@ function SendResultInner() {
     setSelectedMatch(m);
     setRecipientEmail(m.email || '');
     setRecipientName(m.fullName || '');
-    if (
-      m.preferredLanguage === 'en' ||
-      m.preferredLanguage === 'ru' ||
-      m.preferredLanguage === 'se'
-    ) {
+    if (m.preferredLanguage === 'en' || m.preferredLanguage === 'ru') {
       setEmailLang(m.preferredLanguage);
     } else {
       setEmailLang('se-lat');

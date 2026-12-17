@@ -433,3 +433,82 @@ export function buildCalendarExport(
     },
   };
 }
+
+/**
+ * Adds 12 calendar months in Europe/Belgrade (clamping Feb 29 -> Feb 28 on non-leap years).
+ */
+export function addOneCalendarYearBelgrade(date: Date): { dueDate: Date; dueDateKey: string } {
+  const [y, m, d] = toBelgradeDateKey(date).split('-').map(Number);
+  const nextYear = y + 1;
+  const maxDay = new Date(Date.UTC(nextYear, m, 0)).getUTCDate();
+  const clampedDay = Math.min(d, maxDay);
+  const dueDateKey = `${nextYear}-${String(m).padStart(2, '0')}-${String(clampedDay).padStart(2, '0')}`;
+  return {
+    dueDate: parseDateKeyToLocalNoon(dueDateKey),
+    dueDateKey,
+  };
+}
+
+export function formatDateKeyDdMmYyyy(dateKey: string): string {
+  const [y, m, d] = dateKey.split('-');
+  if (!y || !m || !d) return dateKey;
+  return `${d}.${m}.${y}.`;
+}
+
+export function addOneDayToDateKey(dateKey: string): string {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  const nextUtc = new Date(Date.UTC(y, m - 1, d + 1));
+  return `${nextUtc.getUTCFullYear()}-${String(nextUtc.getUTCMonth() + 1).padStart(2, '0')}-${String(nextUtc.getUTCDate()).padStart(2, '0')}`;
+}
+
+export function computePapaReminderMeta(lastPapaDate: Date, todayBelgrade: Date) {
+  const lastPapaKey = toBelgradeDateKey(lastPapaDate);
+  const todayKey = toBelgradeDateKey(todayBelgrade);
+  const { dueDate, dueDateKey } = addOneCalendarYearBelgrade(lastPapaDate);
+
+  const [papaY, papaM, papaD] = lastPapaKey.split('-').map(Number);
+  const [todayY, todayM, todayD] = todayKey.split('-').map(Number);
+  const [dueY, dueM, dueD] = dueDateKey.split('-').map(Number);
+
+  const todayUtcDays = Math.floor(Date.UTC(todayY, todayM - 1, todayD) / MS_PER_DAY);
+  const dueUtcDays = Math.floor(Date.UTC(dueY, dueM - 1, dueD) / MS_PER_DAY);
+  const daysUntilDue = dueUtcDays - todayUtcDays;
+
+  const rawMonthsElapsed = (todayY - papaY) * 12 + (todayM - papaM) - (todayD < papaD ? 1 : 0);
+  const monthsElapsed = Math.max(0, rawMonthsElapsed);
+  const monthsRemaining = Math.max(1, 12 - monthsElapsed);
+
+  return {
+    lastPapaKey,
+    dueDate,
+    dueDateKey,
+    nextDayKey: addOneDayToDateKey(dueDateKey),
+    daysUntilDue,
+    monthsRemaining,
+    isDueSoon: daysUntilDue <= 30,
+  };
+}
+
+function clampReminderDays(value: unknown, fallback: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.max(0, Math.min(7, Math.round(value)));
+}
+
+/**
+ * Resolves cycle reminder enablement & daysBefore offsets consistently between UI defaults
+ * (`nextPeriod: 3`, `fertileWindow: 1`, `ovulation: 1`) and server-side cron evaluation.
+ */
+export function resolveReminderOffsets(raw?: {
+  nextPeriod?: { enabled?: boolean; daysBefore?: number };
+  fertileWindow?: { enabled?: boolean; daysBefore?: number };
+  ovulation?: { enabled?: boolean; daysBefore?: number };
+} | null) {
+  return {
+    nextPeriodEnabled: raw?.nextPeriod?.enabled !== false,
+    nextPeriodDaysBefore: clampReminderDays(raw?.nextPeriod?.daysBefore, 3),
+    fertileEnabled: raw?.fertileWindow?.enabled !== false,
+    fertileDaysBefore: clampReminderDays(raw?.fertileWindow?.daysBefore, 1),
+    ovulationEnabled: raw?.ovulation?.enabled !== false,
+    ovulationDaysBefore: clampReminderDays(raw?.ovulation?.daysBefore, 1),
+  };
+}

@@ -90,11 +90,17 @@ export const CATEGORIES: Record<CategoryKey, CategoryConfig> = {
 const SLUG_TO_CATEGORY: Record<string, CategoryKey> = {
   'histeroskopija': 'diagnostics',
   'endometrioza': 'conditions',
+  'sta-je-papa-test': 'diagnostics',
+  'bezbedan-prekid-trudnoce': 'surgery',
+  'labioplastika-smanjenje-malih-usana': 'surgery',
+  'loop': 'surgery',
 };
 
 // Slugs that belong to two categories (primary from SLUG_TO_CATEGORY, secondary here)
 const SLUG_SECONDARY_CATEGORY: Record<string, CategoryKey> = {
   'histeroskopija': 'surgery',
+  'endometrioza': 'infertility',
+  'loop': 'diagnostics',
 };
 
 export function getCategoryForSlug(slug: string): CategoryConfig | null {

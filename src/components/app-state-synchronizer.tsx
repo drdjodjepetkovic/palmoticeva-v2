@@ -6,8 +6,7 @@ import { useLanguage } from '@/context/language-context';
 import { useRouter, usePathname } from 'next/navigation';
 import { cn } from '@/lib/utils';
 import { logAnalyticsEvent } from '@/lib/firebase/client';
-
-const SUPPORTED_LANGUAGES = ['en', 'se', 'ru', 'se-lat'];
+import { ACTIVE_LANGUAGES, buildLanguageSwitchUrl, normalizeActiveLanguage } from '@/lib/i18n/normalize-lang';
 
 export function AppStateSynchronizer() {
   const { userProfile, loading } = useAuth();
@@ -45,21 +44,26 @@ export function AppStateSynchronizer() {
   useEffect(() => {
     if (loading) return;
 
-    // Redirect user to their preferred language ONCE after login
+    // Redirect user to their preferred language ONCE after login (normalizing legacy 'se' -> 'se-lat')
     const hasRedirected = sessionStorage.getItem('lang_redirected');
-    const preferredLang = userProfile?.preferredLanguage;
-    const isValidPreferred = Boolean(preferredLang && SUPPORTED_LANGUAGES.includes(preferredLang));
+    const rawPreferred = userProfile?.preferredLanguage;
+    const preferredLang = rawPreferred ? normalizeActiveLanguage(rawPreferred) : undefined;
+    const isValidPreferred = Boolean(
+      preferredLang && (ACTIVE_LANGUAGES as readonly string[]).includes(preferredLang)
+    );
 
-    if (userProfile && isValidPreferred && preferredLang !== language && !hasRedirected) {
-      const newPathname = pathname.replace(new RegExp(`^/${language}(?=/|$)`), `/${preferredLang}`);
-      if (pathname !== newPathname) {
+    if (userProfile && isValidPreferred && preferredLang && preferredLang !== language && !hasRedirected) {
+      const currentSearch = typeof window !== 'undefined' ? window.location.search : '';
+      const nextUrl = buildLanguageSwitchUrl(pathname, currentSearch, preferredLang);
+      const currentFull = `${pathname}${currentSearch}`;
+      if (currentFull !== nextUrl) {
         sessionStorage.setItem('lang_redirected', 'true');
         try {
           document.cookie = `palm_lang=${preferredLang}; Path=/; Max-Age=31536000; SameSite=Lax`;
         } catch {
           // ignore cookie restrictions
         }
-        router.replace(newPathname);
+        router.replace(nextUrl);
       }
     }
 

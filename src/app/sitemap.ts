@@ -22,6 +22,14 @@ export default function sitemap(): MetadataRoute.Sitemap {
         lastModified,
         changeFrequency: 'monthly',
         priority: page === '' ? 1.0 : 0.9,
+        alternates: {
+          languages: {
+            'sr-Latn': `${URL}/se-lat${page}`,
+            en: `${URL}/en${page}`,
+            ru: `${URL}/ru${page}`,
+            'x-default': `${URL}/se-lat${page}`,
+          },
+        },
       });
     });
   });

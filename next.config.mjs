@@ -4,6 +4,22 @@ import { withSentryConfig } from "@sentry/nextjs";
 const nextConfig = {
     reactStrictMode: true,
 
+    experimental: {
+        serverActions: {
+            bodySizeLimit: '4mb',
+        },
+    },
+
+    async redirects() {
+        return [
+            {
+                source: '/:lang/admin/storage-manager',
+                destination: '/:lang/admin/send-result',
+                permanent: false,
+            },
+        ];
+    },
+
     async rewrites() {
         return [
             // First-party Firebase Auth handler proxy (prevents iOS Safari ITP blocking in Standalone PWA)

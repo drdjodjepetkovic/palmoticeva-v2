@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { normalizeActiveLanguage, resolveCyrillicRedirectPath } from '@/lib/i18n/normalize-lang';
 
-const supportedLangs = ['en', 'se', 'ru', 'se-lat'];
+const supportedLangs = ['en', 'ru', 'se-lat'];
 const defaultLang = 'se-lat';
 
 function detectPreferredLang(acceptLanguageHeader: string | null): string {
@@ -23,7 +24,7 @@ function detectPreferredLang(acceptLanguageHeader: string | null): string {
 }
 
 export function middleware(request: NextRequest) {
-  const { pathname } = request.nextUrl;
+  const { pathname, search } = request.nextUrl;
 
   const public_files = [
     '/.well-known/',
@@ -53,6 +54,15 @@ export function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
+  // Permanently redirect retired Serbian Cyrillic (`/se`, `/se/*`) to Serbian Latin (`/se-lat`, `/se-lat/*`)
+  const cyrillicRedirect = resolveCyrillicRedirectPath(pathname, search);
+  if (cyrillicRedirect) {
+    const redirectUrl = request.nextUrl.clone();
+    const [targetPathname] = cyrillicRedirect.split('?');
+    redirectUrl.pathname = targetPathname;
+    return NextResponse.redirect(redirectUrl, 308);
+  }
+
   const pathnameHasLang = supportedLangs.some(
     (lang) => pathname.startsWith(`/${lang}/`) || pathname === `/${lang}`
   );
@@ -61,10 +71,11 @@ export function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
-  const cookieLang = request.cookies.get('palm_lang')?.value;
+  const rawCookieLang = request.cookies.get('palm_lang')?.value;
+  const normalizedCookieLang = rawCookieLang ? normalizeActiveLanguage(rawCookieLang) : null;
   const detectedLang =
-    cookieLang && supportedLangs.includes(cookieLang)
-      ? cookieLang
+    rawCookieLang && (supportedLangs.includes(rawCookieLang) || rawCookieLang === 'se') && normalizedCookieLang
+      ? normalizedCookieLang
       : detectPreferredLang(request.headers.get('accept-language'));
   request.nextUrl.pathname = pathname === '/' ? `/${detectedLang}` : `/${detectedLang}${pathname}`;
   return NextResponse.redirect(request.nextUrl);

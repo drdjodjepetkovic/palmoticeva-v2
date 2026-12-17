@@ -62,10 +62,11 @@ export async function POST(request: Request) {
 
     const langCandidate =
       typeof body.lang === 'string' ? (body.lang.trim() as ResultsEmailLanguage) : 'se-lat';
-    const lang: ResultsEmailLanguage = ALLOWED_LANGUAGES.has(langCandidate)
+    const rawLang: ResultsEmailLanguage = ALLOWED_LANGUAGES.has(langCandidate)
       ? langCandidate
       : 'se-lat';
-    const returnTo = sanitizeReturnTo(body.returnTo, lang);
+    const lang: ResultsEmailLanguage = rawLang === 'se' ? 'se-lat' : rawLang;
+    const returnTo = sanitizeReturnTo(body.returnTo, lang).replace(/^\/se(?=\/|$)/, '/se-lat');
 
     // Rate limit: max 5 per 15 min per email AND per IP
     const clientIp = extractClientIp(request);

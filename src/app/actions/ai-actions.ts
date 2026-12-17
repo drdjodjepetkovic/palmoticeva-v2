@@ -14,6 +14,13 @@ import {
     validateAiReportPayload,
     type ReportAiResponseInput,
 } from '@/lib/ai/report-validation';
+import {
+    MAX_VOICE_AUDIO_BYTES,
+    MIN_VOICE_AUDIO_BYTES,
+    parseGeminiTranscriptionOutput,
+    resolveAudioMimeType,
+} from '@/lib/ai/voice-utils';
+import { normalizeActiveLanguage } from '@/lib/i18n/normalize-lang';
 
 const PRIMARY_MODEL = process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite';
 const MODEL_CANDIDATES = Array.from(
@@ -340,10 +347,7 @@ async function loadTrustedUserCycleContext(uid: string): Promise<string | null> 
 
 // Renamed function to force fresh execution and avoid caching issues
 export async function runConversationalAgentV2(input: ConversationalAgentInput): Promise<ConversationalAgentOutput> {
-    const safeLang: ConversationalAgentInput['language'] =
-        input?.language === 'en' || input?.language === 'ru' || input?.language === 'se' || input?.language === 'se-lat'
-            ? input.language
-            : 'se-lat';
+    const safeLang: ConversationalAgentInput['language'] = normalizeActiveLanguage(input?.language);
 
     try {
         const apiKey = process.env.GEMINI_API_KEY;
@@ -903,5 +907,147 @@ export async function reportAiResponse(
             success: false,
             error: 'Trenutno nije moguće poslati prijavu. Pokušajte ponovo.',
         };
+    }
+}
+
+export type VoiceTranscriptionErrorCode =
+    | 'EMPTY_AUDIO'
+    | 'UNSUPPORTED_FORMAT'
+    | 'RATE_LIMITED'
+    | 'NO_SPEECH'
+    | 'SERVER_ERROR';
+
+export interface VoiceTranscriptionResult {
+    success: boolean;
+    transcript?: string;
+    errorCode?: VoiceTranscriptionErrorCode;
+}
+
+const CLINIC_VOICE_VOCABULARY =
+    'Palmotićeva, Palm +, dr Slobodanka Petković, dr Đorđe Petković, histeroskopija, histeroresektoskopija, laparoskopija, kolposkopija, labioplastika, konizacija, LOOP, LEEP, radio-nož, folikulometrija, PAPA test, Papanikolau, HPV tipizacija, hlamidija, mikoplazma, ureaplazma, cervikalni bris, vaginalni bris, biopsija endometrijuma, polipektomija, polip, miom, endometrioza, cista jajnika, PCOS, analgosedacija, Karmanova kanila, HP nalaz, histopatološki nalaz, NK ćelije, endometrial scratching, VTO, spirala, Mirena, 4D ultrazvuk, ekspertski ultrazvuk, plodni dani, ovulacija, menstruacija, menopauza';
+
+/**
+ * Server-side voice-to-text transcription powered by Gemini (`gemini-3.5-flash-lite`).
+ * Works identically across installed iPhone Standalone PWA (`audio/mp4`), Android TWA (`audio/webm`),
+ * Safari, and Desktop browsers where `webkitSpeechRecognition` fails with `service-not-allowed`.
+ */
+export async function transcribeVoiceInput(formData: FormData): Promise<VoiceTranscriptionResult> {
+    try {
+        const apiKey = process.env.GEMINI_API_KEY;
+        if (!apiKey) {
+            console.error('[transcribeVoiceInput] GEMINI_API_KEY is not configured');
+            return { success: false, errorCode: 'SERVER_ERROR' };
+        }
+
+        const audioEntry = formData.get('audio');
+        if (
+            !audioEntry ||
+            typeof audioEntry !== 'object' ||
+            typeof (audioEntry as Blob).arrayBuffer !== 'function'
+        ) {
+            return { success: false, errorCode: 'EMPTY_AUDIO' };
+        }
+
+        const audioBlob = audioEntry as Blob;
+        if (audioBlob.size < MIN_VOICE_AUDIO_BYTES) {
+            return { success: false, errorCode: 'EMPTY_AUDIO' };
+        }
+        if (audioBlob.size > MAX_VOICE_AUDIO_BYTES) {
+            return { success: false, errorCode: 'UNSUPPORTED_FORMAT' };
+        }
+
+        const rawLang = formData.get('language');
+        const activeLang = normalizeActiveLanguage(rawLang);
+        const rawIdToken = formData.get('idToken');
+        const idToken =
+            typeof rawIdToken === 'string' && rawIdToken.length <= 4096 ? rawIdToken : undefined;
+
+        const verifiedUid = await verifyIdTokenOptional(idToken);
+        const rateKey = verifiedUid ? `voice:uid:${verifiedUid}` : 'voice:anon:global';
+        const rateMax = verifiedUid ? 35 : 90;
+        if (isAiRateLimited(rateKey, rateMax)) {
+            return { success: false, errorCode: 'RATE_LIMITED' };
+        }
+
+        const arrayBuf = await audioBlob.arrayBuffer();
+        const bytes = new Uint8Array(arrayBuf);
+        const declaredMime = audioBlob.type || formData.get('mimeType');
+        const mimeType = resolveAudioMimeType(bytes, declaredMime);
+        if (!mimeType) {
+            return { success: false, errorCode: 'UNSUPPORTED_FORMAT' };
+        }
+
+        const base64Audio = Buffer.from(bytes).toString('base64');
+        const languageHint =
+            activeLang === 'en'
+                ? 'English (or Serbian Latin if the user speaks Serbian)'
+                : activeLang === 'ru'
+                ? 'Russian (or Serbian Latin if the user speaks Serbian)'
+                : 'Serbian Latin (sr-Latn, latinica — NEVER Serbian Cyrillic)';
+
+        const transcriptionInstruction = `You are a medical speech-to-text transcriber for "Ginekološka ordinacija Palmotićeva" in Belgrade.
+STRICT RULES:
+1. Transcribe ONLY the exact words spoken by the user in the audio clip. Do NOT answer the question, do NOT translate, and do NOT add commentary.
+2. Expected primary language: ${languageHint}. Whenever the speaker speaks Serbian, ALWAYS write in Serbian Latin script (latinica with č, ć, ž, š, đ) — NEVER use Serbian Cyrillic.
+3. Domain vocabulary for accurate spelling: ${CLINIC_VOICE_VOCABULARY}.
+4. If the audio contains only silence, background noise, or no intelligible speech, return {"transcript": ""}.
+5. Return ONLY a JSON object with a single string field: {"transcript": "..."}.`;
+
+        const genAI = new GoogleGenerativeAI(apiKey);
+        let rawModelText = '';
+        let lastErr: unknown = null;
+
+        for (const candidateModel of MODEL_CANDIDATES) {
+            try {
+                const model = genAI.getGenerativeModel({
+                    model: candidateModel,
+                    systemInstruction: transcriptionInstruction,
+                    generationConfig: {
+                        maxOutputTokens: 512,
+                        temperature: 0.1,
+                        responseMimeType: 'application/json',
+                    },
+                });
+
+                const result = await model.generateContent([
+                    {
+                        inlineData: {
+                            mimeType,
+                            data: base64Audio,
+                        },
+                    },
+                    { text: 'Transcribe this voice question into JSON {"transcript": "..."}.' },
+                ]);
+
+                const candidateText = result.response.text();
+                if (candidateText && candidateText.trim()) {
+                    rawModelText = candidateText;
+                    break;
+                }
+            } catch (err) {
+                lastErr = err;
+                console.warn(
+                    `[transcribeVoiceInput] Model "${candidateModel}" failed:`,
+                    err instanceof Error ? err.message : String(err)
+                );
+            }
+        }
+
+        if (!rawModelText) {
+            if (lastErr) {
+                console.error('[transcribeVoiceInput] All models failed:', lastErr);
+            }
+            return { success: false, errorCode: 'SERVER_ERROR' };
+        }
+
+        const transcript = parseGeminiTranscriptionOutput(rawModelText);
+        if (!transcript) {
+            return { success: false, errorCode: 'NO_SPEECH' };
+        }
+
+        return { success: true, transcript };
+    } catch (error) {
+        console.error('[transcribeVoiceInput] Unexpected error:', error);
+        return { success: false, errorCode: 'SERVER_ERROR' };
     }
 }

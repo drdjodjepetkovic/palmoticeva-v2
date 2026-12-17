@@ -239,11 +239,15 @@ function parseCreatedAtDate(value: unknown): Date {
 function normalizeNotificationLink(rawLink: string, lang: LanguageCode): string {
   const trimmed = (rawLink || '/my-profile').trim();
   if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  const withSlash = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
-  if (/^\/(en|se|ru|se-lat)(\/|$)/.test(withSlash)) {
+  const withSlash = (trimmed.startsWith('/') ? trimmed : `/${trimmed}`).replace(
+    /^\/se(?=\/|$)/,
+    '/se-lat'
+  );
+  if (/^\/(en|ru|se-lat)(\/|$)/.test(withSlash)) {
     return withSlash;
   }
-  return `/${lang}${withSlash}`;
+  const activeLang = lang === 'se' ? 'se-lat' : lang;
+  return `/${activeLang}${withSlash}`;
 }
 
 function NotificationsPageSkeleton() {

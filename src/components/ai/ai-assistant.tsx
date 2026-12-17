@@ -2,8 +2,10 @@
 "use client";
 
 import { reportAiResponse, runConversationalAgentV2 } from '@/app/actions/ai-actions';
-import type { ConversationalAgentInput, ConversationalAgentOutput, HistoryItem } from '@/types/ai-types';
+import type { ConversationalAgentOutput, HistoryItem } from '@/types/ai-types';
 import type { AiReportCategory } from '@/lib/ai/report-validation';
+import { appendTranscriptToInput } from '@/lib/ai/voice-utils';
+import { normalizeActiveLanguage } from '@/lib/i18n/normalize-lang';
 import { useAuth } from '@/hooks/use-auth';
 import { useLanguage } from '@/context/language-context';
 import { cn } from '@/lib/utils';
@@ -20,17 +22,7 @@ import { useContent } from '@/hooks/use-content';
 import { Avatar, AvatarFallback, AvatarImage } from '../ui/avatar';
 import { MascotAvatar } from './mascot-avatar';
 import { v4 as uuidv4 } from 'uuid';
-import { doc, getDoc, collection, getDocs, query, orderBy, limit } from 'firebase/firestore';
-import { db, logAnalyticsEvent } from '@/lib/firebase/client';
-import { type Cycle, type DailyEvent } from '@/types/user';
-import {
-  addCalendarDays,
-  diffCalendarDays,
-  getTodayBelgrade,
-  isSameCalendarDay,
-  parseCyclesSafe,
-  toBelgradeDateKey,
-} from '@/lib/cycle-utils';
+import { logAnalyticsEvent } from '@/lib/firebase/client';
 
 
 interface Message {
@@ -45,8 +37,6 @@ interface Message {
   }[];
 }
 
-type MenstrualData = NonNullable<ConversationalAgentInput['menstrualData']>;
-
 import { UserEventType } from '@/lib/events';
 import { useEventBus } from '@/context/event-bus-context';
 
@@ -59,114 +49,6 @@ const contentIds = [
   'aiError',
   'aiPlaceholder'
 ];
-
-// This function is now part of the component to fetch menstrual data when needed.
-const getMenstrualDataForAgent = async (userId: string): Promise<MenstrualData> => {
-  try {
-    const cycleDocRef = doc(db, 'users', userId, 'cycleData', 'main');
-    const cycleDocSnap = await getDoc(cycleDocRef);
-
-    if (!cycleDocSnap.exists()) {
-      return { error: "Korisnica još nije podesila kalendar.", isPeriod: false, isFertile: false, isOvulation: false };
-    }
-
-    const cycleData = cycleDocSnap.data();
-    const cycles: Cycle[] = parseCyclesSafe(cycleData.cycles);
-
-    const avgCycleLength = Math.max(15, Math.min(60, cycleData.avgCycleLength || 28));
-    const avgPeriodLength = Math.max(1, Math.min(15, cycleData.avgPeriodLength || 5));
-
-    if (cycles.length === 0) {
-      return { error: "Korisnica još nije unela nijedan ciklus.", isPeriod: false, isFertile: false, isOvulation: false };
-    }
-
-    const today = getTodayBelgrade();
-    const lastCycle = cycles
-      .filter(c => c.type === 'regular')
-      .slice()
-      .sort((a, b) => diffCalendarDays(b.startDate, a.startDate))[0];
-
-    if (!lastCycle) {
-      return { error: "Nema unetih regularnih ciklusa.", isPeriod: false, isFertile: false, isOvulation: false };
-    }
-
-    let isPeriod = false;
-    if (lastCycle && !lastCycle.endDate) {
-      const daysIn = diffCalendarDays(today, lastCycle.startDate);
-      if (daysIn >= 0 && daysIn < avgPeriodLength) {
-        isPeriod = true;
-      }
-    } else if (lastCycle && lastCycle.endDate) {
-      if (diffCalendarDays(today, lastCycle.startDate) >= 0 && diffCalendarDays(lastCycle.endDate, today) >= 0) {
-        isPeriod = true;
-      }
-    }
-
-    const nextPredictedPeriodStart = addCalendarDays(lastCycle.startDate, avgCycleLength);
-    const ovulationDate = addCalendarDays(nextPredictedPeriodStart, -14);
-    const fertileWindowStartDate = addCalendarDays(ovulationDate, -4);
-    const fertileWindowEndDate = addCalendarDays(ovulationDate, 1);
-
-    const isOvulation = isSameCalendarDay(today, ovulationDate);
-    const isFertile =
-      diffCalendarDays(today, fertileWindowStartDate) >= 0 &&
-      diffCalendarDays(fertileWindowEndDate, today) >= 0;
-    const daysUntilNextPeriod = diffCalendarDays(nextPredictedPeriodStart, today);
-
-    const currentActiveCycle = cycles
-      .filter(c => c.type === 'regular')
-      .slice()
-      .sort((a, b) => diffCalendarDays(b.startDate, a.startDate))
-      .find(c => diffCalendarDays(today, c.startDate) >= 0);
-    const currentCycleDay = currentActiveCycle ? diffCalendarDays(today, currentActiveCycle.startDate) + 1 : undefined;
-
-    const eventsRef = collection(db, 'users', userId, 'dailyEvents');
-    const eventsQuery = query(eventsRef, orderBy('date', 'desc'), limit(10));
-    const eventsSnapshot = await getDocs(eventsQuery);
-    const loggedEvents = eventsSnapshot.docs.map(doc => {
-      const data = doc.data() as DailyEvent;
-      const eventEntries = Object.entries(data).filter(([key, value]) => key !== 'date' && key !== 'id' && value === true);
-      return eventEntries.map(([type]) => ({ date: data.date, type: type as any }));
-    }).flat();
-
-    const completedCycles = cycles
-      .filter(c => c.endDate && c.type === 'regular')
-      .slice()
-      .sort((a, b) => diffCalendarDays(b.startDate, a.startDate));
-    const pastCycles = completedCycles.slice(0, 5).map((cycle, index) => {
-      const previousCycle = completedCycles[index + 1];
-      const cycleLength = previousCycle ? diffCalendarDays(cycle.startDate, previousCycle.startDate) : avgCycleLength;
-      const periodLength = cycle.endDate ? diffCalendarDays(cycle.endDate, cycle.startDate) + 1 : avgPeriodLength;
-      return {
-        startDate: toBelgradeDateKey(cycle.startDate),
-        endDate: toBelgradeDateKey(cycle.endDate!),
-        periodLength,
-        cycleLength
-      };
-    });
-
-    return {
-      isPeriod,
-      isFertile,
-      isOvulation,
-      currentCycleDay,
-      daysUntilNextPeriod: daysUntilNextPeriod >= 0 ? daysUntilNextPeriod : undefined,
-      lastPeriodStartDate: lastCycle?.startDate ? toBelgradeDateKey(lastCycle.startDate) : undefined,
-      fertileWindowStartDate: toBelgradeDateKey(fertileWindowStartDate),
-      fertileWindowEndDate: toBelgradeDateKey(fertileWindowEndDate),
-      ovulationDate: toBelgradeDateKey(ovulationDate),
-      nextPredictedPeriodStartDate: toBelgradeDateKey(nextPredictedPeriodStart),
-      avgCycleLength,
-      avgPeriodLength,
-      loggedEvents,
-      pastCycles,
-    };
-
-  } catch (e: any) {
-    console.error("Error fetching menstrual data for agent:", e);
-    return { error: `Internal server error: ${e.message}`, isPeriod: false, isFertile: false, isOvulation: false };
-  }
-}
 
 
 interface AiAssistantProps {
@@ -200,6 +82,8 @@ export default function AiAssistant({
   const [isSubmittingReport, setIsSubmittingReport] = useState(false);
   const [reportedIndices, setReportedIndices] = useState<Record<number, boolean>>({});
   const scrollAreaRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const activeLang = normalizeActiveLanguage(language);
 
   useEffect(() => {
     setConversationId(uuidv4());
@@ -249,7 +133,7 @@ export default function AiAssistant({
     setInput('');
 
     if (messages.length === 0) { // First message of the session
-      logAnalyticsEvent('ai_conversation_started', { language });
+      logAnalyticsEvent('ai_conversation_started', { language: activeLang });
     }
 
     // Emit event for PWA install trigger
@@ -257,16 +141,8 @@ export default function AiAssistant({
 
     try {
       const isLoggedIn = role !== 'unauthenticated' && !!user;
-      let menstrualData: MenstrualData | undefined = undefined;
-
-      // Fetch menstrual data & Firebase ID token only if the user is logged in
-      let idToken: string | undefined = undefined;
-      if (isLoggedIn && user) {
-        [menstrualData, idToken] = await Promise.all([
-          getMenstrualDataForAgent(user.uid),
-          user.getIdToken(),
-        ]);
-      }
+      // Cycle context is securely loaded server-side via verified idToken (zero redundant client Firestore reads)
+      const idToken = isLoggedIn && user ? await user.getIdToken() : undefined;
 
       // Prepare history from the state for the API call
       const history: HistoryItem[] = messages.map(m => ({ role: m.role, text: m.text }));
@@ -277,9 +153,8 @@ export default function AiAssistant({
         userId: user?.uid,
         idToken,
         isLoggedIn: isLoggedIn,
-        language: language,
+        language: activeLang,
         conversationId: conversationId,
-        menstrualData: menstrualData,
       });
 
       // Handle structured actions only (LOG_PERIOD & PREFILL_BOOKING)
@@ -295,7 +170,7 @@ export default function AiAssistant({
 
           // Redirect to appointments page with pre-filled data
           onNavigate?.();
-          router.push(`/${language}/appointments?${params.toString()}`);
+          router.push(`/${activeLang}/appointments?${params.toString()}`);
           // We can return here if we want to skip adding the message, but usually it's nice to show the AI's confirmation first.
           // However, the redirect happens fast, so maybe we just let it redirect.
           // Let's add the message so the user sees "Redirecting..." if the transition is slow.
@@ -320,7 +195,14 @@ export default function AiAssistant({
     } finally {
       setIsLoading(false);
     }
-  }, [messages, language, user, role, T, conversationId, router, emit, onNavigate]);
+  }, [messages, activeLang, user, role, T, conversationId, router, emit, onNavigate]);
+
+  const handleVoiceTranscript = useCallback((transcript: string) => {
+    setInput((prev) => appendTranscriptToInput(prev, transcript));
+    setTimeout(() => {
+      inputRef.current?.focus();
+    }, 0);
+  }, []);
 
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -395,8 +277,9 @@ export default function AiAssistant({
         return `<a href="${url}" class="text-primary hover:underline" target="_blank" rel="noopener noreferrer">${linkText}</a>`;
       }
       if (url.startsWith('/')) {
-        const hasLangPrefix = /^\/(en|se|ru|se-lat)(\/|$)/.test(url);
-        const fullUrl = hasLangPrefix ? url : `/${language}${url}`;
+        const normalizedInternal = url.replace(/^\/se(?=\/|$)/, '/se-lat');
+        const hasLangPrefix = /^\/(en|ru|se-lat)(\/|$)/.test(normalizedInternal);
+        const fullUrl = hasLangPrefix ? normalizedInternal : `/${activeLang}${normalizedInternal}`;
         return `<a href="${fullUrl}" class="text-primary hover:underline">${linkText}</a>`;
       }
       return linkText;
@@ -647,7 +530,7 @@ export default function AiAssistant({
                             className="bg-white rounded-xl p-3 cursor-pointer shadow-sm hover:shadow-md transition-all group min-w-0"
                             onClick={() => {
                               onNavigate?.();
-                              router.push(`/${language}/articles/${rec.slug}`);
+                              router.push(`/${activeLang}/articles/${rec.slug}`);
                             }}
                           >
                             <div className="flex items-center justify-between gap-2">
@@ -812,11 +695,12 @@ export default function AiAssistant({
           </div>
         </ScrollArea>
         <form onSubmit={handleSubmit} className="mt-3 sm:mt-4 flex items-center gap-2 min-w-0">
-          <VoiceInput onTranscript={(t) => handleSend(t)} disabled={isLoading} />
+          <VoiceInput onTranscript={handleVoiceTranscript} disabled={isLoading} />
           <Input
+            ref={inputRef}
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder={T('aiPlaceholder', language === 'en' ? 'Ask a question...' : language === 'ru' ? 'Задайте вопрос...' : language === 'se' ? 'Поставите питање...' : 'Postavite pitanje...')}
+            placeholder={T('aiPlaceholder', activeLang === 'en' ? 'Ask a question...' : activeLang === 'ru' ? 'Задайте вопрос...' : 'Postavite pitanje...')}
             disabled={isLoading}
             className="flex-1 min-w-0 bg-[#F2F6FA] border border-[#003561]/10 rounded-xl h-11 focus-visible:ring-[#00A3AD]"
           />

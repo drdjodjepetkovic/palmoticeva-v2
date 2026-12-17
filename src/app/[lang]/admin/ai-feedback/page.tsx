@@ -99,8 +99,8 @@ const REASON_META: Record<
 
 const LANGUAGE_LABELS: Record<AiKnowledgeLanguage, string> = {
   all: 'Svi jezici (preporučeno)',
-  'se-lat': 'Srpski (latinica)',
-  se: 'Srpski (ćirilica)',
+  'se-lat': 'Srpski',
+  se: 'Srpski',
   en: 'English',
   ru: 'Русский',
 };
@@ -108,7 +108,7 @@ const LANGUAGE_LABELS: Record<AiKnowledgeLanguage, string> = {
 const LANGUAGE_SHORT_BADGE: Record<AiKnowledgeLanguage, string> = {
   all: 'SVI JEZICI',
   'se-lat': 'SR',
-  se: 'СР',
+  se: 'SR',
   en: 'EN',
   ru: 'RU',
 };
@@ -467,7 +467,7 @@ export default function AiFeedbackPage() {
     setEditingOverrideId(item.id);
     setEditPattern(item.questionPattern);
     setEditInstruction(item.instruction);
-    setEditLanguage(item.language);
+    setEditLanguage(item.language === 'se' ? 'se-lat' : item.language);
     setEditActive(item.active);
     setConfirmDeleteId(null);
   };
@@ -960,7 +960,6 @@ export default function AiFeedbackPage() {
                                       <SelectContent>
                                         <SelectItem value="all">{LANGUAGE_LABELS.all}</SelectItem>
                                         <SelectItem value="se-lat">{LANGUAGE_LABELS['se-lat']}</SelectItem>
-                                        <SelectItem value="se">{LANGUAGE_LABELS.se}</SelectItem>
                                         <SelectItem value="en">{LANGUAGE_LABELS.en}</SelectItem>
                                         <SelectItem value="ru">{LANGUAGE_LABELS.ru}</SelectItem>
                                       </SelectContent>
@@ -1107,7 +1106,6 @@ export default function AiFeedbackPage() {
                             <SelectContent>
                               <SelectItem value="all">{LANGUAGE_LABELS.all}</SelectItem>
                               <SelectItem value="se-lat">{LANGUAGE_LABELS['se-lat']}</SelectItem>
-                              <SelectItem value="se">{LANGUAGE_LABELS.se}</SelectItem>
                               <SelectItem value="en">{LANGUAGE_LABELS.en}</SelectItem>
                               <SelectItem value="ru">{LANGUAGE_LABELS.ru}</SelectItem>
                             </SelectContent>
@@ -1257,7 +1255,6 @@ export default function AiFeedbackPage() {
                                       <SelectContent>
                                         <SelectItem value="all">{LANGUAGE_LABELS.all}</SelectItem>
                                         <SelectItem value="se-lat">{LANGUAGE_LABELS['se-lat']}</SelectItem>
-                                        <SelectItem value="se">{LANGUAGE_LABELS.se}</SelectItem>
                                         <SelectItem value="en">{LANGUAGE_LABELS.en}</SelectItem>
                                         <SelectItem value="ru">{LANGUAGE_LABELS.ru}</SelectItem>
                                       </SelectContent>

@@ -167,7 +167,6 @@
   <div class="shell">
     <div class="lang-bar" role="group" aria-label="Language">
       <button type="button" class="lang-btn" data-lang="se-lat">SR</button>
-      <button type="button" class="lang-btn" data-lang="se">СР</button>
       <button type="button" class="lang-btn" data-lang="en">EN</button>
       <button type="button" class="lang-btn" data-lang="ru">RU</button>
     </div>
@@ -222,15 +221,15 @@
           autoHint: "Aplikacija će se automatski osvežiti čim se internet veza vrati."
         },
         "se": {
-          htmlLang: "sr-Cyrl",
-          eyebrow: "Palm + · Ординација Палмотићева",
-          title: "Тренутно сте без интернет везе",
-          desc: "За приступ менструалном календару, ПДФ налазима и заказивању потребна је интернет конекција. Проверите Wi‑Fi или мобилне податке и покушајте поново.",
-          retry: "Покушај поново",
-          clinicTitle: "Гинеколошка ординација Палмотићева · Палмотићева 33",
-          clinicHours: "Пон–Пет 08:00–20:00 · Суб 08:00–15:00",
-          callLabel: "Позовите ординацију: 011 322 60 40",
-          autoHint: "Апликација ће се аутоматски освежити чим се интернет веза врати."
+          htmlLang: "sr-Latn",
+          eyebrow: "Palm + · Ordinacija Palmotićeva",
+          title: "Trenutno ste bez internet veze",
+          desc: "Za pristup menstrualnom kalendaru, PDF nalazima i zakazivanju potrebna je internet konekcija. Proverite Wi‑Fi ili mobilne podatke i pokušajte ponovo.",
+          retry: "Pokušaj ponovo",
+          clinicTitle: "Ginekološka ordinacija Palmotićeva · Palmotićeva 33",
+          clinicHours: "Pon–Pet 08:00–20:00 · Sub 08:00–15:00",
+          callLabel: "Pozovite ordinaciju: 011 322 60 40",
+          autoHint: "Aplikacija će se automatski osvežiti čim se internet veza vrati."
         },
         "en": {
           htmlLang: "en",
@@ -259,15 +258,17 @@
       function detectInitialLang() {
         try {
           var pathMatch = (window.location.pathname || "").match(/^\/(se-lat|se|en|ru)(?:\/|$)/);
-          if (pathMatch && pathMatch[1] && COPY[pathMatch[1]]) return pathMatch[1];
+          if (pathMatch && pathMatch[1] && COPY[pathMatch[1]]) {
+            return pathMatch[1] === "se" ? "se-lat" : pathMatch[1];
+          }
         } catch (e) {}
         try {
           var stored = localStorage.getItem("language") || localStorage.getItem("palm_lang");
-          if (stored && COPY[stored]) return stored;
+          if (stored && COPY[stored]) return stored === "se" ? "se-lat" : stored;
         } catch (e) {}
         try {
           var m = document.cookie.match(/(?:^|;\s*)palm_lang=([^;]+)/);
-          if (m && m[1] && COPY[m[1]]) return m[1];
+          if (m && m[1] && COPY[m[1]]) return m[1] === "se" ? "se-lat" : m[1];
         } catch (e) {}
         var nav = (navigator.language || "").toLowerCase();
         if (nav.indexOf("ru") === 0) return "ru";

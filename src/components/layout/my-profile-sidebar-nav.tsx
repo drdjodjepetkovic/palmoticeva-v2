@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import { buttonVariants } from "@/components/ui/button";
 import { useContent } from "@/hooks/use-content";
 import { useLanguage } from "@/context/language-context";
-import { User, FileText, FileUp, BarChart3, BrainCircuit, FolderKanban, PieChart, Bell, Users } from 'lucide-react';
+import { User, FileText, FileUp, BarChart3, BrainCircuit, PieChart, Bell, Users } from 'lucide-react';
 import { Skeleton } from "../ui/skeleton";
 import { useAuth } from "@/hooks/use-auth";
 
@@ -62,7 +62,6 @@ export function MyProfileSidebarNav() {
     { titleKey: 'profile_nav_analytics', href: `/${language}/admin/analytics`, title: adminLabels.analytics, icon: BarChart3, disabled: false, isExternal: false, roles: ['admin'] },
     { titleKey: 'profile_nav_reports', href: `/${language}/admin/reports`, title: adminLabels.reports, icon: PieChart, disabled: false, isExternal: false, roles: ['admin'] },
     { titleKey: 'profile_nav_ai_feedback', href: `/${language}/admin/ai-feedback`, icon: BrainCircuit, disabled: false, isExternal: false, roles: ['admin'] },
-    { titleKey: 'storage_manager', href: `/${language}/admin/storage-manager`, title: 'Storage Manager', icon: FolderKanban, disabled: false, isExternal: false, roles: ['admin'] },
   ];
 
   return (

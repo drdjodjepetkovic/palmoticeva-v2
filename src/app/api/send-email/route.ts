@@ -1,16 +1,11 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { isAllowedSendEmailOrigin } from '@/lib/auth/magic-link-origin';
 
 const EXTERNAL_API_URL = 'https://email-sender-cloud-run-921681439350.europe-central2.run.app';
 const FETCH_TIMEOUT_MS = 10_000;
-
-const ALLOWED_ORIGINS = new Set([
-  'https://ginekologija.palmoticeva.com',
-  'https://palmoticeva-v2-1--palmoticeva-portal.europe-west4.hosted.app',
-  'https://developmentnovi--palmoticeva-portal.europe-west4.hosted.app',
-  'http://localhost:3000',
-  'http://127.0.0.1:3000',
-]);
+const CONFIGURED_ORIGIN =
+  process.env.NEXT_PUBLIC_PORTAL_URL || process.env.NEXT_PUBLIC_SITE_URL || '';
 
 const stripHeaderBreaks = (val: string) => val.replace(/[\r\n]+/g, ' ').trim();
 
@@ -77,7 +72,7 @@ function isRateLimited(ip: string): boolean {
 export async function POST(request: Request) {
   try {
     const origin = request.headers.get('origin');
-    if (origin && !ALLOWED_ORIGINS.has(origin)) {
+    if (!isAllowedSendEmailOrigin(origin, CONFIGURED_ORIGIN)) {
       return NextResponse.json({ error: 'Forbidden origin' }, { status: 403 });
     }
 

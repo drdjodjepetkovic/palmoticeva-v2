@@ -1,20 +1,23 @@
 "use client";
 
+import Image from "next/image";
+import Link from "next/link";
+import { ArrowRight } from "lucide-react";
 import { useLanguage } from "@/context/language-context";
 import { useContent } from "@/hooks/use-content";
-import Image from "next/image";
-import { ExternalLink } from "lucide-react";
-import { CURATED_ARTICLES, getLiveUrl } from "@/lib/data/content/curated-articles";
+import { defaultArticlesData } from "@/lib/data/content/articles";
 import { getAllCategoriesForSlug } from "@/lib/categories";
+import { normalizeActiveLanguage } from "@/lib/i18n/normalize-lang";
 
 const contentIds = ['articles_title', 'articles_subtitle', 'articles_read_more'];
 
 export default function ArticlesPage() {
   const { language } = useLanguage();
+  const activeLang = normalizeActiveLanguage(language);
   const { t } = useContent(contentIds);
 
-  const lang: 'sr' | 'en' | 'ru' =
-    language === 'en' || language === 'ru' ? language : 'sr';
+  const catLang: 'sr' | 'en' | 'ru' =
+    activeLang === 'en' || activeLang === 'ru' ? activeLang : 'sr';
 
   return (
     <div className="min-h-screen pb-24">
@@ -30,24 +33,23 @@ export default function ArticlesPage() {
       </section>
 
       <div className="container mx-auto px-4 md:px-6 py-10 md:py-12 grid grid-cols-1 md:grid-cols-2 gap-6 md:gap-8 max-w-5xl">
-        {CURATED_ARTICLES.map((article) => {
-          const title = article.title[language] || article.title['se-lat'];
-          const excerpt = article.excerpt[language] || article.excerpt['se-lat'];
+        {defaultArticlesData.articles.map((article, idx) => {
+          const title = article.title[activeLang] || article.title['se-lat'];
+          const excerpt = article.summary[activeLang] || article.summary['se-lat'];
           const categories = getAllCategoriesForSlug(article.slug);
 
           return (
-            <a
+            <Link
               key={article.slug}
-              href={getLiveUrl(article.slug, language)}
-              target="_blank"
-              rel="noopener noreferrer"
+              href={`/${activeLang}/articles/${article.slug}`}
               className="group block relative overflow-hidden rounded-2xl shadow-atelier hover:shadow-2xl transition-all duration-300 hover:-translate-y-1 no-underline"
             >
               <div className="relative aspect-[4/3] md:aspect-[16/10]">
                 <Image
-                  src={article.headerImage}
+                  src={article.image}
                   alt={title}
                   fill
+                  priority={idx < 2}
                   className="object-cover object-center transition-transform duration-500 group-hover:scale-105"
                   sizes="(max-width: 768px) 100vw, 50vw"
                 />
@@ -76,27 +78,27 @@ export default function ArticlesPage() {
                               <path key={i} d={d} />
                             ))}
                           </svg>
-                          {cat.label[lang]}
+                          {cat.label[catLang]}
                         </span>
                       ))}
                     </div>
                   )}
 
-                  <h2 className="font-headline text-white text-2xl md:text-[1.75rem] font-bold leading-tight tracking-tight drop-shadow-[0_2px_12px_rgba(0,0,0,0.4)]">
+                  <h2 className="font-headline text-white text-xl sm:text-2xl md:text-[1.6rem] font-bold leading-tight tracking-tight drop-shadow-[0_2px_12px_rgba(0,0,0,0.4)]">
                     {title}
                   </h2>
 
-                  <p className="mt-2 text-white/80 text-[13px] md:text-sm leading-relaxed line-clamp-2">
+                  <p className="mt-2 text-white/85 text-[13px] md:text-sm leading-relaxed line-clamp-2">
                     {excerpt}
                   </p>
 
-                  <div className="mt-3 inline-flex items-center gap-1 text-white/90 text-xs font-semibold uppercase tracking-[2px]">
-                    <span>{t('articles_read_more') || 'Pročitaj'}</span>
-                    <ExternalLink className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
+                  <div className="mt-3 inline-flex items-center gap-1 text-[#F2C94C] text-xs font-semibold uppercase tracking-[2px]">
+                    <span>{t('articles_read_more') || 'Pročitaj više'}</span>
+                    <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
                   </div>
                 </div>
               </div>
-            </a>
+            </Link>
           );
         })}
       </div>

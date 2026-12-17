@@ -310,13 +310,14 @@ export async function claimPendingResultsForEmails(params: {
         updates.lastPapaDate = Timestamp.now();
       }
 
-      const userLang =
+      const rawUserLang =
         typeof userData.preferredLanguage === 'string' &&
         userData.preferredLanguage in CLAIMED_NOTIFICATION_BY_LANG
           ? userData.preferredLanguage
           : lockResult.language in CLAIMED_NOTIFICATION_BY_LANG
           ? lockResult.language
           : 'se-lat';
+      const userLang = rawUserLang === 'se' ? 'se-lat' : rawUserLang;
 
       const notifText = (
         CLAIMED_NOTIFICATION_BY_LANG[userLang] || CLAIMED_NOTIFICATION_BY_LANG['se-lat']
@@ -468,11 +469,12 @@ export async function claimPendingResultsForEmails(params: {
 
             linkedClinicChartId = clinicChart.chartId;
             if (needsVerify) {
-              const userLang =
+              const rawUserLang =
                 typeof userData.preferredLanguage === 'string' &&
                 userData.preferredLanguage in CHART_VERIFIED_NOTIFICATION_BY_LANG
                   ? userData.preferredLanguage
                   : 'se-lat';
+              const userLang = rawUserLang === 'se' ? 'se-lat' : rawUserLang;
 
               const batch = dbAdmin.batch();
               const chartUpdates: Record<string, unknown> = {

@@ -17,7 +17,7 @@ import {
   sendTestPushToSelf,
   dryRunCycleNotifications,
 } from '@/lib/actions/admin-actions';
-import type { CronCheckResult } from '@/lib/actions/cron-actions';
+import type { CronCandidatePreview, CronCheckResult, CronReminderKind } from '@/lib/actions/cron-actions';
 import { type UserProfile } from '@/types/user';
 import { Separator } from '@/components/ui/separator';
 import { useToast } from '@/hooks/use-toast';
@@ -26,6 +26,24 @@ import { MyProfileSidebarNav } from '@/components/layout/my-profile-sidebar-nav'
 import { useLanguage } from '@/context/language-context';
 import Link from 'next/link';
 import AiInsights from '@/components/admin/ai-insights';
+
+const CRON_KIND_LABELS: Record<CronReminderKind, string> = {
+  period_upcoming: 'Predstojeći ciklus',
+  fertile_window: 'Plodni dani',
+  ovulation: 'Ovulacija',
+  cycle_late: 'Kašnjenje ciklusa',
+  follow_up: 'Kontrolni pregled',
+  papa_annual: 'Godišnji PAPA',
+};
+
+function formatCronCandidateLine(c: CronCandidatePreview): string {
+  const kindLabel = CRON_KIND_LABELS[c.kind] || c.kind;
+  if (c.kind === 'cycle_late') {
+    return `${kindLabel} — kasni ${c.daysLate} d. (poslednji ciklus: ${c.lastCycleDate})`;
+  }
+  const dateInfo = c.targetDate ? `termin: ${c.targetDate}` : `ref: ${c.lastCycleDate}`;
+  return `${kindLabel} (${dateInfo})`;
+}
 
 export default function AdminPage() {
   const { user, userProfile, role, loading } = useAuth();
@@ -424,14 +442,28 @@ export default function AdminPage() {
                   <ul className="list-disc pl-5 space-y-1 text-[#42474f]">
                     <li>Korisnica sa aktivnim push tokenom: <strong>{dryRunResult.stats.usersWithFcmToken}</strong></li>
                     <li>Aktivnih u režimu ciklusa (bez trudnica/menopauze): <strong>{dryRunResult.stats.eligibleCyclingUsers}</strong></li>
-                    <li>Danas bi dobile podsetnik (kasni 5–21 dan, prvi put za ciklus): <strong>{dryRunResult.stats.wouldNotifyCount}</strong></li>
+                    <li>Ukupno podsetnika za slanje danas (svih 6 kategorija): <strong>{dryRunResult.stats.wouldNotifyCount}</strong></li>
                   </ul>
+                  {dryRunResult.stats.wouldNotifyCount > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {(Object.entries(dryRunResult.stats.breakdown) as Array<[CronReminderKind, number]>)
+                        .filter(([, count]) => count > 0)
+                        .map(([kind, count]) => (
+                          <Badge key={kind} variant="secondary" className="bg-white text-[#003561] text-[11px]">
+                            {CRON_KIND_LABELS[kind]}: {count}
+                          </Badge>
+                        ))}
+                    </div>
+                  )}
                   {dryRunResult.stats.candidates.length > 0 && (
                     <div className="pt-2 border-t border-[#003561]/10 space-y-1">
                       <p className="font-medium text-xs">Kandidatkinje danas:</p>
-                      {dryRunResult.stats.candidates.slice(0, 10).map((c) => (
-                        <div key={c.uid} className="text-xs text-[#42474f]">
-                          • {c.displayName} — kasni {c.daysLate} d. (poslednji ciklus: {c.lastCycleDate})
+                      {dryRunResult.stats.candidates.slice(0, 10).map((c, idx) => (
+                        <div
+                          key={`${c.uid}-${c.kind}-${c.targetDate || c.lastCycleDate}-${idx}`}
+                          className="text-xs text-[#42474f]"
+                        >
+                          • <strong>{c.displayName}</strong> — {formatCronCandidateLine(c)}
                         </div>
                       ))}
                       {dryRunResult.stats.candidates.length > 10 && (

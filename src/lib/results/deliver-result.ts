@@ -363,9 +363,10 @@ export async function deliverPatientResult(
   let pushSentCount = 0;
   let targetUid: string | null = null;
   let effectivePatientName = (input.recipientName || '').trim();
-  let effectiveLang: ResultsEmailLanguage = ALLOWED_LANGUAGES.has(input.language)
-    ? input.language
-    : 'se-lat';
+  let effectiveLang: ResultsEmailLanguage =
+    ALLOWED_LANGUAGES.has(input.language) && input.language !== 'se'
+      ? input.language
+      : 'se-lat';
 
   if (existingPatient) {
     targetUid = existingPatient.uid;
@@ -375,7 +376,7 @@ export async function deliverPatientResult(
     }
     const userPrefLang = profile.preferredLanguage as ResultsEmailLanguage | undefined;
     if (userPrefLang && ALLOWED_LANGUAGES.has(userPrefLang) && !input.languageExplicit) {
-      effectiveLang = userPrefLang;
+      effectiveLang = userPrefLang === 'se' ? 'se-lat' : userPrefLang;
     }
 
     // 1. Upload PDF(s) to files/{uid}/{uniqueName}

@@ -12,6 +12,7 @@ import {
   type UserDetails,
   sendNotificationToUser,
   getPatientResultsForAdmin,
+  deletePatientResultForAdmin,
   type AdminPatientResultFile,
 } from '@/lib/actions/admin-actions';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -118,8 +119,8 @@ function UserDetailsPageSkeleton() {
 }
 
 const LANGUAGE_LABELS: Record<string, string> = {
-    'se-lat': 'Srpski (latinica)',
-    se: 'Srpski (ćirilica)',
+    'se-lat': 'Srpski',
+    se: 'Srpski',
     en: 'Engleski',
     ru: 'Ruski',
 };
@@ -158,6 +159,7 @@ export default function UserDetailsPage() {
     const [userDetails, setUserDetails] = useState<UserDetails | null>(null);
     const [patientFiles, setPatientFiles] = useState<AdminPatientResultFile[]>([]);
     const [loadingFiles, setLoadingFiles] = useState(false);
+    const [deletingFileName, setDeletingFileName] = useState<string | null>(null);
     const [isLoading, setIsLoading] = useState(true);
     const [isVerifying, setIsVerifying] = useState(false);
     const [isDeleting, setIsDeleting] = useState(false);
@@ -236,6 +238,36 @@ export default function UserDetailsPage() {
         }
     };
 
+    const handleDeleteFile = async (fileName: string) => {
+        if (!user) return;
+        setDeletingFileName(fileName);
+        try {
+            const idToken = await user.getIdToken();
+            const res = await deletePatientResultForAdmin(idToken, uid, fileName);
+            if (res.success) {
+                setPatientFiles((prev) => prev.filter((f) => f.name !== fileName));
+                toast({
+                    title: 'Nalaz obrisan',
+                    description: `Fajl „${fileName}“ je obrisan i broj nepročitanih nalaza je usklađen.`,
+                });
+            } else {
+                toast({
+                    variant: 'destructive',
+                    title: 'Greška',
+                    description: res.error || 'Brisanje nalaza nije uspelo.',
+                });
+            }
+        } catch (err: any) {
+            toast({
+                variant: 'destructive',
+                title: 'Greška',
+                description: err?.message || 'Brisanje nalaza nije uspelo.',
+            });
+        } finally {
+            setDeletingFileName(null);
+        }
+    };
+
     const getInitials = (name?: string | null) => {
         if (!name) return 'K';
         return name.split(' ').map(n => n[0]).join('');
@@ -289,7 +321,7 @@ export default function UserDetailsPage() {
                                 <div className="flex flex-col sm:flex-row gap-2">
                                     <Button asChild className="bg-[#003561] hover:bg-[#00284b] text-white">
                                         <Link
-                                            href={`/${language}/admin/send-result?uid=${encodeURIComponent(uid)}&email=${encodeURIComponent(userDetails.profile.email || '')}&name=${encodeURIComponent(userDetails.profile.displayName || '')}&lang=${encodeURIComponent(userDetails.profile.preferredLanguage || 'se-lat')}&role=${encodeURIComponent(userDetails.profile.role || 'authenticated')}`}
+                                            href={`/${language}/admin/send-result?uid=${encodeURIComponent(uid)}&email=${encodeURIComponent(userDetails.profile.email || '')}&name=${encodeURIComponent(userDetails.profile.displayName || '')}&lang=${encodeURIComponent(userDetails.profile.preferredLanguage === 'en' || userDetails.profile.preferredLanguage === 'ru' ? userDetails.profile.preferredLanguage : 'se-lat')}&role=${encodeURIComponent(userDetails.profile.role || 'authenticated')}`}
                                         >
                                             <FileUp className="mr-2 h-4 w-4 text-[#F2C94C]" />
                                             Pošalji nalaz
@@ -365,12 +397,46 @@ export default function UserDetailsPage() {
                                                             {format(new Date(file.updatedAt), 'dd.MM.yyyy.')} · {(file.size / 1024).toFixed(0)} KB · {file.category.toUpperCase()}
                                                         </p>
                                                     </div>
-                                                    <Button asChild size="sm" variant="outline">
-                                                        <a href={file.downloadUrl} target="_blank" rel="noopener noreferrer">
-                                                            <ExternalLink className="mr-1.5 h-3.5 w-3.5" />
-                                                            Otvori PDF
-                                                        </a>
-                                                    </Button>
+                                                    <div className="flex items-center gap-1.5">
+                                                        <Button asChild size="sm" variant="outline">
+                                                            <a href={file.downloadUrl} target="_blank" rel="noopener noreferrer">
+                                                                <ExternalLink className="mr-1.5 h-3.5 w-3.5" />
+                                                                Otvori PDF
+                                                            </a>
+                                                        </Button>
+                                                        <AlertDialog>
+                                                            <AlertDialogTrigger asChild>
+                                                                <Button
+                                                                    type="button"
+                                                                    size="sm"
+                                                                    variant="ghost"
+                                                                    disabled={deletingFileName === file.name}
+                                                                    className="text-destructive hover:text-destructive hover:bg-destructive/10 px-2.5"
+                                                                    aria-label={`Obriši nalaz ${file.name}`}
+                                                                >
+                                                                    {deletingFileName === file.name ? (
+                                                                        <Loader2 className="h-4 w-4 animate-spin" />
+                                                                    ) : (
+                                                                        <Trash2 className="h-4 w-4" />
+                                                                    )}
+                                                                </Button>
+                                                            </AlertDialogTrigger>
+                                                            <AlertDialogContent>
+                                                                <AlertDialogHeader>
+                                                                    <AlertDialogTitle>Obrisati ovaj PDF nalaz?</AlertDialogTitle>
+                                                                    <AlertDialogDescription>
+                                                                        Dokument „{file.name}“ biće trajno uklonjen iz profila pacijentkinje, a bedž nepročitanih nalaza biće automatski ažuriran.
+                                                                    </AlertDialogDescription>
+                                                                </AlertDialogHeader>
+                                                                <AlertDialogFooter>
+                                                                    <AlertDialogCancel>Otkaži</AlertDialogCancel>
+                                                                    <AlertDialogAction onClick={() => handleDeleteFile(file.name)}>
+                                                                        Obriši nalaz
+                                                                    </AlertDialogAction>
+                                                                </AlertDialogFooter>
+                                                            </AlertDialogContent>
+                                                        </AlertDialog>
+                                                    </div>
                                                 </div>
                                             ))}
                                         </div>
