@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { isAllowedSendEmailOrigin } from '@/lib/auth/magic-link-origin';
+import { isPlayReviewerDemoSubmission } from '@/lib/auth/account-deletion-guard';
 
 const EXTERNAL_API_URL = 'https://email-sender-cloud-run-921681439350.europe-central2.run.app';
 const FETCH_TIMEOUT_MS = 10_000;
@@ -99,6 +100,11 @@ export async function POST(request: Request) {
       preferredTimeSlot: parsed.data.preferredTimeSlot || 'morning',
       message: (parsed.data.message || '').replace(/\r\n/g, '\n').trim(),
     };
+
+    if (isPlayReviewerDemoSubmission(sanitizedPayload)) {
+      console.info('[api/send-email] Sandboxed Google Play reviewer demo submission (no clinic email sent).');
+      return NextResponse.json({ success: true, sandbox: true }, { status: 200 });
+    }
 
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);

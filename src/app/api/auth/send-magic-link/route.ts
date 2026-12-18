@@ -8,6 +8,7 @@ import {
 import { normalizeEmail } from '@/lib/results/result-utils';
 import { checkRateLimit, extractClientIp } from '@/lib/auth/rate-limit';
 import { resolveAllowedMagicLinkOrigin } from '@/lib/auth/magic-link-origin';
+import { isPlayReviewerDemoEmail } from '@/lib/auth/account-deletion-guard';
 
 export const runtime = 'nodejs';
 
@@ -58,6 +59,10 @@ export async function POST(request: Request) {
         { error: 'Unesite ispravnu email adresu.' },
         { status: 400 }
       );
+    }
+
+    if (isPlayReviewerDemoEmail(emailLower)) {
+      return NextResponse.json({ ok: true });
     }
 
     const langCandidate =

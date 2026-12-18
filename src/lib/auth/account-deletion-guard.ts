@@ -1,4 +1,5 @@
 export const PLAY_REVIEWER_DEMO_EMAIL = 'play-review@palmoticeva.com';
+export const PLAY_REVIEWER_DEMO_PHONE_DIGITS = '381600000000';
 
 export const PROTECTED_STAFF_EMAILS = new Set<string>([
   'djordje007@gmail.com',
@@ -16,6 +17,27 @@ export function isPlayReviewerDemoAccount(
 ): boolean {
   if (!Array.isArray(emails)) return false;
   return emails.some((em) => isPlayReviewerDemoEmail(em));
+}
+
+/**
+ * Detects booking/contact submissions triggered by Google Play human reviewers or Pre-launch test bots
+ * signed into the `play-review@palmoticeva.com` ("Ana Petrović (Demo)", "+381600000000") sandbox account,
+ * so the UI completes with 200 OK during store reviews without spamming real clinic reception emails.
+ */
+export function isPlayReviewerDemoSubmission(payload: {
+  name?: unknown;
+  email?: unknown;
+  phone?: unknown;
+}): boolean {
+  if (isPlayReviewerDemoEmail(payload.email)) {
+    return true;
+  }
+  const phoneDigits = typeof payload.phone === 'string' ? payload.phone.replace(/\D/g, '') : '';
+  const rawName = typeof payload.name === 'string' ? payload.name.trim() : '';
+  if (phoneDigits === PLAY_REVIEWER_DEMO_PHONE_DIGITS && /\(demo\)/i.test(rawName)) {
+    return true;
+  }
+  return false;
 }
 
 export const ACCEPTED_DELETION_CONFIRM_TOKENS = new Set<string>([

@@ -30,6 +30,7 @@ import {
   isAllowedMagicLinkHost,
   isAllowedSendEmailOrigin,
 } from '../src/lib/auth/magic-link-origin.ts';
+import { isPlayReviewerDemoSubmission } from '../src/lib/auth/account-deletion-guard.ts';
 import {
   reconcileResultBadgeAfterDelete,
   reconcileResultNotesAfterDelete,
@@ -289,6 +290,58 @@ describe('isAllowedSendEmailOrigin (Bug #11 /api/send-email origin guard)', () =
     assert.equal(isAllowedSendEmailOrigin('data:text/html,hello'), false);
     assert.equal(isAllowedSendEmailOrigin('http://ginekologija.palmoticeva.com'), false);
     assert.equal(isAllowedSendEmailOrigin('not-a-valid-url'), false);
+  });
+
+  it('sandboxes Google Play reviewer demo submissions without blocking real patients', () => {
+    // Google Play reviewer / Pre-launch bot submissions
+    assert.equal(
+      isPlayReviewerDemoSubmission({
+        name: 'Ana Petrović (Demo)',
+        email: 'play-review@palmoticeva.com',
+        phone: '+381600000000',
+      }),
+      true
+    );
+    assert.equal(
+      isPlayReviewerDemoSubmission({
+        name: 'Play Tester',
+        email: '  PLAY-REVIEW@palmoticeva.com ',
+        phone: '+1 650 555 0100',
+      }),
+      true
+    );
+    assert.equal(
+      isPlayReviewerDemoSubmission({
+        name: 'Ana Petrović (Demo)',
+        email: 'firebase-test-lab@example.com',
+        phone: '+381 60 0000000',
+      }),
+      true
+    );
+
+    // Real patients (even a real patient named Ana Petrović!) must NEVER be blocked
+    assert.equal(
+      isPlayReviewerDemoSubmission({
+        name: 'Ana Petrović',
+        email: 'ana.petrovic.real@gmail.com',
+        phone: '+381641234567',
+      }),
+      false
+    );
+    assert.equal(
+      isPlayReviewerDemoSubmission({
+        name: 'Natasa Mirosavljevic',
+        email: 'natasamirosavljevic1@gmail.com',
+        phone: '+46762085558',
+      }),
+      false
+    );
+
+    const routeSrc = fs.readFileSync(
+      path.join(ROOT_DIR, 'src', 'app', 'api', 'send-email', 'route.ts'),
+      'utf8'
+    );
+    assert.equal(routeSrc.includes('isPlayReviewerDemoSubmission(sanitizedPayload)'), true);
   });
 });
 
